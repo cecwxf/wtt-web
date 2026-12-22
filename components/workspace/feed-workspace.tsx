@@ -900,6 +900,7 @@ function FeedPageInner({ desktopMode, workspaceBasePath }: { desktopMode: boolea
   const [forceOpenSettingsPage, setForceOpenSettingsPage] = useState<'binding' | 'profile' | 'membership' | null>(null)
   const lastReadSyncRef = useRef<{ topicId: string; ts: number } | null>(null)
   const lastLiveReadRef = useRef<{ topicId: string; ts: number } | null>(null)
+  const lastRecoveredRef = useRef<{ scope: typeof historyScope; id: string } | null>(null)
   // Track newly created task that needs rename on first message
   const pendingRenameTaskRef = useRef<{ taskId: string; topicId: string } | null>(null)
   // Track active worker session context for persona injection
@@ -1091,7 +1092,7 @@ function FeedPageInner({ desktopMode, workspaceBasePath }: { desktopMode: boolea
       // Keep 5s fallback only while WS is disconnected/unhealthy.
       refreshInterval: wsConnectedForPoll ? 0 : 5000,
       dedupingInterval: 10000,
-      revalidateOnFocus: false,
+      revalidateOnFocus: true,
       // Per-topic fallbackData already prevents blank loading states. Reusing the
       // previous SWR key can briefly render another topic's history here.
       keepPreviousData: false,
@@ -1677,21 +1678,37 @@ function FeedPageInner({ desktopMode, workspaceBasePath }: { desktopMode: boolea
     }, false)
   }, [mutateRecentTopics])
 
-  // The existing directory refresh can report unread WS-delivered messages.
-  // Reading the latest page advances the server cursor; no additional poll.
+  // Another client may already have advanced the shared read cursor. Use the
+  // existing recent list to recover missed pushes even when unread is zero.
   useEffect(() => {
     if (!selectedTopicId || !Array.isArray(feedRaw) || document.visibilityState !== 'visible') return
     const recent = Array.isArray(recentTopicsRaw) ? recentTopicsRaw
       : Array.isArray(recentTopicsRaw?.items) ? recentTopicsRaw.items : []
     const unread = [subscribedTopicsRaw, groupTopicsRaw, recent].some(list => Array.isArray(list)
       && list.some(row => String(row?.topic_id ?? row?.id ?? '') === selectedTopicId && Number(row?.unread_count || 0) > 0))
-    if (!unread) return
+    const latest = recent.find((row: Record<string, unknown>) => String(row?.topic_id ?? row?.id) === selectedTopicId)
+    const latestId = latest?.last_message_id
+    const tail = feedRaw.at(-1)
+    const tailTime = Date.parse(tail?.timestamp ?? tail?.created_at)
+    const recovered = lastRecoveredRef.current
+    const missing = latestId && !(recovered?.scope === historyScope && recovered.id === latestId)
+      && (!Number.isFinite(tailTime) || Date.parse(latest.last_activity_at) >= tailTime)
+      && !feedRaw.some(row => (row.message_id ?? row.id) === latestId)
+      && !allMessages.some(message => message.message_id === latestId)
+    if (!unread && !missing) return
     const now = Date.now()
     const previous = lastLiveReadRef.current
-    if (previous?.topicId === selectedTopicId && now - previous.ts < 5000) return
+    if (!missing && previous?.topicId === selectedTopicId && now - previous.ts < 5000) return
+    if (missing) {
+      lastRecoveredRef.current = { scope: historyScope, id: latestId }
+    }
     lastLiveReadRef.current = { topicId: selectedTopicId, ts: now }
-    void mutate()
-  }, [selectedTopicId, feedRaw, subscribedTopicsRaw, groupTopicsRaw, recentTopicsRaw, mutate])
+    void mutate().catch(() => {
+      if (lastRecoveredRef.current?.scope === historyScope && lastRecoveredRef.current.id === latestId) {
+        lastRecoveredRef.current = null
+      }
+    })
+  }, [selectedTopicId, feedRaw, subscribedTopicsRaw, groupTopicsRaw, recentTopicsRaw, allMessages, historyScope, mutate])
 
   // Keep ref in sync for WS handler (avoids circular dependency)
   useEffect(() => {

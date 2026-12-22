@@ -827,6 +827,25 @@ async function restorationFixture(page: Page, options: { secondPage?: boolean; s
   return { offsets, toolRequests, project }
 }
 
+test('a missed push is recovered when another client already read the reply', async ({ page }) => {
+  await restorationFixture(page, { legacy: true })
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.routeWebSocket('**', socket => socket.onMessage(() => {}))
+  let published = false
+  const reply = { message_id: 'missed-id', topic_id: 'restored-topic', sender_type: 'agent', sender_id: 'agent-one',
+    content: 'Reply read on another device', timestamp: '2026-10-08T00:00:01Z' }
+  await page.route('**/api/wtt/topics/my-recent*', route => route.fulfill({ json: { items: published ? [{
+    topic_id: reply.topic_id, last_message_id: reply.message_id, last_activity_at: reply.timestamp, unread_count: 0,
+  }] : [] } }))
+  await page.route('**/api/wtt/topics/restored-topic/messages*', route =>
+    published ? route.fulfill({ json: [reply] }) : route.fallback())
+  await page.goto('/desktop?legacy=1&topic=restored-topic&agentId=agent-one')
+  await expect(page.getByText('Restored single-agent history', { exact: true })).toBeVisible()
+  published = true
+  await expect(page.getByText(reply.content, { exact: true })).toBeVisible({ timeout: 21000 })
+  await expect(page.getByText('Restored single-agent history', { exact: true })).toBeVisible()
+})
+
 test('mobile Workspace settings persist native notifications and recover failed saves', async ({ page }) => {
   await restorationFixture(page)
   const changes: unknown[] = []
