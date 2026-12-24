@@ -7,6 +7,8 @@ import { getDesktopBridge, isDesktop } from '@/lib/desktop'
 import LiveBrowser, { type Flight, type Launch } from './live-browser'
 import {TaskBoard,ReviewFile} from './task-board'
 import {browserRoute} from './browser-route'
+import RemoteBrowser from './remote-browser'
+import Computer from './computer'
 import {directoryQuery,officialSite} from './official-site'
 import { useRouter } from 'next/navigation'
 import useSWR, {mutate} from 'swr'
@@ -61,6 +63,8 @@ const Hosts = dynamic(() =>
 type Panel =
   | 'tasks'
   | 'live'
+  | 'interactive'
+  | 'computer'
   | 'new'
   | 'settings'
   | 'routines'
@@ -188,6 +192,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
   const [drawer, menu] = useState(false)
   const [compact, collapse] = useState(false)
   const [mode, setMode] = useState('auto')
+  const [remoteURL,setRemoteURL]=useState('')
   const [filter, search] = useState('')
   const [error, warn] = useState('')
   const [busy, lock] = useState(false)
@@ -327,6 +332,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
     }
   }, [draft, id])
   function open(next: Panel, run?: Run) {
+    setRemoteURL('')
     if(next==='live' && owner && owner!==id) choose(owner)
     setAddress('')
     setJump('')
@@ -399,6 +405,16 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
     })
   }
   async function send(searchTerm?:string) {
+    if(!live && !controlling && !attachment && draft.trim().startsWith('/live ')){
+      open('interactive')
+      setRemoteURL(draft.trim().slice(6).trim())
+      write('')
+      return
+    }
+    if(!live && draft.trim().startsWith('/computer') && getDesktopBridge()?.computer){
+      open('computer')
+      return
+    }
     if(live && !controlling && draft.trim())return
     if(controlling && running && draft.trim()){
       if(attachment || goal || !running.task.revise(draft)) return warn(tr('只能追加文字，总指令不超过 1200 字','Text updates only, 1200 characters total'))
@@ -475,6 +491,8 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
   const headings = {
     tasks: tr('任务中心','Tasks'),
     live: tr('实时浏览器', 'Live browser'),
+    interactive:tr('云端接管','Cloud control'),
+    computer:tr('操作本机','Computer use'),
     skills: tr('常用指令', 'Skills'),
     hosts: tr('本机与 Agent', 'Computer & Agents'),
     new: tr('新建 Bot', 'New Bot'),
@@ -669,7 +687,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                       <Paperclip size={13} /> {r.filename}
                     </small>
                   )}
-                  {r.action.cloud && <small className={s.origin}><Cloud size={13}/> {r.action.fallback ? labels.cloud_fallback : labels.cloud_browser}</small>}
+                  {r.action.interactive ? <button className={s.taskLink} onClick={()=>open('interactive')}><Cloud size={14}/> {headings.interactive}</button> : r.action.cloud && <small className={s.origin}><Cloud size={13}/> {r.action.fallback ? labels.cloud_fallback : labels.cloud_browser}</small>}
                   {r.steps[0]?.name === 'routine' && (
                     <small>
                       <Clock3 size={13} /> {labels.routine}
@@ -929,11 +947,14 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                       onChange={e => {
                         changeQuery()
                         if (e.target.value === 'settings') open('settings')
+                        else if(e.target.value==='interactive'||e.target.value==='computer')open(e.target.value)
                         else setMode(e.target.value)
                       }}>
                       {b?.agent && <option value="auto">{tr('自动选择', 'Auto')}</option>}
                       <option value="direct">DeepSeek · {labels.direct}</option>
                       <option value="cloud" disabled={!!attachment}>{labels.cloud_browser} · {tr('公开网页，只读','Public pages, read only')}</option>
+                      <option value="interactive">{headings.interactive}</option>
+                      {getDesktopBridge()?.computer&&<option value="computer">{headings.computer}</option>}
                       {agent && <option value="agent" disabled={!!attachment}>{agent.name} · {agent.host || tr('派给 Agent', 'Delegate')}</option>}
                       <option value="settings">{tr('配置执行 Agent…', 'Set up Agent…')}</option>
                     </select>
@@ -997,7 +1018,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
         </section>
       </aside>}
       {panel && panel !== 'search' && panel!=='live' && (
-        <aside className={s.panel} data-large={expanded}>
+        <aside className={s.panel} data-large={expanded} data-live={panel==='interactive'||undefined}>
           <header>
             <strong>{headings[panel]}</strong>
             {icon(tr('切换全屏', 'Toggle full screen'), expanded ? <Minimize2 /> : <Maximize2 />, () =>
@@ -1006,6 +1027,9 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
             {icon(tr('关闭', 'Close'), <X />, () => open(null))}
           </header>
           <section>
+            {panel==='computer'&&<Computer key={id} api={api} tr={tr} bot={id} refresh={refresh} initial={draft.replace(/^\/computer\s*/,'')}/>}
+            {panel==='interactive'&&<RemoteBrowser key={id+remoteURL} api={api} tr={tr} root={root} refresh={refresh} start={remoteURL}
+              initial={runs.find(r=>r.action.interactive&&active(r.status))?.id}/>}
             {panel==='tasks' && <TaskBoard token={token} bots={bots} api={api} tr={tr} fail={fail} refresh={refresh}
               visit={job=>{if(job.id===running?.task.id)open('live');else visitJob(job.bot_id,job.id,!!job.file)}}/>}
             {(panel === 'new' || (panel === 'settings' && b)) && (

@@ -31,6 +31,7 @@ export type Run = {
   artifact: { name?: string; content?: string }
   action: {
     cloud?:boolean
+    interactive?:boolean
     fallback?:boolean
     sequence?:number
     source?:string
@@ -61,6 +62,9 @@ export const active = (status?: string) =>
   ['queued', 'thinking', 'waiting', 'approval'].includes(status || '')
 export const stages = (tr: Tr): Record<string, string> => ({
   cloud_browser: tr('云浏览器','Cloud browser'),
+  cloud_live: tr('云端接管','Cloud control'),
+  cloud_form: tr('拟定表单','Review form'),
+  cloud_applied: tr('表单已填','Form filled'),
   cloud_fallback: tr('隔离渲染 · 未唤醒主机','Isolated renderer · No host wake'),
   cloud_start: tr('连接云浏览器','Connecting to cloud browser'),
   cloud_blocked: tr('需要人工操作，请在本机浏览器继续','Needs manual action in the desktop browser'),

@@ -199,6 +199,9 @@ export interface DesktopRuntimeState {
 }
 
 interface WttDesktopBridge {
+  computer?: (bot:string,op:string,args?:unknown)=>Promise<{
+    apps?:{pid:number;name:string}[];fields?:{id:number;label:string;kind:string}[];revision?:string;error?:string;ok?:boolean
+  }>
   liveBrowser?: {
     chat?: boolean
     open(botId: string, url: string): Promise<string>;

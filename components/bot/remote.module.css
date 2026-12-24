@@ -1,0 +1,14 @@
+.view { display:grid; gap:12px; padding:16px 0; color:var(--ink); font-size:14px; min-width:0; grid-template-columns:minmax(0,1fr) }
+.view > div,.view form,.view button { display:flex; align-items:center; gap:5px }
+.view strong { flex:1; overflow-wrap:anywhere }
+.view small,.view p { color:var(--quiet); overflow-wrap:anywhere }
+.view p[role=alert] {color:#cd554a}
+.view button { padding:7px; border-radius:6px; min-height:34px; justify-content:center; font-size:13px }
+.view button:hover {background:var(--hover)}
+.view button:disabled {opacity:.4}
+.view svg {width:17px;height:17px}
+.view img {width:100%;aspect-ratio:1024/720;cursor:crosshair;border-radius:5px;outline:1px solid var(--line)}
+.view input,.view select {flex:1;min-width:0;border:1px solid var(--line);padding:9px;background:var(--bg);color:var(--ink);border-radius:6px}
+.view article {border-top:1px solid var(--line);padding-top:12px;display:grid;gap:8px}
+.view article button,.view form button:not([type=button]) {background:var(--select);color:var(--accent)}
+.view progress {width:100%;height:3px;accent-color:var(--accent)}
