@@ -40,6 +40,8 @@
 .options input,.options select{background:transparent;font-size:13px;max-width:100%;min-width:0;padding:6px 0;color:inherit}
 .options input{width:100%;border-bottom:1px solid var(--line)}
 .vision{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.answer{display:grid;gap:6px;line-height:1.65;white-space:pre-wrap;animation:enter .22s ease-out}
+.answer details>div{padding:6px 0}
 .shot{position:relative;background:var(--hover);border-radius:6px;overflow:hidden}
 .shot img{display:block;width:100%;height:auto}
 .shot button{padding:0;border:1px solid #21987990;position:absolute;border-radius:2px}
