@@ -24,7 +24,7 @@ import s from './bot.module.css'
 type Field = { id: number; label: string; kind: string; options: string[] }
 type Snapshot = { ticket: string; revision: number; fields: Field[] }
 type Plan = Snapshot & { actions: { id: number; value: string }[] }
-export type Launch = { key: string; bot: string; goal: string; address: string; reference: string }
+export type Launch = { key: string; bot: string; goal: string; address: string; reference: string; checkpoint?:string }
 export type Flight = { bot: string; task: ReturnType<typeof createPilot>; progress: Progress }
 
 export default function LiveBrowser({
@@ -75,7 +75,7 @@ export default function LiveBrowser({
   const engaged = !!progress && ['running', 'paused', 'approval'].includes(progress.phase)
   const paused = progress?.phase === 'paused'
   const prompt = agent ? goal : instruction
-  const ready = !!prompt.trim() && !pending && !busy && !!status?.origin && !status.busy && editing === null
+  const ready = !!prompt.trim() && !pending && (!busy || !!launch?.checkpoint) && !!status?.origin && !status.busy && editing === null
   const trace = useRef<HTMLOListElement>(null)
   useEffect(() => {
     if (trace.current) trace.current.scrollTop = trace.current.scrollHeight
@@ -116,7 +116,7 @@ export default function LiveBrowser({
         if (p.phase === 'done') onResult(task.id, p.answer)
       },
       refresh,
-      fromChat && launch ? { reference: launch.reference } : undefined,
+      fromChat && launch ? { reference: launch.reference,checkpoint:launch.checkpoint } : undefined,
     )
     pilot.current = task
     say('')
@@ -124,7 +124,7 @@ export default function LiveBrowser({
     const first: Progress = {
       phase: 'running',
       step: 0,
-      limit: 12,
+      limit: fromChat ? 32 : 12,
       lines: [tr('准备浏览', 'Preparing')],
       answer: '',
       proposal: '',

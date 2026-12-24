@@ -162,9 +162,9 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
   const [flight,setFlight]=useState<Flight>()
   const [query,setQuery]=useState<string>()
   const [candidate,offer]=useState<Awaited<ReturnType<typeof officialSite>>>()
-  const [fallback,useFallback]=useState(false)
+  const [fallback,setFallback]=useState(false)
   function changeQuery(value?:string){
-    setQuery(value);offer(undefined);useFallback(false)
+    setQuery(value);offer(undefined);setFallback(false)
   }
   const running=flight && ['running','approval','paused'].includes(flight.progress.phase)?flight:undefined
   const owner=running?.bot || launch?.bot
@@ -191,8 +191,8 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
   const [away, setAway] = useState(false)
   const [jump, setJump] = useState('')
   const drafts = useRef(new Map<string, string>())
-  const fallback = tr('请重试', 'Try again')
-  const fail = useCallback((err: unknown) => warn(err instanceof Error ? err.message : fallback), [fallback])
+  const retryLabel = tr('请重试', 'Try again')
+  const fail = useCallback((err: unknown) => warn(err instanceof Error ? err.message : retryLabel), [retryLabel])
   const api: Api = useCallback(
     async (path: string, method = 'GET', body?: unknown) => {
       const res = await fetch(CLIENT_WTT_API_BASE + '/bot' + path, {
@@ -371,8 +371,8 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
         try{
           const result=await officialSite(searchTerm)
           if(result) offer(result)
-          else useFallback(true)
-        }catch{useFallback(true)}finally{lock(false)}
+          else setFallback(true)
+        }catch{setFallback(true)}finally{lock(false)}
         return
       }
       const address=route.address || candidate?.address || 'https://html.duckduckgo.com/html/?q='+encodeURIComponent(searchTerm!)
@@ -761,7 +761,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                 <Search size={15}/><input disabled={busy} aria-label={tr('搜索内容','Search query')} maxLength={120} value={query} onChange={e=>changeQuery(e.target.value)} onKeyDown={e=>{if(e.key==='Enter' && !e.nativeEvent.isComposing && query.trim()) void send(query.trim())}}/>
                 <button disabled={!query.trim()||busy} onClick={()=>void send(query.trim())}>{candidate?tr('打开','Open')+' · '+new URL(candidate.address).hostname:tr('搜索','Search')+' · '+(directoryQuery(query)&&!fallback?'Wikidata':'DuckDuckGo')}</button>
                 {icon(tr('取消','Cancel'),<X/>,()=>changeQuery())}
-                {candidate && <div className={s.review}><span>{candidate.label} · {candidate.source}</span><button onClick={()=>{offer(undefined);useFallback(true)}}>DuckDuckGo</button></div>}
+                {candidate && <div className={s.review}><span>{candidate.label} · {candidate.source}</span><button onClick={()=>{offer(undefined);setFallback(true)}}>DuckDuckGo</button></div>}
               </div>}
               {owner && <div className={s.activity} data-phase={running?.progress.phase || 'running'}>
                 <button className={s.activityTitle} onClick={()=>open(panel==='live'?null:'live')}>

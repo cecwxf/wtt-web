@@ -119,7 +119,7 @@ export function createPilot(
   tr: Tr,
   show: (p: Progress) => void,
   refresh: () => Promise<void>,
-  chat?: { reference: string },
+  chat?: { reference: string;checkpoint?:string },
 ) {
   const state: Progress = { phase: 'running', lines: [], step: 0, limit: 12, answer: '', proposal: '' }
   const history: string[] = []
@@ -127,16 +127,26 @@ export function createPilot(
   const scrolled = new Set<string>()
   const products = new Set<string>()
   let key = '',
-    rid = '',
+    rid = chat?.checkpoint || '',
     paused = false,
     ended = false,
     approved = false,
     started = false
   let generation = 0,
     finishing = false
-  const deadline = Date.now() + 295000
+  const duration = chat ? 890000 : 295000
+  const deadline = Date.now() + duration
+  let revision = 0, saved = ''
   function update(line?: string) {
     if (line) state.lines = [...state.lines, line].slice(-48)
+    const signature=state.phase+':'+origin+':'+goal
+    if (chat && rid && !ended && signature!==saved) {
+      saved=signature
+      const version=++revision
+      void api(root+'/browser/'+rid+'/checkpoint','POST',{
+        prompt:goal, phase:state.phase,sequence:state.step,revision:version,origin
+      }).catch(()=>{if(version===revision)saved=''})
+    }
     show({ ...state })
   }
   function release() {
@@ -205,12 +215,16 @@ export function createPilot(
 
   async function run() {
     if (started) return
+    if(chat?.checkpoint){
+      state.limit=32
+      history.push('Resuming a read-only task from the approved site. Recheck current evidence. Never repeat edits or transfers.')
+    }
     started = true
     let failures = 0,
       previous = '',
       repeated = 0,
       loading = 0
-    const timer = setTimeout(() => stop(timeout), 295000)
+    const timer = setTimeout(() => stop(timeout), duration)
     try {
       while (!ended && Date.now() < deadline) {
         if (paused) {
@@ -258,6 +272,17 @@ export function createPilot(
           const count = wanted && /price|价格|标价|售价/i.test(goal) ? Number(wanted)||'一二三四五六七八九十'.indexOf(wanted)+1 : 0
           const view = await command<View>('observe', { key,count })
           if (stale()) continue
+          if (!rid && chat) {
+            requested=true
+            const task=await api<{id:string;limit:number}>(root+'/browser','POST',{prompt:goal})
+            rid=task.id
+            state.limit=task.limit
+            if(ended){cancel();return}
+            requested=false
+            void refresh().catch(()=>{})
+            update()
+            if(stale())continue
+          }
           if (view.blocked) {
             pause(view.challenge?tr('网站要求人机验证，请手动完成后继续','Complete verification before resuming'):tr('登录、敏感或不可用页面，请手动操作', 'Restricted or unavailable page. Take over.'))
             continue
@@ -309,7 +334,7 @@ export function createPilot(
           const links = requestedLinks(goal,availableLinks(page, visited))
           page.links = links.map((link) => link.label)
           while (JSON.stringify(page).length > 14500 && page.fields.length) page.fields.pop()
-          const observations = history.slice(-10)
+          const observations = history.slice(-9)
           for (const row of page.text.split('\n')) {
             if (row.startsWith('Product: ') && row.includes(' | Price: ') && products.size < 16)
               products.add(row)
@@ -367,6 +392,10 @@ export function createPilot(
             throw Error('retry')
           }
           const field = page.fields[d.index]
+          if(chat?.checkpoint && ['upload','download','edit','press'].includes(d.kind)){
+            pause(tr('恢复的任务只允许读取，请手动核对后另开操作','Resumed tasks are read-only. Start a new task to make changes.'))
+            continue
+          }
           const target =
             d.kind === 'edit'
               ? field.label
