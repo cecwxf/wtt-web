@@ -32,6 +32,7 @@ export type Run = {
   action: {
     cloud?:boolean
     interactive?:boolean
+    computer?:boolean
     fallback?:boolean
     sequence?:number
     source?:string
@@ -94,6 +95,13 @@ export const stages = (tr: Tr): Record<string, string> => ({
   cancelled: tr('已停止', 'Stopped'),
   routine: tr('例行任务', 'Routine'),
   form_plan: tr('分析表单', 'Review form'),
+  computer_plan:tr('规划本机操作','Planning on Mac'),
+  computer_review:tr('等待确认','Awaiting review'),
+  computer_observed:tr('检查窗口','Checking window'),
+  computer_verified:tr('已回读验证','Verified'),
+  computer_retry:tr('正在恢复','Recovering'),
+  computer_paused:tr('已接管','Paused'),
+  computer_resumed:tr('继续执行','Resuming'),
   browser_agent: tr('自主浏览','Browser Agent'),
   browser_open: tr('打开链接','Open link'),
   browser_press: tr('操作控件','Press'),

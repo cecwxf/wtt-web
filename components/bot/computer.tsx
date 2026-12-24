@@ -3,9 +3,21 @@ import {ArrowUp,ArrowDown,RefreshCw,MousePointerClick,Square,Check,Sparkles,Arro
 import {getDesktopBridge} from '@/lib/desktop'
 import type {Api,Tr} from './model'
 import s from './remote.module.css'
+import ComputerLoop from './computer-loop'
+import styles from './computer-loop.module.css'
 
 type Control={id:number;label:string;kind:string}
-export default function Computer({bot,api,tr,initial,refresh}:{
+export default function Computer(props:Parameters<typeof Manual>[0]){
+  const [auto,mode]=useState(!!getDesktopBridge()?.computerLoop)
+  return <>
+    {getDesktopBridge()?.computerLoop&&<div className={styles.modes}>
+      <button aria-pressed={auto} onClick={()=>mode(true)}>{props.tr('自主执行','Auto')}</button>
+      <button aria-pressed={!auto} onClick={()=>mode(false)}>{props.tr('手动','Manual')}</button>
+    </div>}
+    {auto?<ComputerLoop {...props}/>:<Manual {...props}/>}
+  </>
+}
+function Manual({bot,api,tr,initial,refresh}:{
   bot:string;api:Api;tr:Tr;initial:string;refresh:()=>Promise<unknown>
 }){
   const run=getDesktopBridge()?.computer

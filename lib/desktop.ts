@@ -198,8 +198,11 @@ export interface DesktopRuntimeState {
     readiness?: 'unverified' | 'verified' | 'authentication_required' | 'configuration_required' | 'execution_failed' }>;
 }
 
+export type NativeControl={pid:number;id:number;name:string;kind:string;label:string;checked?:boolean;value:string}
 interface WttDesktopBridge {
+  computerLoop?:boolean
   computer?: (bot:string,op:string,args?:unknown)=>Promise<{
+    controls?:NativeControl[];key?:string;hotkey?:boolean;paused?:boolean;verified?:boolean;retry?:boolean;result?:string
     apps?:{pid:number;name:string}[];fields?:{id:number;label:string;kind:string}[];revision?:string;error?:string;ok?:boolean
   }>
   liveBrowser?: {

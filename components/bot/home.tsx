@@ -100,6 +100,7 @@ function Snapshot({ api, path, title, tr }: { api: Api; path: string; title: str
 
 function stateLabel(run: Run, labels: Record<string, string>) {
   const step = run.steps.at(-1)
+  if(active(run.status)&&run.action.computer)return labels[step?.name||'']||'Computer Use'
   if (active(run.status) && run.action.cloud) return labels.cloud_browser+' · '+(labels[step?.name||'']||labels[run.status])
   if(active(run.status) && run.action.progress && run.action.progress!=='running')return labels[run.action.progress]
   if(active(run.status) && step?.name.startsWith('browser_'))return labels[step.name]
@@ -472,7 +473,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
     composer.current?.focus()
   }
   function decision(run: Run, op: string) {
-    if(op==='cancel' && run.steps[0]?.name==='browser_agent')
+    if(op==='cancel' && (run.action.computer||run.steps[0]?.name==='browser_agent'))
       window.dispatchEvent(new CustomEvent('bot-stop',{detail:run.id}))
     void act(async () => {
       await api(root + '/runs/' + run.id + '/' + op, 'POST')
@@ -700,7 +701,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                     </small>
                   )}
                   {r.steps[0]?.name === 'form_plan' ? labels.form_plan : browserState[r.id]?.goal || r.prompt}
-                  {!['form_plan','browser_agent','cloud_live'].includes(r.steps[0]?.name) && <button
+                  {!['form_plan','browser_agent','cloud_live','computer_plan'].includes(r.steps[0]?.name) && <button
                     type="button"
                     className={s.repeat}
                     title={headings.schedule}
@@ -730,7 +731,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                     {r.status === 'failed' ? (
                       <div className={s.row}>
                         {labels[r.answer] || labels.failed}
-                        {!['form_plan','browser_agent','cloud_live'].includes(r.steps[0]?.name) && icon(tr('重试', 'Retry'), <RotateCw />, () => {
+                        {!['form_plan','browser_agent','cloud_live','computer_plan'].includes(r.steps[0]?.name) && icon(tr('重试', 'Retry'), <RotateCw />, () => {
                           if(r.action.cloud)setMode('cloud')
                           write(r.prompt)
                           composer.current?.focus()
@@ -738,6 +739,8 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                       </div>
                     ) : r.status === 'cancelled' ? (
                       <small>{labels.cancelled}</small>
+                    ) : r.action.computer ? (
+                      r.status==='done'&&<small>{tr('已回读验证','Verified')} · {r.steps.filter(s=>s.name==='computer_verified').length}</small>
                     ) : r.action.interactive ? (
                       r.status==='done'&&<small>{tr('云端会话已结束','Cloud session ended')}</small>
                     ) : r.steps[0]?.name==='browser_agent' && !r.answer ? (
