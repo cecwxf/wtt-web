@@ -26,9 +26,10 @@ function label(t:Task,tr:Tr){
 }
 function useNative(bot:string){
   const call=(op:string,args?:unknown)=>getDesktopBridge()!.resident!<State>(bot,op,args)
+  // Host identity may finish restoring after the first render on a cold launch.
   const {data,mutate}=useSWR(['resident',bot],()=>call('status'),{
-    refreshInterval:(state?:State)=>ended(state?.task)?4000:550,dedupingInterval:300,shouldRetryOnError:false,
-    revalidateOnMount:true})
+    refreshInterval:(state?:State)=>ended(state?.task)?4000:550,dedupingInterval:300,
+    errorRetryCount:5,errorRetryInterval:1300,revalidateOnMount:true})
   const [error,warn]=useState('')
   async function run(op:string,args?:unknown){
     warn('')

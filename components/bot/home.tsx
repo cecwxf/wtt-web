@@ -421,8 +421,9 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
       const instruction=draft.trim().replace(/^\/computer\s*/,'')
       if(getDesktopBridge()?.resident&&id&&instruction){
         const result=await getDesktopBridge()!.resident!<{error?:string}>(id,live?'enqueue':'start',{token,goal:instruction})
+          .catch(()=>({error:tr('本机连接尚未就绪，请稍后再试','Mac connection not ready. Try again shortly.')}))
         if(result.error)warn(result.error)
-        else{write('');drafts.current.delete(id)}
+        else{write('');drafts.current.delete(id);void mutate(['resident',id])}
       }
       open('computer')
       return
