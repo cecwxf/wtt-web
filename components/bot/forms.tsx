@@ -147,7 +147,7 @@ export function ProfileForm({
 }
 
 export function RoutineForm({ tr, api, finish, fail, id, prompt }: Props & { id: string; prompt: string }) {
-  const [cloud, useCloud] = useState(prompt.startsWith('/cloud '))
+  const [cloud, setCloud] = useState(prompt.startsWith('/cloud '))
   const [draft, set] = useState<Schedule>({
     time: '08:00',
     zone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
@@ -184,7 +184,7 @@ export function RoutineForm({ tr, api, finish, fail, id, prompt }: Props & { id:
         />
       </label>
       <label>
-        <input type="checkbox" checked={cloud} onChange={e=>useCloud(e.target.checked)}/>
+        <input type="checkbox" checked={cloud} onChange={e=>setCloud(e.target.checked)}/>
         {tr('云浏览器 · 只读公开网页','Cloud browser · Public pages only')}
       </label>
       <label>
