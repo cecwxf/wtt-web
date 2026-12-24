@@ -121,7 +121,7 @@ export function createPilot(
   refresh: () => Promise<void>,
   chat?: { reference: string;checkpoint?:string },
 ) {
-  const state: Progress = { phase: 'running', lines: [], step: 0, limit: 12, answer: '', proposal: '' }
+  const state: Progress = { phase: 'running', lines: [], step: 0, limit: chat ? 32 : 12, answer: '', proposal: '' }
   const history: string[] = []
   const visited = new Set<string>()
   const scrolled = new Set<string>()
@@ -270,7 +270,8 @@ export function createPilot(
           update(tr('查看当前页面', 'Reading page'))
           const wanted=goal.match(/(?:前\s*|\b(?:first|top)\s+)([1-9]\d?|[一二三四五六七八九十])(?=\s*(?:本|行|条|件|款|项|个|名|\b))/i)?.[1]
           const count = wanted && /price|价格|标价|售价/i.test(goal) ? Number(wanted)||'一二三四五六七八九十'.indexOf(wanted)+1 : 0
-          const view = await command<View>('observe', { key,count })
+          const intro = /第一段|首段|简介|正文|摘要|\b(paragraph|intro|introduction|summary)\b/i.test(goal)
+          const view = await command<View>('observe', { key,count,intro })
           if (stale()) continue
           if (!rid && chat) {
             requested=true

@@ -73,7 +73,7 @@ export const stages = (tr: Tr): Record<string, string> => ({
   handoff: tr('收到文件','File received'),
   resumed: tr('从检查点恢复','Resumed'),
   resumed_in: tr('已另行恢复','Resumed in new task'),
-  paused: tr('等待接管','Paused'),
+  paused: tr('已暂停','Paused'),
   thinking: tr('思考中', 'Thinking'),
   approval: tr('等你确认', 'Needs your OK'),
   waiting: tr('等待 Agent 回复', 'Waiting for Agent'),

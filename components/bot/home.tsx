@@ -109,14 +109,19 @@ function Markdown({ text }: { text: string }) {
         remarkPlugins={[remarkGfm]}
         components={{
           img: () => null,
-          a: ({ href, children }) =>
-            /^https?:\/\//.test(href || '') ? (
-              <a target="_blank" rel="noopener noreferrer" href={href}>
-                {children}
+          a: ({ href, children }) => {
+            if (!href || !/^https?:\/\//.test(href)) return <span>{children}</span>
+            // GFM can include the next Chinese sentence in a bare URL.
+            const raw = typeof children === 'string' ? children : ''
+            const end = raw.search(/[。，；！？、）]/)
+            const split = end > 0 && /^https?:\/\//.test(raw) && encodeURI(raw) === href
+            return <>
+              <a target="_blank" rel="noopener noreferrer" href={split ? raw.slice(0, end) : href}>
+                {split ? raw.slice(0, end) : children}
               </a>
-            ) : (
-              <span>{children}</span>
-            ),
+              {split && raw.slice(end)}
+            </>
+          },
         }}
       >
         {text}
@@ -247,7 +252,9 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
   const last = runs.at(-1)
   const live = active(last?.status)
   const focused=runs.find((r) => r.id === focus)
-  const extra=useSWR<Run>(focus && !focused && (panel==='steps'||panel==='file')?['task-detail',token,id,focus]:null,()=>api<Run>(root+'/runs/'+focus))
+  const extra=useSWR<Run>(focus && !focused && (panel==='steps'||panel==='file')?['task-detail',token,id,focus]:null,()=>api<Run>(root+'/runs/'+focus),{
+    refreshInterval:run=>run && (active(run.status)||run.status==='deferred')?2500:0,
+  })
   const detail = focus ? focused || extra.data : last
   const summary = bots.find((item) => item.id === id)
   const { mutate: updateRoster } = roster
@@ -363,6 +370,8 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
   }
   function visitJob(bot:string,rid:string,file=false){
     choose(bot)
+    void updateRoster()
+    if (bot===id) void updateTimeline()
     inspect(rid)
     show(file?'file':'steps')
   }
@@ -388,7 +397,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
     })
   }
   async function send(searchTerm?:string) {
-    if(live && !controlling && draft.trim())return queue()
+    if(live && !controlling && draft.trim())return
     if(controlling && running && draft.trim()){
       if(attachment || goal || !running.task.revise(draft)) return warn(tr('只能追加文字，总指令不超过 1200 字','Text updates only, 1200 characters total'))
       write('')
@@ -923,7 +932,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                     </select>
                   </label>
                 )}
-                {live && draft.trim() && !goal && !browserRoute(draft) && !draft.trim().startsWith('/') &&
+                {live && execution!=='agent' && draft.trim() && !goal && !browserRoute(draft) && !draft.trim().startsWith('/') &&
                   icon(tr('加入队列 · 独立执行','Queue Bot task'),<ListPlus/>,()=>void queue())}
                 {live && !controlling ? (
                   <button

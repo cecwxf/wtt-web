@@ -1,4 +1,4 @@
-import {useState} from 'react'
+import {useRef,useState} from 'react'
 import useSWR from 'swr'
 import {ArrowRight, ArrowUp, Check, CirclePause, Clock3, FileText, Inbox, RefreshCw, Square, Users} from 'lucide-react'
 import {active,clock,stages,type Api,type Run,type Summary,type Tr} from './model'
@@ -12,8 +12,14 @@ type Common={api:Api; bots:Summary[]; tr:Tr; fail:(e:unknown)=>void}
 export function TaskBoard({api,bots,tr,fail,token,visit,refresh}:Common & {
  token:string;visit:(job:Job)=>void;refresh:()=>Promise<void>
 }){
+  const previous=useRef('')
   const {data,mutate,error}=useSWR<Job[]>(['bot-tasks',token],()=>api<Job[]>('/tasks'),{
-    refreshInterval:items=>items?.some(pending)?2500:15000
+    refreshInterval:items=>items?.some(pending)?2500:15000,
+    onSuccess(items){
+      const state=items.map(item=>item.id+':'+item.status).join(',')
+      if(previous.current && previous.current!==state)void refresh().catch(fail)
+      previous.current=state
+    }
   })
   const [filter,select]=useState('all')
   const [busy,lock]=useState(false)
