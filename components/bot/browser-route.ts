@@ -36,6 +36,8 @@ export function browserRoute(prompt: string) {
       text,
     )
   if (!interact && (!search || url) && !/访问|打开|进入|浏览|\b(?:open|visit|browse)\b/i.test(text)) return
+  if (!url && !host && !search && !/浏览器|网站|访问|打开|登录|进入|商城|商品|上架|\b(?:open|browser|visit|website|browse)\b/i.test(text)) return
+  if (!url && !host && !/联网|上网|官网|浏览器|网站/i.test(text) && /工作区|知识库|附件|workspace|attachment/i.test(text)) return
   if (url && !interact) return // existing public-page reader / screenshot path
   if (/https?:\/\//i.test(text) && !url) return
   if (url || host) return { address: url || 'https://' + host, query: '' }

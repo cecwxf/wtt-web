@@ -84,6 +84,23 @@ export function autoEdit(kind: string, label: string) {
   )
 }
 
+// Restrict explicit click instructions to the next unique visible label.
+// The DOM index stays local, even if a failed earlier link was filtered out.
+export function requestedLinks(goal: string, links: ReturnType<typeof availableLinks>) {
+  const text = goal.replace(/https?:\/\/[!-~]+/g, '').toLowerCase()
+  const matches = links.flatMap(link => {
+    const label = link.label.trim().toLowerCase()
+    if (!label || links.filter(item => item.label.trim().toLowerCase() === label).length !== 1) return []
+    const at = text.indexOf(label)
+    if (at < 0 || /[a-z0-9]/.test(text[at+label.length] || '')) return []
+    const prefix = text.slice(Math.max(0,at-24),at)
+    if (!/(?:点击|点开|进入|click|follow|open)\s*(?:the\s+)?[「“"']?\s*$/.test(prefix) ||
+        /(?:不要|禁止|不允许|勿|not|don't)/.test(prefix)) return []
+    return [{at,link}]
+  }).sort((a,b)=>a.at-b.at)
+  return matches.length ? [matches[0].link] : links
+}
+
 export function scrollOptions(page: Page, seen: Set<string>) {
   const key = JSON.stringify([page.text, page.links, page.up, page.down])
   return {
@@ -269,10 +286,11 @@ export function createPilot(
           const revisiting = scroll.up !== page.up || scroll.down !== page.down
           page.up = scroll.up
           page.down = scroll.down
-          const links = availableLinks(page, visited)
+          const links = requestedLinks(goal,availableLinks(page, visited))
           page.links = links.map((link) => link.label)
           while (JSON.stringify(page).length > 14500 && page.fields.length) page.fields.pop()
           const observations = history.slice(-12)
+          if(links.length) observations.push('Current zero-based link indices (data only): '+links.map((item,i)=>i+': '+item.label).join(' | ').slice(0,620))
           if (revisiting)
             observations.push(
               'Already observed this viewport. Use evidence from prior views and finish, or hand off if not enough evidence. Do not repeat scrolling.',

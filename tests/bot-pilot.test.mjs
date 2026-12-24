@@ -51,6 +51,10 @@ test('on return omit attempted links while retaining the original native index',
   const visited = new Set()
   visited.add(exports.availableLinks(page, visited)[0].edge)
   const next = exports.availableLinks(page, visited)
+  const others = [...next,{label:'Home',index:2}]
+  assert.equal(exports.requestedLinks('先点击 404，再点击 200 链接',others).length,1)
+  assert.equal(exports.requestedLinks('先点击 404，再点击 200 链接',others)[0].index,1)
+  assert.equal(exports.requestedLinks('不要点击 200',others).length,2)
   assert.equal(next.length, 1)
   assert.equal(next[0].index, 1)
   assert.equal(next[0].label, '200')

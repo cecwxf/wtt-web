@@ -812,7 +812,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                   }}
                 />
                 <textarea
-                  key={id}
+                  key={id+String(controlling)}
                   rows={1}
                   ref={composer}
                   maxLength={12000}
@@ -1160,7 +1160,9 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                   <Download size={16} />
                   {detail.artifact.name}
                 </button>
-                <Markdown text={detail.artifact.content||detail.answer} />
+                {detail.steps[0]?.name==='browser_agent' ?
+                  <div className={s.localAnswer}>{detail.artifact.content}</div>:
+                  <Markdown text={detail.artifact.content||detail.answer} />}
               </>
             )}
           </section>
