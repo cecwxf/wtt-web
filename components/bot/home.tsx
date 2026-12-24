@@ -17,6 +17,7 @@ import {
   ArrowUp,
   Bookmark,
   CalendarClock,
+  Cloud,
   Check,
   ChevronRight,
   ChevronDown,
@@ -95,6 +96,7 @@ function Snapshot({ api, path, title, tr }: { api: Api; path: string; title: str
 
 function stateLabel(run: Run, labels: Record<string, string>) {
   const step = run.steps.at(-1)
+  if (active(run.status) && run.action.cloud) return labels.cloud_browser+' · '+(labels[step?.name||'']||labels[run.status])
   if(active(run.status) && run.action.progress && run.action.progress!=='running')return labels[run.action.progress]
   if(active(run.status) && step?.name.startsWith('browser_'))return labels[step.name]
   if (active(run.status) && step?.name === 'browsing' && step.url)
@@ -247,7 +249,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
   const info = timeline.data
   const b = info?.profile
   const canBrowse = !!(b && roster.data?.paid && getDesktopBridge()?.liveBrowser)
-  const execution = goal ? 'auto' : b?.agent ? mode : 'direct'
+  const execution = goal ? 'auto' : mode==='cloud'||draft.trimStart().startsWith('/cloud ') ? 'cloud' : b?.agent ? mode : 'direct'
   const runs = [...older, ...(info?.runs || [])]
   const last = runs.at(-1)
   const live = active(last?.status)
@@ -405,7 +407,8 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
       return
     }
     if (!draft.trim() || live || busy || !b || (goal && (!group || attachment)) || (execution === 'agent' && attachment)) return
-    const route=canBrowse && getDesktopBridge()?.liveBrowser?.chat && !goal && execution!=='agent' && browserRoute(draft)
+    if(execution==='cloud' && (attachment || !draft.includes('https://')))return warn(tr('请输入公开 HTTPS 网址，不要添加附件','Include a public HTTPS URL without attachments'))
+    const route=canBrowse && getDesktopBridge()?.liveBrowser?.chat && !goal && execution!=='agent' && execution!=='cloud' && browserRoute(draft)
     if(route){
       if(owner) return warn(tr('已有浏览器任务，请先完成或停止','Another browser task is active'))
       if(draft.length>1200 || (attachment?.content.length||0)>8000) return warn(tr('浏览器指令最多 1200 字，参考附件最多 8000 字','Browser limit: 1200 characters, 8000 in attachments'))
@@ -666,6 +669,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                       <Paperclip size={13} /> {r.filename}
                     </small>
                   )}
+                  {r.action.cloud && <small className={s.origin}><Cloud size={13}/> {labels.cloud_browser}</small>}
                   {r.steps[0]?.name === 'routine' && (
                     <small>
                       <Clock3 size={13} /> {labels.routine}
@@ -703,6 +707,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                       <div className={s.row}>
                         {labels[r.answer] || labels.failed}
                         {!['form_plan','browser_agent'].includes(r.steps[0]?.name) && icon(tr('重试', 'Retry'), <RotateCw />, () => {
+                          if(r.action.cloud)setMode('cloud')
                           write(r.prompt)
                           composer.current?.focus()
                         })}
@@ -713,7 +718,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                       r.status==='done' && <div className={s.localAnswer}>{localResults[r.id] || tr('浏览完成，结果仅在当次窗口显示。','Finished. Results were shown in the original window only.')}</div>
                     ) : r.artifact?.name ? (
                       <>
-                      {r.steps[0]?.name==='browser_agent' && <div className={s.localAnswer}>{r.answer}</div>}
+                      {(r.action.cloud || r.steps[0]?.name==='browser_agent') && <div className={s.localAnswer}>{r.answer}</div>}
                       <button className={s.file} onClick={() => open('file', r)}>
                         <FileText size={20} />
                         {r.artifact.name}
@@ -884,8 +889,8 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                   key={id+String(controlling)}
                   rows={1}
                   ref={composer}
-                  maxLength={12000}
-                  placeholder={controlling?tr('追加指令…','Update task…'):b ? tr('发消息给 ', 'Message ') + b.name : ''}
+                  maxLength={execution==='cloud'?1207:12000}
+                  placeholder={controlling?tr('追加指令…','Update task…'):execution==='cloud'?tr('只读公开网页 · https://','Public pages only · https://'):b ? tr('发消息给 ', 'Message ') + b.name : ''}
                   value={draft}
                   disabled={!b || busy}
                   onChange={(e) => {changeQuery();write(e.target.value)}}
@@ -903,7 +908,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                 />
               </div>
               <div className={s.toolbar}>
-                {execution !== 'agent' && icon(tr('添加文本附件', 'Attach text'), <Paperclip />, () => file.current?.click())}
+                {execution !== 'agent' && execution!=='cloud' && icon(tr('添加文本附件', 'Attach text'), <Paperclip />, () => file.current?.click())}
                 {icon(headings.skills, <Bookmark />, () => open('skills'), panel === 'skills')}
                 {execution !== 'agent' && !goal && icon(tr('浏览网页', 'Browse page'),<Globe2/>,()=>{
                   const el = composer.current
@@ -917,22 +922,24 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                 },draft.includes('https://'))}
                 {!goal && (
                   <label className={s.mode}>
-                    {execution === 'agent' ? <Laptop size={15}/> : <Sparkles size={15}/>}
-                    <span>{execution === 'direct' ? 'DeepSeek' : execution === 'auto' ? tr('自动', 'Auto') : agent?.name || 'Agent'}</span>
+                    {execution==='cloud'?<Cloud size={15}/>:execution === 'agent' ? <Laptop size={15}/> : <Sparkles size={15}/>}
+                    <span>{execution==='cloud'?labels.cloud_browser:execution === 'direct' ? 'DeepSeek' : execution === 'auto' ? tr('自动', 'Auto') : agent?.name || 'Agent'}</span>
                     <ChevronDown size={13}/>
                     <select aria-label={tr('执行方式', 'Run with')} value={execution}
                       onChange={e => {
+                        changeQuery()
                         if (e.target.value === 'settings') open('settings')
                         else setMode(e.target.value)
                       }}>
                       {b?.agent && <option value="auto">{tr('自动选择', 'Auto')}</option>}
                       <option value="direct">DeepSeek · {labels.direct}</option>
+                      <option value="cloud" disabled={!!attachment}>{labels.cloud_browser} · {tr('公开网页，只读','Public pages, read only')}</option>
                       {agent && <option value="agent" disabled={!!attachment}>{agent.name} · {agent.host || tr('派给 Agent', 'Delegate')}</option>}
                       <option value="settings">{tr('配置执行 Agent…', 'Set up Agent…')}</option>
                     </select>
                   </label>
                 )}
-                {live && execution!=='agent' && draft.trim() && !goal && !browserRoute(draft) && !draft.trim().startsWith('/') &&
+                {live && execution!=='agent' && execution!=='cloud' && draft.trim() && !goal && !browserRoute(draft) && !draft.trim().startsWith('/') &&
                   icon(tr('加入队列 · 独立执行','Queue Bot task'),<ListPlus/>,()=>void queue())}
                 {live && !controlling ? (
                   <button
@@ -1022,7 +1029,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                 api={api}
                 id={id}
                 fail={fail}
-                prompt={focus ? detail?.prompt || '' : draft}
+                prompt={((focus ? detail?.action.cloud : execution==='cloud' && !draft.startsWith('/cloud ')) ? '/cloud ' : '')+(focus ? detail?.prompt || '' : draft)}
                 finish={() => {
                   open('routines')
                   void timeline.mutate()
@@ -1239,7 +1246,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                   {detail.artifact.name}
                 </button>
                 <ReviewFile key={detail.id} api={api} bot={id} bots={bots} run={detail} tr={tr} fail={fail} sent={()=>{open('tasks');void refresh()}}/>
-                {detail.steps[0]?.name==='browser_agent' ?
+                {detail.action.cloud || detail.steps[0]?.name==='browser_agent' ?
                   <div className={s.localAnswer}>{detail.artifact.content}</div>:
                   <Markdown text={detail.artifact.content||detail.answer} />}
               </>

@@ -5,6 +5,7 @@ import {active,clock,stages,type Api,type Run,type Summary,type Tr} from './mode
 import s from './bot.module.css'
 
 type Job = Pick<Run,'id'|'status'|'prompt'|'tokens'|'created'|'updated'> & {
+  cloud?:boolean
   bot_id:string; stage?:string; file?:string; progress?:string; source?:string; steps?:number
 }
 const pending=(job:Job)=>active(job.status)||job.status==='deferred'
@@ -48,7 +49,7 @@ export function TaskBoard({api,bots,tr,fail,token,visit,refresh}:Common & {
         <button className={s.jobLink} onClick={()=>visit(job)}>
           <span className={s.jobMeta} data-live={live}>
             {phase==='done'?<Check size={14}/>:phase==='paused'?<CirclePause size={14}/>:<Clock3 size={14}/>}
-            {bots.find(bot=>bot.id===job.bot_id)?.name} · {labels[phase]||phase}
+            {bots.find(bot=>bot.id===job.bot_id)?.name} · {job.cloud && labels.cloud_browser+' · '}{labels[phase]||phase}
             <time>{clock(job.created)}</time>
           </span>
           <span>{job.prompt}</span>

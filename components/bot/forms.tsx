@@ -147,10 +147,11 @@ export function ProfileForm({
 }
 
 export function RoutineForm({ tr, api, finish, fail, id, prompt }: Props & { id: string; prompt: string }) {
+  const [cloud, useCloud] = useState(prompt.startsWith('/cloud '))
   const [draft, set] = useState<Schedule>({
     time: '08:00',
     zone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
-    prompt,
+    prompt: prompt.replace(/^\/cloud /, ''),
     repeat: 'daily',
   })
   const [busy, pending] = useState(false)
@@ -162,7 +163,7 @@ export function RoutineForm({ tr, api, finish, fail, id, prompt }: Props & { id:
         e.preventDefault()
         pending(true)
         try {
-          await api('/' + id + '/routines', 'POST', draft)
+          await api('/' + id + '/routines', 'POST', {...draft, prompt: (cloud ? '/cloud ' : '') + draft.prompt.trim()})
           finish()
         } catch (err) {
           fail(err)
@@ -176,11 +177,15 @@ export function RoutineForm({ tr, api, finish, fail, id, prompt }: Props & { id:
         <textarea
           rows={5}
           required
-          maxLength={3000}
+          maxLength={cloud?1200:3000}
           autoFocus
           value={draft.prompt}
           onChange={(e) => set({ ...draft, prompt: e.target.value })}
         />
+      </label>
+      <label>
+        <input type="checkbox" checked={cloud} onChange={e=>useCloud(e.target.checked)}/>
+        {tr('云浏览器 · 只读公开网页','Cloud browser · Public pages only')}
       </label>
       <label>
         {tr('重复', 'Repeat')}

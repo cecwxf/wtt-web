@@ -30,6 +30,8 @@ export type Run = {
   steps: { name: string; at?: string; files?: string[]; url?: string; title?: string; shot?: string; chat?:boolean; child?:string; bot?:string; recipient?:string }[]
   artifact: { name?: string; content?: string }
   action: {
+    cloud?:boolean
+    sequence?:number
     source?:string
     sender?:string
     parent?:string
@@ -57,6 +59,10 @@ export type Tr = (zh: string, en: string) => string
 export const active = (status?: string) =>
   ['queued', 'thinking', 'waiting', 'approval'].includes(status || '')
 export const stages = (tr: Tr): Record<string, string> => ({
+  cloud_browser: tr('云浏览器','Cloud browser'),
+  cloud_start: tr('连接云浏览器','Connecting to cloud browser'),
+  cloud_blocked: tr('需要人工操作，请在本机浏览器继续','Needs manual action in the desktop browser'),
+  cloud_unavailable: tr('云浏览器暂不可用，请检查云 Agent 或稍后重试','Cloud browser unavailable. Check your Cloud Agent or retry later.'),
   browsing: tr('浏览网页', 'Browsing'),
   visited: tr('已读取网页', 'Read page'),
   unavailable: tr('网页不可用', 'Page unavailable'),
