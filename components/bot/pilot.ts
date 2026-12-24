@@ -1,0 +1,312 @@
+import type { Api, Tr } from './model'
+
+export type BrowserStatus = {
+  origin: string
+  revision: number
+  busy: boolean
+  back: boolean
+  forward: boolean
+  agent?: boolean
+  driver?: string
+  error?: number
+}
+type Command = <T = void>(op: string, data?: unknown) => Promise<T>
+type Page = {
+  text: string
+  links: string[]
+  fields: { id: number; kind: string; label: string; options: string[] }[]
+}
+type View = { ticket: string; page: Page; blocked?: boolean; recovering?: boolean }
+type Decision = {
+  kind: 'open' | 'edit' | 'down' | 'up' | 'back' | 'wait' | 'handoff' | 'finish'
+  index: number
+  value: string
+  note: string
+}
+type Phase = 'running' | 'paused' | 'approval' | 'done' | 'stopped' | 'failed'
+export type Progress = {
+  phase: Phase
+  lines: string[]
+  step: number
+  limit: number
+  answer: string
+  proposal: string
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+export function autoEdit(kind: string, label: string) {
+  return (
+    kind === 'expand' ||
+    (kind === 'select' && /^(sort( by| products)?|排序|按价格排序|商品排序)[:： ]*$/i.test(label))
+  )
+}
+
+export function createPilot(
+  goal: string,
+  origin: string,
+  command: Command,
+  api: Api,
+  root: string,
+  tr: Tr,
+  show: (p: Progress) => void,
+  refresh: () => Promise<void>,
+) {
+  const state: Progress = { phase: 'running', lines: [], step: 0, limit: 12, answer: '', proposal: '' }
+  const history: string[] = []
+  let key = '',
+    rid = '',
+    paused = false,
+    ended = false,
+    approved = false,
+    started = false
+  let generation = 0
+  const deadline = Date.now() + 295000
+  function update(line?: string) {
+    if (line) state.lines = [...state.lines, line].slice(-48)
+    show({ ...state })
+  }
+  function release() {
+    generation++
+    if (key) void command('release', { key }).catch(() => {})
+    key = ''
+    state.proposal = ''
+    approved = false
+  }
+  function cancel() {
+    if (rid)
+      void api(root + '/runs/' + rid + '/cancel', 'POST')
+        .catch(() => {})
+        .finally(() => refresh().catch(() => {}))
+  }
+  function stop(reason = '', local = false) {
+    if (ended) return
+    ended = true
+    release()
+    state.phase = reason ? 'failed' : 'stopped'
+    update(reason || tr('已停止', 'Stopped'))
+    if (!local) cancel()
+  }
+  function pause(reason = tr('已接管，可手动操作', 'You have control')) {
+    if (ended || paused) return
+    release()
+    paused = true
+    state.phase = 'paused'
+    update(reason)
+  }
+  function resume() {
+    if (!paused || ended) return
+    paused = false
+    state.phase = 'running'
+    history.push('User took control. Recheck the current page before continuing.')
+    update(tr('继续，重新查看网页', 'Resuming from current page'))
+  }
+  function accept() {
+    if (state.phase !== 'approval' || ended) return
+    approved = true
+    state.phase = 'running'
+    state.proposal = ''
+    update()
+  }
+  function monitor(s: BrowserStatus) {
+    if (key && s.driver !== key && !paused && !ended) pause()
+  }
+  const timeout = tr('已到时间或步数上限', 'Time or step limit reached')
+  const unavailable = tr('连接中断，已停止。请检查页面后重试。', 'Connection lost. Check the page and retry.')
+  const remember = (line: string) => {
+    history.push(line.slice(0, 700))
+  }
+
+  async function run() {
+    if (started) return
+    started = true
+    let failures = 0,
+      previous = '',
+      repeated = 0,
+      loading = 0
+    const timer = setTimeout(() => stop(timeout), 295000)
+    try {
+      while (!ended && Date.now() < deadline) {
+        if (paused) {
+          await sleep(180)
+          continue
+        }
+        if (state.step >= state.limit) return stop(timeout)
+        const epoch = generation
+        const stale = () => ended || generation !== epoch
+        let requested = false,
+          editing = false
+        try {
+          const s = await command<BrowserStatus>('status')
+          if (stale()) continue
+          if (s.busy) {
+            if (++loading > 50) pause(tr('加载超时，请接管', 'Page timed out. Take over.'))
+            await sleep(300)
+            continue
+          }
+          loading = 0
+          if (s.origin !== origin) {
+            pause(tr('已离开授权网站，请返回后继续', 'Return to the approved site to continue'))
+            continue
+          }
+          if (!key) {
+            const candidate = crypto.randomUUID()
+            const ok = await command<boolean>('drive', {
+              key: candidate,
+              origin,
+              revision: s.revision,
+              zh: tr('zh', 'en') === 'zh',
+            })
+            if (stale()) {
+              void command('release', { key: candidate }).catch(() => {})
+              continue
+            }
+            if (!ok) return stop()
+            key = candidate
+          } else if (s.driver !== key) {
+            pause()
+            continue
+          }
+          update(tr('查看当前页面', 'Reading page'))
+          const view = await command<View>('observe', { key })
+          if (stale()) continue
+          if (view.blocked) {
+            pause(tr('登录、敏感或不可用页面，请手动操作', 'Restricted or unavailable page. Take over.'))
+            continue
+          }
+          if (view.recovering) {
+            remember('Page failed. Returned to previous page. Avoid failed link.')
+            update(tr('加载失败，已退回上一页', 'Page failed. Returning to previous page'))
+            await sleep(850)
+            continue
+          }
+          if (!rid) {
+            requested = true
+            const task = await api<{ id: string; limit: number }>(root + '/browser', 'POST')
+            rid = task.id
+            state.limit = task.limit
+            if (ended) {
+              cancel()
+              return
+            }
+            void refresh().catch(() => {})
+            requested = false
+            if (stale()) continue
+          }
+          const page = view.page
+          while (JSON.stringify(page).length > 14500 && page.fields.length) page.fields.pop()
+          const body = {sequence: ++state.step, goal, page, history: history.slice(-12)}
+          update(tr('正在规划下一步', 'Planning next step'))
+          requested = true
+          const request = () => api<{decision:Decision|null}>(root+'/browser/'+rid+'/step','POST',body)
+          let response
+          try {
+            response = await request()
+          } catch {
+            if (stale()) continue
+            update(tr('连接中断，正在重连','Reconnecting'))
+            await sleep(1300)
+            if (stale()) continue
+            response = await request()
+          }
+          requested = false
+          if (stale()) continue
+          const d=response.decision
+          if (!d) throw Error('retry')
+          const field = page.fields[d.index]
+          const target = d.kind === 'edit' ? field.label : d.kind === 'open' ? page.links[d.index] : ''
+          const signature = JSON.stringify([d.kind, target, d.value, page.text.slice(0, 420)])
+          repeated = signature === previous ? repeated + 1 : 0
+          previous = signature
+          if (repeated >= 2) {
+            pause(tr('页面没有进展，请接管', 'No progress. Take over.'))
+            repeated = 0
+            continue
+          }
+          if (repeated && !['finish','wait','down','up'].includes(d.kind)) throw Error('repeat')
+          if (d.kind === 'edit' && !autoEdit(field.kind, field.label)) {
+            state.phase = 'approval'
+            state.proposal = field.label + ' → ' + (d.value || tr('清空', 'Clear'))
+            update(tr('等待你确认填写', 'Review this change'))
+            while (!stale() && !approved) await sleep(120)
+            if (stale()) continue
+            approved = false
+          }
+          const verbs = {
+            open: tr('打开', 'Open'),
+            edit: tr('调整', 'Change'),
+            up: tr('向上滚动', 'Scroll up'),
+            down: tr('向下滚动', 'Scroll down'),
+            wait: tr('等待页面更新', 'Waiting for page'),
+            back: tr('返回上一页', 'Go back'),
+            finish: tr('核对结果', 'Checking result'),
+            handoff: tr('需要接管', 'Take over'),
+          }
+          const label = verbs[d.kind] + (target ? ' · ' + target : '')
+          update(label)
+          editing = d.kind === 'edit'
+          await command('act', { key, ticket: view.ticket, kind: d.kind, index: d.index, value: d.value })
+          if (stale()) continue
+          if (d.kind === 'finish') {
+            requested = true
+            await api(root + '/browser/' + rid + '/complete', 'POST')
+            if (!stale()) {
+              ended = true
+              release()
+              state.phase = 'done'
+              state.answer = d.note
+              update(tr('已完成', 'Done'))
+            } else if (!ended) stop(tr('已接管，结果未采用', 'Result discarded after takeover'), true)
+            void refresh().catch(() => {})
+            return
+          }
+          if (d.kind === 'handoff') {
+            pause(d.note)
+            continue
+          }
+          remember(
+            'Executed ' +
+              d.kind +
+              ' ' +
+              target +
+              (d.kind === 'edit' ? ' applied: '+d.value : '') +
+              '. ' +
+              d.note,
+          )
+          failures = 0
+          await sleep(d.kind === 'wait' ? 1600 : 720)
+        } catch {
+          if (ended) return
+          if (requested) return stop(unavailable)
+          if (stale()) continue
+          if (editing) {
+            pause(tr('未确认修改结果，请人工核对', 'Edit uncertain. Check the page.'))
+            continue
+          }
+          if (++failures > 2) {
+            pause(tr('两次恢复未成功，已交还控制', 'Recovery limit reached. Take over.'))
+            failures = 0
+            continue
+          }
+          remember('Last step failed or page changed. Inspect again and choose another valid action.')
+          update(tr('重新读取并规划', 'Rechecking and replanning') + ' · ' + failures + '/2')
+          await sleep(700 * failures)
+        }
+      }
+      if (!ended) stop(timeout)
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+  return {
+    run,
+    pause,
+    resume,
+    accept,
+    monitor,
+    stop,
+    get id() {
+      return rid
+    },
+  }
+}

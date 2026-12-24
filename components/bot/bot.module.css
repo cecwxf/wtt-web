@@ -750,6 +750,24 @@
 .browserBar button:hover:enabled { background:var(--hover); color:var(--ink); }
 .browserBar .confirm { background:var(--ink); color:var(--bg); padding-inline:8px; }
 .browserBar svg { width:16px; height:16px; }
+.pilotMode { display:flex; flex:none; background:var(--side); border-radius:8px; padding:2px; }
+.pilotMode button { font-size:12px; min-height:26px; padding:3px 6px; }
+.pilotMode button[aria-pressed=true] { background:var(--bg); color:var(--ink); box-shadow:0 1px 4px #0001; }
+.pilot { max-height:36vh; overflow:auto; border-block:1px solid var(--line); font-size:13px; }
+.pilot .traceToggle { flex:1; justify-content:flex-start; text-align:left; gap:7px; color:var(--ink); }
+.traceToggle span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.traceToggle b { color:var(--quiet); font-size:11px; font-variant-numeric:tabular-nums; }
+.traceToggle[aria-expanded=true] svg:last-child { transform: rotate(180deg); }
+.pilot ol { padding:0 15px 6px 36px; max-height:15vh; overflow:auto; color:var(--quiet); list-style:decimal; }
+.pilot li { padding:2px 0; }
+.pilot ol li:last-child { color:var(--ink); }
+.pilot p { padding:0 14px 10px; max-height:16vh; overflow:auto; }
+.pilot p,.localAnswer { white-space:pre-wrap; overflow-wrap:anywhere; }
+.pilot[data-phase=running] svg:first-child { color:var(--accent); }
+.pilot[data-phase=done] .traceToggle svg:first-child { color:#1b9966; }
+@media(prefers-reduced-motion:no-preference) {
+  .pilot p,.pilot li:last-child { animation: appear .2s ease-out; }
+}
 .disclosure { display:block; padding:0 12px 6px; }
 .pageView {
   position:relative; flex:1; min-height:0; display:grid; place-items:center; margin-top:4px;

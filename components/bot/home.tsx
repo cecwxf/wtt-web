@@ -155,6 +155,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
   const [selected, select] = useState('')
   const [panel, show] = useState<Panel>(null)
   const [address, setAddress] = useState('')
+  const [localResults, setLocalResults] = useState<Record<string,string>>({})
   const [focus, inspect] = useState('')
   const [expanded, expand] = useState(false)
   const [drawer, menu] = useState(false)
@@ -353,6 +354,8 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
     composer.current?.focus()
   }
   function decision(run: Run, op: string) {
+    if(op==='cancel' && run.steps[0]?.name==='browser_agent')
+      window.dispatchEvent(new CustomEvent('bot-stop',{detail:run.id}))
     void act(async () => {
       await api(root + '/runs/' + run.id + '/' + op, 'POST')
       pin.current = true
@@ -570,7 +573,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                     </small>
                   )}
                   {r.steps[0]?.name === 'form_plan' ? labels.form_plan : r.prompt}
-                  {r.steps[0]?.name !== 'form_plan' && <button
+                  {!['form_plan','browser_agent'].includes(r.steps[0]?.name) && <button
                     type="button"
                     className={s.repeat}
                     title={headings.schedule}
@@ -598,13 +601,15 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                     {r.status === 'failed' ? (
                       <div className={s.row}>
                         {labels[r.answer] || labels.failed}
-                        {r.steps[0]?.name !== 'form_plan' && icon(tr('重试', 'Retry'), <RotateCw />, () => {
+                        {!['form_plan','browser_agent'].includes(r.steps[0]?.name) && icon(tr('重试', 'Retry'), <RotateCw />, () => {
                           write(r.prompt)
                           composer.current?.focus()
                         })}
                       </div>
                     ) : r.status === 'cancelled' ? (
                       <small>{labels.cancelled}</small>
+                    ) : r.steps[0]?.name==='browser_agent' ? (
+                      r.status==='done' && <div className={s.localAnswer}>{localResults[r.id] || tr('浏览完成，结果仅在当次窗口显示。','Finished. Results were shown in the original window only.')}</div>
                     ) : r.artifact?.name ? (
                       <button className={s.file} onClick={() => open('file', r)}>
                         <FileText size={20} />
@@ -834,7 +839,8 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
             {icon(tr('关闭', 'Close'), <X />, () => open(null))}
           </header>
           <section className={panel === 'live' ? s.live : undefined}>
-            {panel === 'live' && canBrowse && <LiveBrowser key={id} id={id} tr={tr} api={api} refresh={refresh} busy={live} address={address} />}
+            {panel === 'live' && canBrowse && <LiveBrowser key={id} id={id} tr={tr} api={api} refresh={refresh} busy={live} address={address} last={last}
+              onResult={(rid,answer)=>setLocalResults(prev=>({...prev,[rid]:answer}))} />}
             {(panel === 'new' || (panel === 'settings' && b)) && (
               <ProfileForm
                 key={panel + id}

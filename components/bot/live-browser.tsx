@@ -3,6 +3,11 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUp,
+  ChevronDown,
+  Hand,
+  Play,
+  Square,
+  Copy,
   Check,
   Eraser,
   Globe2,
@@ -13,9 +18,9 @@ import {
 } from 'lucide-react'
 import { getDesktopBridge } from '@/lib/desktop'
 import type { Api, Tr } from './model'
+import { createPilot, type BrowserStatus as Status, type Progress } from './pilot'
 import s from './bot.module.css'
 
-type Status = { origin: string; revision: number; busy: boolean; back: boolean; forward: boolean }
 type Field = { id: number; label: string; kind: string; options: string[] }
 type Snapshot = { ticket: string; revision: number; fields: Field[] }
 type Plan = Snapshot & { actions: { id: number; value: string }[] }
@@ -27,7 +32,11 @@ export default function LiveBrowser({
   refresh,
   busy,
   address,
+  last,
+  onResult,
 }: {
+  last?: { id: string; status: string }
+  onResult: (id: string, answer: string) => void
   address: string
   id: string
   tr: Tr
@@ -46,6 +55,68 @@ export default function LiveBrowser({
   const [plan, preview] = useState<Plan>()
   const [pending, wait] = useState(false)
   const [clearing, clear] = useState(false)
+  const pilot = useRef<ReturnType<typeof createPilot>>()
+  const [progress, track] = useState<Progress>()
+  const [expanded, expand] = useState(false)
+  const [mode, switchMode] = useState<'agent' | 'form'>('agent')
+  const [goal, setGoal] = useState('')
+  const agent = status?.agent && mode === 'agent'
+  const engaged = !!progress && ['running', 'paused', 'approval'].includes(progress.phase)
+  const paused = progress?.phase === 'paused'
+  const prompt = agent ? goal : instruction
+  const ready = !!prompt.trim() && !pending && !busy && !!status?.origin && !status.busy && editing === null
+  const trace = useRef<HTMLOListElement>(null)
+  useEffect(() => {
+    if (trace.current) trace.current.scrollTop = trace.current.scrollHeight
+  }, [expanded, progress])
+  useEffect(() => {
+    if (last && pilot.current?.id === last.id && ['cancelled', 'failed'].includes(last.status))
+      pilot.current.stop('', true)
+  }, [last])
+  useEffect(() => {
+    function halt() {
+      pilot.current?.stop()
+    }
+    function stopEvent(e: Event) {
+      if ((e as CustomEvent).detail === pilot.current?.id) pilot.current?.stop('', true)
+    }
+    window.addEventListener('pagehide', halt)
+    window.addEventListener('bot-stop', stopEvent)
+    return () => {
+      window.removeEventListener('pagehide', halt)
+      window.removeEventListener('bot-stop', stopEvent)
+      halt()
+    }
+  }, [])
+  function start() {
+    if (!ready || engaged || !status) return
+    if (!agent) return void review()
+    const task = createPilot(
+      goal,
+      status.origin,
+      (op, data) => bridge.command(tab, op, data),
+      api,
+      '/' + id,
+      tr,
+      (p) => {
+        track(p)
+        if (p.phase === 'done') onResult(task.id, p.answer)
+      },
+      refresh,
+    )
+    pilot.current = task
+    say('')
+    expand(false)
+    track({
+      phase: 'running',
+      step: 0,
+      limit: 12,
+      lines: [tr('准备浏览', 'Preparing')],
+      answer: '',
+      proposal: '',
+    })
+    void task.run()
+  }
   const error = tr(
     '无法打开，请检查 HTTPS 网址和本机连接。',
     'Check the HTTPS address and computer connection.',
@@ -77,10 +148,12 @@ export default function LiveBrowser({
       try {
         const next = await bridge.command<Status>(tab, 'status')
         if (stopped) return
+        pilot.current?.monitor(next)
         setStatus((prev) => (prev && JSON.stringify(prev) === JSON.stringify(next) ? prev : next))
         timer = setTimeout(poll, next.busy ? 300 : 750)
       } catch {
         if (!stopped && active.current === tab) {
+          pilot.current?.stop()
           setTab('')
           setStatus(undefined)
           say(error)
@@ -106,6 +179,7 @@ export default function LiveBrowser({
   }, [status?.revision, tab])
 
   async function visit(raw: string) {
+    if (engaged && !paused) return
     if (!raw.trim()) return
     try {
       const url = new URL(raw.includes('://') ? raw.trim() : 'https://' + raw.trim())
@@ -125,6 +199,9 @@ export default function LiveBrowser({
     }
   }
   async function forget() {
+    pilot.current?.stop()
+    track(undefined)
+    setGoal('')
     active.current = ''
     setTab('')
     setStatus(undefined)
@@ -186,12 +263,12 @@ export default function LiveBrowser({
   }
   const cancel = tr('取消', 'Cancel')
   const reset = tr('清除此 Bot 所有网站的登录和数据', 'Clear all site data and logins for this Bot')
-  const generate = tr('预览填写方案', 'Preview changes')
+  const generate = agent ? tr('开始自主浏览', 'Start browsing') : tr('预览填写方案', 'Preview changes')
   function display(field: Field, value: string) {
-    if (field.kind === 'expand') return value === 'true' ? tr('展开','Expand') : tr('收起','Collapse')
-    if (['checkbox','radio'].includes(field.kind))
-      return value === 'true' ? tr('选中','Select') : tr('取消选中','Deselect')
-    return value || tr('清空','Clear')
+    if (field.kind === 'expand') return value === 'true' ? tr('展开', 'Expand') : tr('收起', 'Collapse')
+    if (['checkbox', 'radio'].includes(field.kind))
+      return value === 'true' ? tr('选中', 'Select') : tr('取消选中', 'Deselect')
+    return value || tr('清空', 'Clear')
   }
   return (
     <>
@@ -211,7 +288,7 @@ export default function LiveBrowser({
               key={op}
               title={title}
               aria-label={title}
-              disabled={!tab || (op !== 'reload' && !status?.[op])}
+              disabled={!tab || (engaged && !paused) || (op !== 'reload' && !status?.[op])}
               onClick={() => {
                 edit(null)
                 say('')
@@ -224,6 +301,7 @@ export default function LiveBrowser({
         })}
         <input
           autoFocus
+          disabled={engaged && !paused}
           aria-label={tr('网址', 'Website')}
           placeholder="https://"
           spellCheck={false}
@@ -239,10 +317,10 @@ export default function LiveBrowser({
             }
           }}
         />
-        <button title={tr('访问', 'Go')} aria-label={tr('访问', 'Go')}>
+        <button disabled={engaged && !paused} title={tr('访问', 'Go')} aria-label={tr('访问', 'Go')}>
           <ArrowRight />
         </button>
-        {tab && (
+        {tab && !engaged && (
           <button type="button" title={reset} aria-label={reset} onClick={() => clear(!clearing)}>
             <Eraser />
           </button>
@@ -250,11 +328,97 @@ export default function LiveBrowser({
       </form>
       {editing !== null && status?.origin && (
         <div className={s.browserBar}>
-          <span>{tr('当前网页：','Current site: ')}{status.origin}</span>
-          <button onClick={()=>edit(null)}>{cancel}</button>
+          <span>
+            {tr('当前网页：', 'Current site: ')}
+            {status.origin}
+          </span>
+          <button onClick={() => edit(null)}>{cancel}</button>
         </div>
       )}
-      {clearing ? (
+      {progress && (
+        <div className={s.pilot} data-phase={progress.phase}>
+          <div className={s.browserBar} aria-live="polite">
+            <button
+              type="button"
+              className={s.traceToggle}
+              aria-expanded={expanded}
+              title={tr('操作轨迹', 'Activity')}
+              onClick={() => expand(!expanded)}
+            >
+              {progress.phase === 'running' ? (
+                <LoaderCircle className={s.turn} />
+              ) : progress.phase === 'done' ? (
+                <Check />
+              ) : (
+                <Hand />
+              )}
+              <b>
+                {progress.step}/{progress.limit}
+              </b>
+              <span>{progress.lines.at(-1)}</span>
+              <ChevronDown />
+            </button>
+            {engaged ? (
+              <>
+                {paused ? (
+                  <button
+                    className={s.confirm}
+                    disabled={!!status?.busy || editing !== null}
+                    onClick={() => pilot.current?.resume()}
+                  >
+                    <Play />
+                    {tr('继续', 'Resume')}
+                  </button>
+                ) : (
+                  <button onClick={() => pilot.current?.pause()}>
+                    <Hand />
+                    {tr('接管', 'Take over')}
+                  </button>
+                )}
+                <button
+                  aria-label={tr('停止浏览', 'Stop browsing')}
+                  title={tr('停止浏览', 'Stop browsing')}
+                  onClick={() => pilot.current?.stop()}
+                >
+                  <Square />
+                </button>
+              </>
+            ) : (
+              <>
+                {progress.answer && (
+                  <button
+                    title={tr('复制结果', 'Copy result')}
+                    onClick={() => void navigator.clipboard.writeText(progress.answer)}
+                  >
+                    <Copy />
+                  </button>
+                )}
+                <button title={tr('收起结果', 'Dismiss')} onClick={() => track(undefined)}>
+                  <X />
+                </button>
+              </>
+            )}
+          </div>
+          {expanded && (
+            <ol ref={trace}>
+              {progress.lines.map((line, i) => (
+                <li key={i}>{line}</li>
+              ))}
+            </ol>
+          )}
+          {progress.proposal && (
+            <div className={s.browserBar}>
+              <span>{progress.proposal}</span>
+              <button className={s.confirm} onClick={() => pilot.current?.accept()}>
+                <Check />
+                {tr('确认填写', 'Apply edit')}
+              </button>
+            </div>
+          )}
+          {progress.answer && <p>{progress.answer}</p>}
+        </div>
+      )}
+      {engaged ? null : clearing ? (
         <div className={s.browserBar}>
           <span>{reset}?</span>
           <button onClick={() => clear(false)}>{cancel}</button>
@@ -286,39 +450,57 @@ export default function LiveBrowser({
           <form
             onSubmit={(e) => {
               e.preventDefault()
-              if (!pending && !busy && status?.origin && !status.busy && editing === null && instruction.trim()) void review()
+              start()
             }}
           >
             <div className={s.browserBar}>
-              <Sparkles size={16} />
+              {status?.agent ? (
+                <div className={s.pilotMode}>
+                  <button type="button" aria-pressed={agent} onClick={() => switchMode('agent')}>
+                    <Sparkles />
+                    {tr('自主', 'Auto')}
+                  </button>
+                  <button type="button" aria-pressed={!agent} onClick={() => switchMode('form')}>
+                    {tr('填表', 'Form')}
+                  </button>
+                </div>
+              ) : (
+                <Sparkles size={16} />
+              )}
               <input
                 aria-label={generate}
-                placeholder={tr('告诉 Bot 要填什么…', 'What should I fill in?')}
+                placeholder={
+                  agent
+                    ? tr('让 Bot 在本站完成…', 'Ask Bot to browse…')
+                    : tr('告诉 Bot 要填什么…', 'What should I fill in?')
+                }
                 disabled={pending}
-                value={instruction}
+                value={prompt}
                 maxLength={1200}
                 onChange={(e) => {
-                  write(e.target.value)
+                  if (agent) setGoal(e.target.value)
+                  else write(e.target.value)
+                  track(undefined)
                   say('')
                 }}
               />
-              <button
-                title={generate}
-                aria-label={generate}
-                disabled={!instruction.trim() || busy || pending || !status?.origin || status.busy || editing !== null}
-                className={s.confirm}
-              >
+              <button title={generate} aria-label={generate} disabled={!ready} className={s.confirm}>
                 {pending ? <LoaderCircle className={s.turn} /> : <ArrowUp />}
               </button>
             </div>
-            {(instruction || pending) && (
+            {(prompt || pending) && !progress && (
               <small className={s.disclosure}>
                 {pending
                   ? tr('正在分析…', 'Analyzing…')
-                  : tr(
-                      '指令、字段名和选项会发送至 DeepSeek。请勿输入隐私信息。',
-                      'DeepSeek receives instructions, labels and options. Omit private data.',
-                    )}
+                  : agent
+                    ? tr(
+                        '本站可见文字与控件会发送至 DeepSeek。请勿浏览敏感内容。',
+                        'Visible text and controls go to DeepSeek. Avoid sensitive pages.',
+                      )
+                    : tr(
+                        '指令、字段名和选项会发送至 DeepSeek。请勿输入隐私信息。',
+                        'DeepSeek receives instructions, labels and options. Omit private data.',
+                      )}
               </small>
             )}
           </form>
