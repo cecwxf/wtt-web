@@ -35,6 +35,14 @@ export type Progress = {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
+// Preserve native indices when hiding previously traversed edges from the model.
+export function availableLinks(page: Pick<Page, 'text' | 'links'>, visited: Set<string>) {
+  const key = JSON.stringify([page.text.slice(0, 900), page.links])
+  return page.links
+    .map((label, index) => ({ label, index, edge: key + ':' + index }))
+    .filter((link) => !visited.has(link.edge))
+}
+
 export function autoEdit(kind: string, label: string) {
   return (
     kind === 'expand' ||
@@ -54,6 +62,7 @@ export function createPilot(
 ) {
   const state: Progress = { phase: 'running', lines: [], step: 0, limit: 12, answer: '', proposal: '' }
   const history: string[] = []
+  const visited = new Set<string>()
   let key = '',
     rid = '',
     paused = false,
@@ -194,24 +203,32 @@ export function createPilot(
             if (stale()) continue
           }
           const page = view.page
+          const links = availableLinks(page, visited)
+          page.links = links.map((link) => link.label)
           while (JSON.stringify(page).length > 14500 && page.fields.length) page.fields.pop()
-          const body = {sequence: ++state.step, goal, page, history: history.slice(-12)}
+          const observations = history.slice(-12)
+          if (visited.size)
+            observations.push(
+              'Previously traversed links are omitted on return. Finish now if the observed goal is met; do not revisit completed pages.',
+            )
+          const body = { sequence: ++state.step, goal, page, history: observations }
           update(tr('正在规划下一步', 'Planning next step'))
           requested = true
-          const request = () => api<{decision:Decision|null}>(root+'/browser/'+rid+'/step','POST',body)
+          const request = () =>
+            api<{ decision: Decision | null }>(root + '/browser/' + rid + '/step', 'POST', body)
           let response
           try {
             response = await request()
           } catch {
             if (stale()) continue
-            update(tr('连接中断，正在重连','Reconnecting'))
+            update(tr('连接中断，正在重连', 'Reconnecting'))
             await sleep(1300)
             if (stale()) continue
             response = await request()
           }
           requested = false
           if (stale()) continue
-          const d=response.decision
+          const d = response.decision
           if (!d) throw Error('retry')
           const field = page.fields[d.index]
           const target = d.kind === 'edit' ? field.label : d.kind === 'open' ? page.links[d.index] : ''
@@ -223,7 +240,7 @@ export function createPilot(
             repeated = 0
             continue
           }
-          if (repeated && !['finish','wait','down','up'].includes(d.kind)) throw Error('repeat')
+          if (repeated && !['finish', 'wait', 'down', 'up'].includes(d.kind)) throw Error('repeat')
           if (d.kind === 'edit' && !autoEdit(field.kind, field.label)) {
             state.phase = 'approval'
             state.proposal = field.label + ' → ' + (d.value || tr('清空', 'Clear'))
@@ -245,8 +262,10 @@ export function createPilot(
           const label = verbs[d.kind] + (target ? ' · ' + target : '')
           update(label)
           editing = d.kind === 'edit'
-          await command('act', { key, ticket: view.ticket, kind: d.kind, index: d.index, value: d.value })
+          const index = d.kind === 'open' ? links[d.index].index : d.index
+          await command('act', { key, ticket: view.ticket, kind: d.kind, index, value: d.value })
           if (stale()) continue
+          if (d.kind === 'open') visited.add(links[d.index].edge)
           if (d.kind === 'finish') {
             requested = true
             await api(root + '/browser/' + rid + '/complete', 'POST')
@@ -265,13 +284,15 @@ export function createPilot(
             continue
           }
           remember(
-            'Executed ' +
+            'Observed before action: ' +
+              page.text.slice(0, 320) +
+              '\nExecuted: ' +
               d.kind +
               ' ' +
               target +
-              (d.kind === 'edit' ? ' applied: '+d.value : '') +
-              '. ' +
-              d.note,
+              (d.kind === 'edit' ? ' applied: ' + d.value : '') +
+              '\nNotes: ' +
+              d.note.slice(0, 160),
           )
           failures = 0
           await sleep(d.kind === 'wait' ? 1600 : 720)
