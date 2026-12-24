@@ -12,6 +12,8 @@ export type BrowserStatus = {
 }
 type Command = <T = void>(op: string, data?: unknown) => Promise<T>
 type Page = {
+  up: boolean
+  down: boolean
   text: string
   links: string[]
   fields: { id: number; kind: string; label: string; options: string[] }[]
@@ -50,6 +52,15 @@ export function autoEdit(kind: string, label: string) {
   )
 }
 
+export function scrollOptions(page: Page, seen: Set<string>) {
+  const key = JSON.stringify([page.text, page.links, page.up, page.down])
+  return {
+    key,
+    up: page.up && !seen.has(key + 'up'),
+    down: page.down && !seen.has(key + 'down'),
+  }
+}
+
 export function createPilot(
   goal: string,
   origin: string,
@@ -63,6 +74,7 @@ export function createPilot(
   const state: Progress = { phase: 'running', lines: [], step: 0, limit: 12, answer: '', proposal: '' }
   const history: string[] = []
   const visited = new Set<string>()
+  const scrolled = new Set<string>()
   let key = '',
     rid = '',
     paused = false,
@@ -203,10 +215,18 @@ export function createPilot(
             if (stale()) continue
           }
           const page = view.page
+          const scroll = scrollOptions(page, scrolled)
+          const revisiting = scroll.up !== page.up || scroll.down !== page.down
+          page.up = scroll.up
+          page.down = scroll.down
           const links = availableLinks(page, visited)
           page.links = links.map((link) => link.label)
           while (JSON.stringify(page).length > 14500 && page.fields.length) page.fields.pop()
           const observations = history.slice(-12)
+          if (revisiting)
+            observations.push(
+              'Already observed this viewport. Use evidence from prior views and finish, or hand off if not enough evidence. Do not repeat scrolling.',
+            )
           if (visited.size)
             observations.push(
               'Previously traversed links are omitted on return. Finish now if the observed goal is met; do not revisit completed pages.',
@@ -266,6 +286,8 @@ export function createPilot(
           if (stale()) continue
           previous = signature
           if (d.kind === 'open') visited.add(links[d.index].edge)
+          if (d.kind === 'up' || d.kind === 'down') scrolled.add(scroll.key + d.kind)
+          if (d.kind === 'edit' || d.kind === 'open' || d.kind === 'back') scrolled.clear()
           if (d.kind === 'finish') {
             requested = true
             await api(root + '/browser/' + rid + '/complete', 'POST')
@@ -290,7 +312,11 @@ export function createPilot(
               d.kind +
               ' ' +
               target +
-              (d.kind === 'edit' ? ' applied successfully; input values excluded from future observations' : '') +
+              (d.kind === 'edit'
+                ? ' applied successfully' +
+                  (field.kind === 'select' ? ' option ' + d.value : '') +
+                  '; input values excluded from observations. Check the new order in visible text, not the selector.'
+                : '') +
               '\nNotes: ' +
               d.note.slice(0, 160),
           )

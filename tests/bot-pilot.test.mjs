@@ -30,6 +30,16 @@ test('only sort selectors and expandable sections bypass manual review', () => {
   assert.equal(exports.autoEdit('select', 'Sort and submit'), false)
 })
 
+test('a return to an identical viewport disables a repeated scroll but leaves new pages available', () => {
+  const page = {text:'List A',links:[],up:true,down:true}
+  const seen = new Set()
+  const first = exports.scrollOptions(page, seen)
+  seen.add(first.key+'down')
+  assert.equal(exports.scrollOptions(page, seen).down, false)
+  assert.equal(exports.scrollOptions(page, seen).up, true)
+  assert.equal(exports.scrollOptions({...page,text:'List B'}, seen).down, true)
+})
+
 test('takeover discards a pending proposal; resume requires a fresh approval', { timeout:5000 }, async () => {
   const origin = 'https://example.org'
   const applied = []
