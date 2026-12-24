@@ -65,6 +65,7 @@ type Panel =
 type Roster = { bots: Summary[]; paid: boolean }
 
 function Snapshot({ api, path, title, tr }: { api: Api; path: string; title: string; tr: Tr }) {
+  const filename = 'wtt-' + path.split('/').at(-1)!.slice(0,8) + '.jpg'
   const [image, setImage] = useState('')
   const [failed, setFailed] = useState(false)
   useEffect(() => {
@@ -75,10 +76,10 @@ function Snapshot({ api, path, title, tr }: { api: Api; path: string; title: str
     return () => { closed = true }
   }, [api, path])
   return failed ? <small>{tr('截图已过期或不可用', 'Snapshot expired or unavailable')}</small>
-    : image ? <a className={s.snapshot} download="wtt-page.jpg" href={image}>
+    : image ? <a className={s.snapshot} download={filename} href={image} title={tr('下载截图', 'Download screenshot')}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img width={1100} height={740} src={image} alt={title}/>
-        <span><Download size={14}/>{tr('下载截图', 'Download screenshot')}</span>
+        <span><Download size={14}/>{filename}</span>
       </a>
     : <div className={s.loading} role="status" aria-label={tr('载入截图', 'Loading snapshot')}/>
 }
