@@ -757,6 +757,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                   icon(tr('继续浏览','Resume'),<Play/>,()=>{open('live');running.task.resume()}) :
                   icon(tr('接管','Take over'),<Pause/>,()=>{running.task.pause();open('live')}))}
                 {icon(tr('停止任务','Stop task'),<Square/>,()=>{running?.task.stop();launchTask(undefined);setFlight(undefined);open(null)})}
+                {controlling && running?.progress.phase==='paused' && <div className={s.review}><span>{running.progress.lines.at(-1)}</span></div>}
                 {controlling && running?.progress.proposal && <div className={s.review}>
                   <span>{running.progress.proposal}</span>
                   <button onClick={()=>{open('live');running.task.accept()}}>{tr('确认','Confirm')}</button>

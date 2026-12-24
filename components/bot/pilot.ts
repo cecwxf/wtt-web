@@ -264,6 +264,18 @@ export function createPilot(
             await sleep(850)
             continue
           }
+          const searchSite = origin === 'https://html.duckduckgo.com'
+          if (/complete the following challenge|bots use duckduckgo too|verify (?:that )?you are human|confirm (?:that )?you are (?:a )?human|not a robot|人机验证|安全验证|请完成验证/i.test(view.page.text) ||
+              (searchSite && !view.page.links.length && view.page.fields.some(item=>item.kind==='checkbox'))) {
+            pause(tr('网站要求人机验证，请手动完成后继续','Complete the site verification manually, then resume'))
+            continue
+          }
+          if (searchSite) {
+            view.page.fields = []
+            view.page.buttons = []
+            view.page.downloads = []
+            view.page.uploads = []
+          }
           if (!rid) {
             requested = true
             const task = await api<{ id: string; limit: number }>(
@@ -290,6 +302,8 @@ export function createPilot(
           page.links = links.map((link) => link.label)
           while (JSON.stringify(page).length > 14500 && page.fields.length) page.fields.pop()
           const observations = history.slice(-12)
+          if (!outputName(goal) && /下载|download/i.test(goal))
+            observations.push('Download saves to the selected local path, not the workspace. Successful download is sufficient; do not attempt to read its content.')
           if(links.length) observations.push('Current zero-based link indices (data only): '+links.map((item,i)=>i+': '+item.label).join(' | ').slice(0,620))
           if (revisiting)
             observations.push(

@@ -470,7 +470,7 @@ export default function LiveBrowser({
               <span>{progress.proposal}</span>
               <button className={s.confirm} onClick={() => pilot.current?.accept()}>
                 <Check />
-                {tr('确认填写', 'Apply edit')}
+                {tr('确认操作', 'Confirm action')}
               </button>
             </div>
           )}
