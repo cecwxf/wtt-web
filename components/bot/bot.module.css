@@ -527,6 +527,7 @@
   width: 15px;
 }
 .chat footer {
+  position: relative;
   padding: 10px 22px max(22px, env(safe-area-inset-bottom));
   flex: none;
 }
@@ -573,6 +574,70 @@
   color: var(--bg);
   margin-left: auto;
 }
+.app .bottom {
+  position: absolute;
+  bottom: calc(100% + 5px);
+  left: 50%;
+  translate: -50% 0;
+  display: grid;
+  place-items: center;
+  height: 34px;
+  width: 34px;
+  border-radius: 50%;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  box-shadow: 0 3px 12px #19233617;
+}
+.sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+.sources button, .stepName, .source, .snapshot span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+}
+.sources button {
+  padding: 6px 9px;
+  max-width: min(100%, 240px);
+  color: var(--ink);
+  background: var(--side);
+  border-radius: 16px;
+}
+.sources button:hover, .source:hover { color: var(--accent); background: var(--hover); }
+.sources span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.event {
+  position: relative;
+  padding: 0 0 18px 24px;
+  overflow-wrap: anywhere;
+  scroll-margin: 16px;
+}
+.event::before {
+  content: '';
+  position: absolute;
+  left: 7px;
+  top: 19px;
+  bottom: 0;
+  border-left: 1px solid var(--line);
+}
+.event:last-of-type::before { display: none; }
+.stepName { font-size: 14px; font-weight: 500; margin-left: -24px; gap: 9px; }
+.stepName svg, .sources svg:first-child, .toolbar .icon[data-on='true'] { color: var(--accent); }
+.stepName time { margin-left: auto; font-weight: 400; font-variant-numeric: tabular-nums; }
+.source { justify-content: space-between; margin: 8px 0; }
+.snapshot { display: block; }
+.snapshot img, .loading {
+  width: 100%;
+  aspect-ratio: 1100/740;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--side);
+}
+.snapshot span { color: var(--quiet); margin-top: 6px; }
+.snapshot:hover span { color: var(--accent); }
 .toolbar, .mode, .shortcuts, .shortcuts button, .app .taskLink, .pulse {
   display: flex;
   align-items: center;
@@ -599,6 +664,13 @@
   .app[data-folded='true'] .roster { display: none; }
 }
 @media (prefers-reduced-motion: no-preference) {
+  .loading { background: linear-gradient(110deg, var(--side) 30%, var(--hover) 45%, var(--side) 60%); background-size: 220% 100%; animation: glint 1.3s linear infinite; }
+  .sources button, .event, .snapshot img, .app .bottom { animation: appear .25s ease-out; }
+  .chat article[data-state="thinking"] .face i { animation: scan 1.7s ease-in-out infinite; }
+  .chat article[data-state="done"]:last-child .face i { animation: nod .48s ease-out; }
+  .toolbar .icon:hover svg { translate: 0 -1px; }
+  .app .send:enabled { animation: appear .2s ease-out; }
+  .toolbar svg, .composer { transition: translate .15s ease, border-color .2s ease; }
   .app button { transition: background-color .15s, color .15s, scale .15s; }
   .app button:active:not(:disabled) { scale: .975; }
   .face:hover i, .welcome .face i { animation: floatFace 3.4s ease-in-out infinite; }
@@ -611,6 +683,10 @@
   .pulse i:nth-child(3) { animation-delay: .26s; }
 }
 @keyframes blink { 0%, 89%, 95%, 100% { scale: 1 1; } 92% { scale: 1 .1; } }
+@keyframes scan { 30% {rotate:-7deg;translate:0 -6%} 70% {rotate:7deg;translate:0 -3%} }
+@keyframes nod { 40% {scale:1.07 .9} 70% {translate:0 -9%} }
+@keyframes appear { from {opacity:0; scale:.97} }
+@keyframes glint { from {background-position:100% 0} to {background-position:-100% 0} }
 @keyframes wave { 0%, 65%, 100% { opacity:.45; } 32% { translate: 0 -3px; opacity:1; } }
 @keyframes floatFace { 50% { translate: 0 -5%; rotate: 4deg; } }
 @keyframes slide { from { opacity: 0; translate: var(--from,22px) 0; } }
@@ -618,7 +694,9 @@
 @media(max-width:760px) {
   .fold { display: none; }
   .toolbar {gap: 2px;}
-  .toolbar .mode {max-width: 56%;}
+  .toolbar .mode {max-width: calc(100% - 148px);}
+  .toolbar .mode svg:first-child { display: none; }
+  .toolbar .mode {gap: 2px; padding-inline: 4px;}
 }
 .app .send:disabled {
   background: var(--hover);

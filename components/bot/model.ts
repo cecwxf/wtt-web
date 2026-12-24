@@ -27,7 +27,7 @@ export type Run = {
   created: string
   updated: string
   model: string
-  steps: { name: string; at?: string; files?: string[] }[]
+  steps: { name: string; at?: string; files?: string[]; url?: string; title?: string; shot?: string }[]
   artifact: { name?: string; content?: string }
   action: {
     kind?: string
@@ -52,6 +52,9 @@ export type Tr = (zh: string, en: string) => string
 export const active = (status?: string) =>
   ['queued', 'thinking', 'waiting', 'approval'].includes(status || '')
 export const stages = (tr: Tr): Record<string, string> => ({
+  browsing: tr('浏览网页', 'Browsing'),
+  visited: tr('已读取网页', 'Read page'),
+  unavailable: tr('网页不可用', 'Page unavailable'),
   direct: tr('Bot 独立执行', 'Bot only'),
   artifact: tr('已保存文档', 'Saved document'),
   list_files: tr('查看工作区', 'Listed workspace'),

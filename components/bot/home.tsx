@@ -22,6 +22,9 @@ import {
   Copy,
   Download,
   FileText,
+  Globe2,
+  ExternalLink,
+  ArrowDown,
   Laptop,
   Menu,
   Paperclip,
@@ -60,6 +63,32 @@ type Panel =
   | 'skills'
   | null
 type Roster = { bots: Summary[]; paid: boolean }
+
+function Snapshot({ api, path, title, tr }: { api: Api; path: string; title: string; tr: Tr }) {
+  const [image, setImage] = useState('')
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    let closed = false
+    api<{jpeg: string}>(path).then(data => {
+      if (!closed) setImage('data:image/jpeg;base64,' + data.jpeg)
+    }).catch(() => { if (!closed) setFailed(true) })
+    return () => { closed = true }
+  }, [api, path])
+  return failed ? <small>{tr('截图已过期或不可用', 'Snapshot expired or unavailable')}</small>
+    : image ? <a className={s.snapshot} download="wtt-page.jpg" href={image}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img width={1100} height={740} src={image} alt={title}/>
+        <span><Download size={14}/>{tr('下载截图', 'Download screenshot')}</span>
+      </a>
+    : <div className={s.loading} role="status" aria-label={tr('载入截图', 'Loading snapshot')}/>
+}
+
+function stateLabel(run: Run, labels: Record<string, string>) {
+  const step = run.steps.at(-1)
+  if (active(run.status) && step?.name === 'browsing' && step.url)
+    return labels.browsing + ' · ' + new URL(step.url).hostname
+  return labels[run.status === 'waiting' ? step?.name || run.status : run.status] || labels[run.status]
+}
 
 function Markdown({ text }: { text: string }) {
   return (
@@ -139,6 +168,9 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
   const composer = useRef<HTMLTextAreaElement>(null)
   const file = useRef<HTMLInputElement>(null)
   const pin = useRef(true)
+  const [away, setAway] = useState(false)
+  const [jump, setJump] = useState('')
+  const drafts = useRef(new Map<string, string>())
   const fallback = tr('请重试', 'Try again')
   const fail = useCallback((err: unknown) => warn(err instanceof Error ? err.message : fallback), [fallback])
   const api: Api = useCallback(
@@ -255,6 +287,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
     }
   }, [draft, id])
   function open(next: Panel, run?: Run) {
+    setJump('')
     expand(false)
     inspect(run?.id || '')
     show(next)
@@ -263,10 +296,13 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
     search('')
   }
   function choose(next = '') {
+    if (id && draft) drafts.current.set(id, draft)
+    else if (id) drafts.current.delete(id)
     open(null)
     select(next)
     setMode('auto')
-    write('')
+    write(drafts.current.get(next) || '')
+    setAway(false)
     team('')
     attach(undefined)
     prepend([])
@@ -302,6 +338,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
         group: goal ? group : '',
       })
       write('')
+      drafts.current.delete(id)
       team('')
       attach(undefined)
       pin.current = true
@@ -444,7 +481,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
               />
               <span>
                 <b>{b.name}</b>
-                <small>{live ? labels[last!.status] : 'DeepSeek ' + (b.model === 'pro' ? 'Pro' : 'Flash')}</small>
+                <small aria-live="polite">{live ? stateLabel(last!,labels) : 'DeepSeek ' + (b.model === 'pro' ? 'Pro' : 'Flash')}</small>
               </span>
             </button>
           )}
@@ -468,6 +505,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
           onScroll={(e) => {
             const el = e.currentTarget
             pin.current = el.scrollHeight - el.scrollTop - el.clientHeight < 96
+            setAway(!pin.current)
           }}
         >
           {info?.more && more && (
@@ -500,7 +538,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
           )}
           {b &&
             runs.map((r) => (
-              <article key={r.id}>
+              <article key={r.id} data-state={r.status}>
                 <time>{clock(r.created)}</time>
                 <div className={s.question}>
                   {r.filename && (
@@ -535,8 +573,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                     {(active(r.status) || (r.status === 'done' && r.steps.length > 2)) && (
                       <button className={s.activity} data-active={active(r.status)} onClick={() => open('steps', r)}>
                         {active(r.status) && r.status !== 'approval' && <span className={s.pulse} aria-hidden><i/><i/><i/></span>}
-                        {labels[r.status === 'waiting' ? r.steps.at(-1)?.name || r.status : r.status] ||
-                          labels[r.status]}
+                        {stateLabel(r,labels)}
                         <ChevronRight size={13} />
                       </button>
                     )}
@@ -558,6 +595,17 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                       </button>
                     ) : (
                       <Markdown text={r.answer} />
+                    )}
+                    {r.steps.some(step => step.shot) && (
+                      <div className={s.sources}>
+                        {r.steps.map(item => item.shot && item.url ? (
+                          <button key={item.shot} title={item.title || item.url}
+                            onClick={() => { open('steps',r); setJump(item.shot!) }}>
+                            <Globe2 size={14}/><span>{item.title || new URL(item.url).hostname}</span>
+                            <ChevronRight size={13}/>
+                          </button>
+                        ) : null)}
+                      </div>
                     )}
                     {r.action.topic && r.status !== 'approval' ? (
                       <button className={s.taskLink} onClick={() => workspace(r)}>
@@ -617,6 +665,12 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
             ))}
         </div>
         <footer>
+          {away && <button className={s.bottom} aria-label={tr('回到最新消息', 'Jump to latest')} onClick={()=>{
+            const el = scroll.current
+            if (el) el.scrollTop = el.scrollHeight
+            setAway(false)
+            pin.current = true
+          }}><ArrowDown size={16}/></button>}
           {roster.data && !roster.data.paid ? (
             <div className={s.center}>{labels.plan}</div>
           ) : (
@@ -671,6 +725,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                   }}
                 />
                 <textarea
+                  key={id}
                   rows={1}
                   ref={composer}
                   maxLength={12000}
@@ -694,6 +749,13 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
               <div className={s.toolbar}>
                 {execution !== 'agent' && icon(tr('添加文本附件', 'Attach text'), <Paperclip />, () => file.current?.click())}
                 {icon(headings.skills, <Bookmark />, () => open('skills'), panel === 'skills')}
+                {execution !== 'agent' && !goal && icon(tr('浏览网页', 'Browse page'),<Globe2/>,()=>{
+                  const el = composer.current
+                  const value = draft.trim() ? draft + ' ' : tr('浏览并总结 ', 'Open and summarize ')
+                  const suffix = draft.includes('https://') ? '' : 'https://'
+                  write(value + suffix)
+                  requestAnimationFrame(()=>{ el?.focus(); el?.setSelectionRange(value.length, value.length+suffix.length) })
+                },draft.includes('https://'))}
                 {!goal && (
                   <label className={s.mode}>
                     {execution === 'agent' ? <Laptop size={15}/> : <Sparkles size={15}/>}
@@ -824,9 +886,24 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
             {panel === 'steps' && detail && (
               <>
                 {detail.steps.map((item, i) => (
-                  <div className={s.item} key={i}>
-                    <small>{item.at && clock(item.at)}</small>
-                    {labels[item.name] || item.name}
+                  <div className={s.event} key={i} ref={el=>{
+                    if (el && item.shot && jump === item.shot) {
+                      el.scrollIntoView({block:'start'})
+                      setJump('')
+                    }
+                  }}>
+                    <div className={s.stepName}>
+                      {item.shot ? <Globe2 size={15}/> : i === detail.steps.length-1 && active(detail.status) ? <Clock3 size={15}/> : <Check size={15}/>}
+                      {labels[item.name] || item.name}
+                      <time>{item.at && clock(item.at)}</time>
+                    </div>
+                    {item.url && item.shot && <>
+                      <a className={s.source} href={item.url} rel="noopener noreferrer" target="_blank">
+                        <span>{item.title || item.url}<small>{new URL(item.url).hostname}</small></span><ExternalLink size={14}/>
+                      </a>
+                      <Snapshot key={item.shot} api={api} path={root+'/runs/'+detail.id+'/snapshots/'+item.shot} title={item.title || item.url} tr={tr}/>
+                    </>}
+                    {item.name === 'browsing' && <small>{item.url}</small>}
                     {item.files?.map((f) => (
                       <small key={f}>{f}</small>
                     ))}
