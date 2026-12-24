@@ -11,7 +11,7 @@ type Task={goal:string;phase:string;rid:string;verified:Control[];pending:Contro
 type App={name:string;pid:number}
 type Item={app:string;kind:string;label:string;checked?:boolean;value:string}
 type State={task?:Task;apps?:App[];error?:string;busy:boolean;skills:{name:string;id:string;steps:Item[];at?:number}[];
-  queue:{id:string;goal:string}[];checkpoint?:{count:number;phase:string;remaining:Item[]}}
+  queue:{id:string;goal:string}[];checkpoint?:{count:number;phase:string;remaining:Item[];completed?:Item[]}}
 
 export function macTask(value:string){
   return !value.trim().startsWith('/')&&/(计算器|文本编辑|calculator|textedit|本机应用|mac app)/i.test(value)
@@ -94,6 +94,8 @@ export default function Resident({bot,initial,token,tr,refresh}:{bot:string;init
   return <div className={s.root}>
     {error&&<p role="alert">{error}</p>}
     {data?.checkpoint&&<details open><summary>{tr('上次中断，已验证','Interrupted · verified')} {data.checkpoint.count}</summary>
+      {data.checkpoint.completed?.map((a,i)=><div key={i}><Check size={13}/> {a.app} · {a.label}</div>)}
+      <small>{tr('请核对中断时的应用状态，再下发剩余任务。','Check interrupted actions before continuing.')}</small>
       {data.checkpoint.remaining.map((a,i)=><div key={i}>{a.app} · {a.label}</div>)}
       <button onClick={()=>void run('clear')}>{tr('关闭记录','Dismiss')}</button></details>}
     {t&&<section>
