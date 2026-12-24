@@ -21,7 +21,7 @@ export default function RemoteBrowser({api,root,tr,refresh,initial,start}:{
   const rev=useRef(0)
   const poll=useRef<Promise<void>|null>(null)
   const label=tr('云端私有浏览器','Private cloud browser')
-  useEffect(()=>{if(initial)setActive(initial)},[initial])
+  useEffect(()=>{if(initial&&initial!==rid)setActive(initial)},[initial])
   function setActive(id?:string){
     select(id);set(undefined);preview(undefined);input('');write('')
   }
@@ -30,6 +30,8 @@ export default function RemoteBrowser({api,root,tr,refresh,initial,start}:{
     running.current=true;lock(true);warn('')
     try{
       await poll.current
+      if(!rid && op==='open'&&!/^https:\/\//i.test(url))throw Error(tr('请输入 HTTPS 地址','Enter an HTTPS URL'))
+      if(rid&&op!=='close'&&op!=='take'&&frame?.revision!==rev.current)throw Error(tr('页面已变化，请重试','Page changed. Try again.'))
       if(op==='forget'){
         if(confirm(tr('清除此 Bot 在云端保存的全部网站数据？','Clear all sites saved for this Bot?'))){
           await api(path,'DELETE');address('')
@@ -41,6 +43,7 @@ export default function RemoteBrowser({api,root,tr,refresh,initial,start}:{
       rev.current=result.revision
       preview(result.proposal)
       if(result.id){select(result.id);set(result);void refresh()}
+      else set(previous=>previous&&({...previous,...result}))
       if(op==='type') input('')
       if(op==='apply') write('')
     }catch(e){
@@ -104,7 +107,7 @@ export default function RemoteBrowser({api,root,tr,refresh,initial,start}:{
         <button type="button" title="Backspace" disabled={busy} onClick={()=>command('key',{key:'Backspace'})}><Delete/></button>
         <button type="button" title="Enter" disabled={busy} onClick={()=>command('key',{key:'Enter'})}><CornerDownLeft/></button>
       </form>}
-      {edits?<article>{edits.map(e=><p key={e.id}>{e.label} : <b>{e.value}</b></p>)}
+      {edits?<article>{edits.map(e=><p key={e.id}>{e.label.replace(/[:：]\s*$/,'')}: <b>{e.value}</b></p>)}
         <button disabled={busy} onClick={()=>command('apply')}><Check/>{tr('确认填写','Apply edits')}</button></article>:
         <form onSubmit={e=>{e.preventDefault();void command('plan',{text:instruction})}}>
           <input maxLength={1200} placeholder={tr('让 Bot 拟定表单内容','Plan form edits with Bot')} value={instruction} onChange={e=>write(e.target.value)}/>

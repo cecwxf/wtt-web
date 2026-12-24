@@ -405,13 +405,16 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
     })
   }
   async function send(searchTerm?:string) {
-    if(!live && !controlling && !attachment && draft.trim().startsWith('/live ')){
+    if(!controlling && /^\/live(?:\s|$)/.test(draft.trim())){
+      if(attachment||live)return warn(tr('请先结束当前任务或移除附件','Finish the active task or remove attachments first'))
       open('interactive')
       setRemoteURL(draft.trim().slice(6).trim())
       write('')
       return
     }
-    if(!live && draft.trim().startsWith('/computer') && getDesktopBridge()?.computer){
+    if(!controlling && /^\/computer(?:\s|$)/.test(draft.trim())){
+      if(!getDesktopBridge()?.computer)return warn(tr('需要 Mac 桌面版','Requires the Mac desktop app'))
+      if(attachment||live)return warn(tr('请先结束当前任务或移除附件','Finish the active task or remove attachments first'))
       open('computer')
       return
     }
@@ -687,14 +690,17 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                       <Paperclip size={13} /> {r.filename}
                     </small>
                   )}
-                  {r.action.interactive ? <button className={s.taskLink} onClick={()=>open('interactive')}><Cloud size={14}/> {headings.interactive}</button> : r.action.cloud && <small className={s.origin}><Cloud size={13}/> {r.action.fallback ? labels.cloud_fallback : labels.cloud_browser}</small>}
+                  {r.action.interactive ? (active(r.status)
+                    ? <button className={s.taskLink} onClick={()=>open('interactive')}><Cloud size={14}/> {headings.interactive}</button>
+                    : <small className={s.origin}><Cloud size={13}/> {headings.interactive}</small>)
+                    : r.action.cloud && <small className={s.origin}><Cloud size={13}/> {r.action.fallback ? labels.cloud_fallback : labels.cloud_browser}</small>}
                   {r.steps[0]?.name === 'routine' && (
                     <small>
                       <Clock3 size={13} /> {labels.routine}
                     </small>
                   )}
                   {r.steps[0]?.name === 'form_plan' ? labels.form_plan : browserState[r.id]?.goal || r.prompt}
-                  {!['form_plan','browser_agent'].includes(r.steps[0]?.name) && <button
+                  {!['form_plan','browser_agent','cloud_live'].includes(r.steps[0]?.name) && <button
                     type="button"
                     className={s.repeat}
                     title={headings.schedule}
@@ -724,7 +730,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                     {r.status === 'failed' ? (
                       <div className={s.row}>
                         {labels[r.answer] || labels.failed}
-                        {!['form_plan','browser_agent'].includes(r.steps[0]?.name) && icon(tr('重试', 'Retry'), <RotateCw />, () => {
+                        {!['form_plan','browser_agent','cloud_live'].includes(r.steps[0]?.name) && icon(tr('重试', 'Retry'), <RotateCw />, () => {
                           if(r.action.cloud)setMode('cloud')
                           write(r.prompt)
                           composer.current?.focus()
@@ -732,6 +738,8 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                       </div>
                     ) : r.status === 'cancelled' ? (
                       <small>{labels.cancelled}</small>
+                    ) : r.action.interactive ? (
+                      r.status==='done'&&<small>{tr('云端会话已结束','Cloud session ended')}</small>
                     ) : r.steps[0]?.name==='browser_agent' && !r.answer ? (
                       r.status==='done' && <div className={s.localAnswer}>{localResults[r.id] || tr('浏览完成，结果仅在当次窗口显示。','Finished. Results were shown in the original window only.')}</div>
                     ) : r.artifact?.name ? (
@@ -748,7 +756,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                         ? <small>{tr('已完成表单分析，未自动提交。', 'Form reviewed. Nothing submitted.')}</small>
                         : <Markdown text={r.answer} />
                     )}
-                    {r.action.origin && <small className={s.origin}><Globe2 size={12}/>{r.action.origin}</small>}
+                    {r.action.origin && !r.action.interactive && <small className={s.origin}><Globe2 size={12}/>{r.action.origin}</small>}
                     {r.action.origin && r.steps[0]?.chat && !owner && canBrowse && ['failed','cancelled','thinking'].includes(r.status)
                       && (!live||r.id===lastId) && !r.steps.some(item=>['browser_edit','browser_press','browser_upload','browser_download','resumed_in'].includes(item.name))
                       && <button className={s.taskLink} disabled={busy} onClick={()=>resumeRead(r)}><Play size={14}/>{tr('从站点首页恢复只读任务','Resume read-only from site home')}</button>}
@@ -1031,7 +1039,12 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
             {panel==='interactive'&&<RemoteBrowser key={id+remoteURL} api={api} tr={tr} root={root} refresh={refresh} start={remoteURL}
               initial={runs.find(r=>r.action.interactive&&active(r.status))?.id}/>}
             {panel==='tasks' && <TaskBoard token={token} bots={bots} api={api} tr={tr} fail={fail} refresh={refresh}
-              visit={job=>{if(job.id===running?.task.id)open('live');else visitJob(job.bot_id,job.id,!!job.file)}}/>}
+              visit={job=>{
+                if(job.id===running?.task.id)open('live')
+                else if(active(job.status)&&['cloud_live','cloud_form','cloud_applied'].includes(job.stage||'')){
+                  choose(job.bot_id);open('interactive')
+                }else visitJob(job.bot_id,job.id,!!job.file)
+              }}/>}
             {(panel === 'new' || (panel === 'settings' && b)) && (
               <ProfileForm
                 key={panel + id}
