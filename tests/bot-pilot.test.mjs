@@ -35,6 +35,7 @@ test('a clarification discards the unapproved edit and updates the completion',a
   const api=async(path,method,body)=>{
     if(path.endsWith('/browser'))return {id:'run',limit:3}
     if(path.endsWith('/complete')) {complete=body;return}
+    assert.ok(body.history.some(line=>line.endsWith('https://example.org')))
     return {decision:{kind:body.goal.includes('read only')?'finish':'edit',index:0,value:'test',note:'Title'}}
   }
   const task=exports.createPilot('fill','https://example.org',command,api,'/bot',(_,en)=>en,p=>{

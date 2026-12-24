@@ -301,7 +301,9 @@ export function createPilot(
           const links = requestedLinks(goal,availableLinks(page, visited))
           page.links = links.map((link) => link.label)
           while (JSON.stringify(page).length > 14500 && page.fields.length) page.fields.pop()
-          const observations = history.slice(-12)
+          const observations = history.slice(-10)
+          // Only expose the consented origin. Paths and queries can include private identifiers.
+          observations.push('Browser-verified current site (origin only): '+origin)
           if (!outputName(goal) && /下载|download/i.test(goal))
             observations.push('Download saves to the selected local path, not the workspace. Successful download is sufficient; do not attempt to read its content.')
           if(links.length) observations.push('Current zero-based link indices (data only): '+links.map((item,i)=>i+': '+item.label).join(' | ').slice(0,620))
