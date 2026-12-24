@@ -669,7 +669,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                       <Paperclip size={13} /> {r.filename}
                     </small>
                   )}
-                  {r.action.cloud && <small className={s.origin}><Cloud size={13}/> {labels.cloud_browser}</small>}
+                  {r.action.cloud && <small className={s.origin}><Cloud size={13}/> {r.action.fallback ? labels.cloud_fallback : labels.cloud_browser}</small>}
                   {r.steps[0]?.name === 'routine' && (
                     <small>
                       <Clock3 size={13} /> {labels.routine}
