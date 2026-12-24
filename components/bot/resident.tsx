@@ -1,6 +1,6 @@
 import {useEffect,useState} from 'react'
 import useSWR from 'swr'
-import {ScanText,RefreshCw,Timer,ScanLine,Layers} from 'lucide-react'
+import {ScanText,RefreshCw,Timer,ScanLine,Layers,MousePointer2,Move,Focus} from 'lucide-react'
 import {ArrowUp,Check,ChevronRight,Clock,FileText,Hand,LoaderCircle,Monitor,Play,Plus,Square,Trash2,X} from 'lucide-react'
 import {getDesktopBridge,type NativeControl} from '@/lib/desktop'
 import type {Tr} from './model'
@@ -9,6 +9,7 @@ import s from './resident.module.css'
 type Control=NativeControl&{rect?:number[];visual?:string;replaceWith?:string}
 type Frame={image:string;lines:{text:string;rect:number[];confidence:number}[]}
 type Task={goal:string;phase:string;rid:string;verified:Control[];pending:Control[];controls:Control[];
+  window?:string;condition?:string;triggered?:boolean;
   autonomous?:boolean;until?:number;due?:number;visionCount?:number;windowPid?:number;
   scene?:string;frames?:number;readOnly?:boolean;cloud?:boolean;tokens?:number;updates?:{at:number;answer:string}[];
   log:string[];result?:string;title?:string;error?:string;uncertain:boolean;working:boolean;hotkey?:boolean}
@@ -19,9 +20,10 @@ type State={task?:Task;apps?:App[];error?:string;busy:boolean;vision?:Frame;skil
 
 export function visualRequest(value:string){
   const enhanced=getDesktopBridge()?.sceneVision
-  const scene=enhanced&&/(?:分析|描述|观察|监测|看懂|解读|查看|看一下|根据).{0,16}(?:窗口|图片|截图)|(?:describe|analy[sz]e|inspect|watch|monitor).{0,24}(?:window|image|screenshot)/i.test(value)
+  const gestures=getDesktopBridge()?.visualGestures&&/窗口|画布|window|canvas/i.test(value)&&/拖拽|拖动|拖选|拖到|点击|单击|坐标|等待|等到|drag|click|wait for/i.test(value)
+  const scene=gestures||enhanced&&/(?:分析|描述|观察|监测|看懂|解读|查看|看一下|根据).{0,16}(?:窗口|图片|截图)|(?:describe|analy[sz]e|inspect|watch|monitor).{0,24}(?:window|image|screenshot)/i.test(value)
   const image=getDesktopBridge()?.localVision&&(/识别图片|图片文字|图片中的文字|图片识别|\bocr\b/i.test(value)||
-    (scene&&!/窗口|window/i.test(value)))
+    (scene&&!/窗口|画布|window|canvas/i.test(value)))
   return {scene,image}
 }
 export function macTask(value:string){
@@ -33,6 +35,7 @@ export function macTask(value:string){
 }
 const ended=(task?:Task)=>!task||['done','failed','cancelled'].includes(task.phase)
 function label(t:Task,tr:Tr){
+  if(t.condition&&!t.triggered&&t.phase==='scheduled')return tr('等待条件','Waiting for match')
   if(t.cloud&&t.phase==='recognizing')return tr('分析画面','Reading frame')
   return ({recognizing:tr('本机识别中','Reading image'),scheduled:tr('后台等待','Waiting'),connecting:tr('连接应用','Connecting'),planning:tr('正在规划','Planning'),review:tr('请确认','Review'),
     running:tr('操作中','Working'),paused:tr('已接管','Paused'),checking:tr('核实目标','Verifying'),
@@ -73,6 +76,29 @@ export function ResidentStatus({bot,show,tr}:{bot:string;show:()=>void;tr:Tr}){
     {t&&['running','planning','checking'].includes(t.phase)&&<button title={tr('接管','Take over')} onClick={()=>void run('pause')}><Hand size={16}/></button>}
   </>
 }
+function Target({step,tr,adjust}:{step:Control;tr:Tr;adjust:(points:number[])=>void}){
+  const [start,set]=useState<number[]>()
+  const p=step.value.split(',').map(Number),drag=step.kind==='drag'
+  const [x,y,a,b]=p
+  return <>
+    <svg className={s.path} viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden>
+      {drag&&<line x1={x} y1={y} x2={a} y2={b} vectorEffect="non-scaling-stroke"/>}
+    </svg>
+    <i className={s.pin} style={{left:x/10+'%',top:y/10+'%'}}/>
+    {drag&&<i className={s.end} style={{left:a/10+'%',top:b/10+'%'}}/>}
+    <button className={s.aim} title={drag?tr('拖动调整路径','Drag to adjust path'):tr('点击调整落点','Click to adjust point')}
+      onPointerDown={e=>{
+        const r=e.currentTarget.getBoundingClientRect()
+        e.currentTarget.setPointerCapture(e.pointerId)
+        set([Math.floor(1000*(e.clientX-r.left)/r.width),Math.floor(1000*(e.clientY-r.top)/r.height)])
+      }} onPointerCancel={()=>set(undefined)} onPointerUp={e=>{
+        const r=e.currentTarget.getBoundingClientRect()
+        const end=[Math.floor(1000*(e.clientX-r.left)/r.width),Math.floor(1000*(e.clientY-r.top)/r.height)]
+        if(start&&end.every(n=>n>=0&&n<1000)&&(!drag||Math.hypot(end[0]-start[0],end[1]-start[1])>5))adjust(drag?[...start,...end]:end)
+        set(undefined)
+      }}/>
+  </>
+}
 function Vision({bot,t,tr,run}:{bot:string;t:Task;tr:Tr;run:ReturnType<typeof useNative>['run']}){
   const [frame,change]=useState<Frame>(),[indices,select]=useState<number[]>([])
   const [saved,confirm]=useState(false)
@@ -82,21 +108,25 @@ function Vision({bot,t,tr,run}:{bot:string;t:Task;tr:Tr;run:ReturnType<typeof us
     return ()=>{mounted=false}
   },[bot,t.visionCount,t.rid,t.frames])
   if(!frame)return null
+  const gesture=t.phase==='review'&&['click','drag'].includes(t.pending[0]?.kind)?t.pending[0]:undefined
   const toggle=(i:number)=>{confirm(false);select(indices.includes(i)?indices.filter(j=>j!==i):[...indices,i])}
   const count=frame.lines.filter((_,i)=>indices.includes(i)).map(l=>l.text).join('\n').length
   return <div className={s.vision}>
-    <div className={s.row}><ScanLine size={16}/><strong>{tr('本机识别','On-device OCR')}</strong><small>{frame.lines.length} {tr('行','lines')}</small>
+    <div className={s.row}><Focus size={16}/><strong>{t.window||tr('本机识别','On-device OCR')}</strong><small>{frame.lines.length} {tr('行','lines')}</small>
       {t.windowPid&&!t.cloud&&!t.scene&&!t.readOnly&&<button title={tr('刷新','Refresh')} disabled={t.working} onClick={()=>void run('preview',{windowPid:t.windowPid}).then(r=>{if(r?.vision){change(r.vision);select([]);confirm(false)}})}><RefreshCw size={14}/></button>}
     </div>
     <div className={s.shot}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img alt={tr('本地画面','Local capture')} src={'data:image/jpeg;base64,'+frame.image}/>
+      {gesture&&!t.working&&<Target step={gesture} tr={tr} adjust={points=>void run('adjust',{points})}/>}
       {!t.readOnly&&!t.cloud&&frame.lines.map((line,i)=>{
         const [x,y,w,h]=line.rect
         return <button key={i} title={line.text} aria-label={line.text} aria-pressed={indices.includes(i)} onClick={()=>toggle(i)}
           style={{left:x*100+'%',top:y*100+'%',width:w*100+'%',height:h*100+'%'}}/>
       })}
     </div>
+    {gesture&&<div className={s.route}>{gesture.kind==='drag'?<Move size={14}/>:<MousePointer2 size={14}/>}
+      {gesture.kind==='drag'?tr('拖拽','Drag'):tr('点击','Click')} · {gesture.value.split(',').map((n,i)=>(i===2?' → ':i%2?', ':'')+Number(n)/10+'%').join('')}</div>}
     {!t.readOnly&&!t.cloud&&<details open={!!t.error}><summary>{tr('识别文字','Recognized text')} · {count}/500</summary>
       <div className={s.lines}>{frame.lines.map((l,i)=><label key={i}><input type="checkbox" checked={indices.includes(i)} onChange={()=>toggle(i)}/>{l.text}</label>)}</div>
     </details>}
@@ -167,8 +197,9 @@ export default function Resident({bot,initial,token,tr,refresh}:{bot:string;init
           <button title={tr('停止','Stop')} onClick={()=>void run('stop')}><Square size={15}/></button>}
       </div>
       <div className={s.text}>{t.goal}</div>
+      {t.condition&&<div className={s.route}>{t.triggered?<Check size={14}/>:<Timer size={14}/>}{t.condition}</div>}
       {!idle&&t.until&&<div className={s.meta}><span>{t.readOnly?tr('只读观察','Read only'):t.autonomous?tr('本次自主执行','Task autonomy'):tr('分批确认','Review batches')}</span>
-        <small>{t.due?t.readOnly?tr('下次检查 ','Next check '):tr('开始 ','Starts '):tr('授权至 ','Until ')}{new Date(t.due||t.until).toLocaleTimeString()}</small></div>}
+        <small>{t.due?t.readOnly||t.condition?tr('下次检查 ','Next check '):tr('开始 ','Starts '):tr('授权至 ','Until ')}{new Date(t.due||t.until).toLocaleTimeString()}</small></div>}
       <div className={s.progress} data-moving={t.working&&!t.pending.length&&t.phase!=='scheduled'}><i style={{width:t.phase==='done'?'100%':100*t.verified.length/Math.max(1,t.pending.length+t.verified.length)+'%'}}/></div>
       {(t.scene||t.cloud)&&<div className={s.answer} key={t.updates?.length}>
         <small>{t.cloud?'DeepSeek Flash':tr('本机分析','Local vision')} · {t.frames} {tr('帧','frames')}{t.cloud?' · '+(t.tokens||0).toLocaleString()+' tokens':''}</small>
@@ -181,6 +212,8 @@ export default function Resident({bot,initial,token,tr,refresh}:{bot:string;init
         'No safe remaining plan':tr('无法确认目标已全部完成，请检查已验证的步骤。','Check verified steps before continuing.'),
         'Choose 1–3 open apps':tr('请选择一到三个已打开的应用。','Select one to three open apps.'),
         'Effect not confirmed':tr('没有确认操作结果。','Effect not confirmed.'),
+        'Outside window content':tr('落点在窗口正文以外。','Outside the window content.'),
+        'Condition timed out':tr('等待超时，未执行操作。','Condition timed out. No action taken.'),
         'Local model unavailable':tr('请升级 Mac 客户端或切回文字识别。','Update the desktop app or use OCR.'),
         'DeepSeek vision unavailable':tr('DeepSeek 无法分析当前画面。','DeepSeek could not analyze this frame.'),
         'WTT 429':tr('已达到任务或画面分析上限。','Task or frame budget reached.'),
@@ -203,7 +236,7 @@ export default function Resident({bot,initial,token,tr,refresh}:{bot:string;init
         <input value={update} placeholder={tr('追加要求','Update task')} onChange={e=>correct(e.target.value)}/>
         <button disabled={!update.trim()||t.working} onClick={()=>void run('revise',{goal:update}).then(()=>correct(''))}><ArrowUp size={16}/></button>
       </div>}
-      {t.controls.length>0&&<MapView t={t} tr={tr} add={c=>{point(c);fill(c.kind==='scroll'?'down':'')}}/>}
+      {t.controls.length>0&&!t.cloud&&<MapView t={t} tr={tr} add={c=>{point(c);fill(c.kind==='scroll'?'down':'')}}/>}
       {control&&<div className={s.box}>{control.label}
         {control.kind!=='button'&&<input value={value} onChange={e=>fill(e.target.value)}/>}
         <button onClick={()=>{teach([...demo,{app:control.name,kind:control.kind,label:control.label,checked:control.checked,value}]);point(undefined)}}><Plus size={15}/>{tr('加入示范','Teach')}</button>
@@ -214,7 +247,7 @@ export default function Resident({bot,initial,token,tr,refresh}:{bot:string;init
       </li>)}</ol>
       {t.result&&<output>{tr('计算结果','Result')} · {t.result}</output>}
       <details><summary>{tr('操作轨迹','Activity')} · {t.log.length}</summary>{t.log.map((l,i)=><small key={i}>{l}</small>)}</details>
-      {!!(demo.length||t.verified.length)&&!t.verified.some(a=>a.replaceWith)&&<details open={!!demo.length}>
+      {!!(demo.length||t.verified.length)&&!t.verified.some(a=>a.replaceWith||['inspect','click','drag'].includes(a.kind))&&<details open={!!demo.length}>
         <summary>{tr('保存为本机技能','Save routine')}</summary>
         {demo.map((a,i)=><button key={i} onClick={()=>teach(demo.filter((_,j)=>i!==j))}>{a.app} · {a.label} {a.value}<X size={13}/></button>)}
         <div className={s.box}><input value={name} placeholder={tr('技能名','Routine name')} onChange={e=>setName(e.target.value)}/>
@@ -243,10 +276,10 @@ export default function Resident({bot,initial,token,tr,refresh}:{bot:string;init
       </select></label>}
       {getDesktopBridge()?.sceneVision&&(image||!!source)&&<button aria-pressed={scene}
         onClick={()=>{describe(!scene);pick(false);schedule(0);monitor(0);watch('')}}><ScanLine size={14}/>{getDesktopBridge()?.deepSeekVision?tr('DeepSeek 视觉','DeepSeek Vision'):tr('看懂画面','Visual analysis')}</button>}
-      {!!source&&scene&&<label><Timer size={15}/><select aria-label={tr('观察时长','Monitor duration')} value={minutes} onChange={e=>monitor(Number(e.target.value))}>
-        {[0,1,15,60,240,480].map(n=><option key={n} value={n}>{!n?tr('单次分析','Once'):tr('只读观察 ','Read only · ')+(n<60?n+tr(' 分钟',' min'):n/60+tr(' 小时',' h'))}</option>)}
+      {!!source&&scene&&<label><Timer size={15}/><select aria-label={tr('任务时限','Time limit')} value={minutes} onChange={e=>monitor(Number(e.target.value))}>
+        {[0,1,15,60,240,480].map(n=><option key={n} value={n}>{!n?tr('默认时限','Default limit'):(getDesktopBridge()?.visualGestures?tr('最长 ','Up to '):tr('只读观察 ','Read only · '))+(n<60?n+tr(' 分钟',' min'):n/60+tr(' 小时',' h'))}</option>)}
       </select></label>}
-      {!!source&&!scene&&<input value={condition} onChange={e=>watch(e.target.value)} placeholder={tr('等待文字出现（可选）','Wait for text (optional)')} maxLength={80}/>}
+      {!!source&&(!scene||getDesktopBridge()?.visualGestures)&&<input value={condition} onChange={e=>watch(e.target.value)} placeholder={tr('等待文字出现（可选）','Wait for text (optional)')} maxLength={80}/>}
     </div>}
     {idle&&apps.length>0&&<div className={s.tabs}>{apps.map(a=><button key={a.pid} aria-pressed={pids.includes(a.pid)}
       onClick={()=>{windowSource(0);choose(pids.includes(a.pid)?pids.filter(p=>p!==a.pid):[...pids,a.pid].slice(-3))}}>{a.name}</button>)}</div>}
