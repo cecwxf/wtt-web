@@ -741,7 +741,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                     )}
                     {r.status === 'failed' ? (
                       <div className={s.row}>
-                        {labels[r.answer] || labels.failed}
+                        {r.action.computer ? tr('本机任务未完成，已验证 ','Mac task incomplete. Verified steps: ')+r.steps.filter(s=>s.name==='computer_verified').length : labels[r.answer] || labels.failed}
                         {!['form_plan','browser_agent','cloud_live','computer_plan'].includes(r.steps[0]?.name) && icon(tr('重试', 'Retry'), <RotateCw />, () => {
                           if(r.action.cloud)setMode('cloud')
                           write(r.prompt)

@@ -108,7 +108,13 @@ export default function Resident({bot,initial,token,tr,refresh}:{bot:string;init
       </div>
       <div className={s.text}>{t.goal}</div>
       <div className={s.progress}><i style={{width:100*t.verified.length/Math.max(1,t.pending.length+t.verified.length)+'%'}}/></div>
-      {t.error&&<p>{t.error}</p>}
+      {t.error&&<p>{({
+        'No safe remaining plan':tr('无法确认目标已全部完成，请检查已验证的步骤。','Check verified steps before continuing.'),
+        'Choose 1–3 open apps':tr('请选择一到三个已打开的应用。','Select one to three open apps.'),
+        'Effect not confirmed':tr('没有确认操作结果。','Effect not confirmed.'),
+        'Session expired':tr('本次授权已到期。','Session expired.'),
+        'Cancelled':tr('已取消。','Cancelled.')
+      } as Record<string,string>)[t.error]||t.error}</p>}
       {t.uncertain&&<p>{tr('未确认操作结果。请检查应用，任务不会自动重做。','Check the app. Unverified actions will not be repeated.')}</p>}
       {!idle&&<div className={s.row}>
         {t.phase==='review'?<button className={s.primary} disabled={t.working} onClick={()=>void run('run')}><Play size={14}/>{tr('确认执行','Run plan')}</button>:
@@ -135,7 +141,7 @@ export default function Resident({bot,initial,token,tr,refresh}:{bot:string;init
         <summary>{tr('保存为本机技能','Save routine')}</summary>
         {demo.map((a,i)=><button key={i} onClick={()=>teach(demo.filter((_,j)=>i!==j))}>{a.app} · {a.label} {a.value}<X size={13}/></button>)}
         <div className={s.box}><input value={name} placeholder={tr('技能名','Routine name')} onChange={e=>setName(e.target.value)}/>
-        <button disabled={!name.trim()} onClick={()=>void run('save',{name,steps:demo.length?demo:undefined}).then(()=>{setName('');teach([])})}>{tr('保存','Save')}</button></div>
+        <button disabled={!name.trim()||(!demo.length&&t.verified.some(a=>a.value.includes('{{title}}')))} onClick={()=>void run('save',{name,steps:demo.length?demo:undefined}).then(r=>{if(r){setName('');teach([])}})}>{tr('保存','Save')}</button></div>
       </details>}
     </section>}
     <div className={s.box}>
