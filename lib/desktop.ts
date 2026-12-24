@@ -199,6 +199,10 @@ export interface DesktopRuntimeState {
 }
 
 interface WttDesktopBridge {
+  liveBrowser?: {
+    open(botId: string, url: string): Promise<string>;
+    command<T = void>(id: string, operation: string, data?: unknown): Promise<T>;
+  };
   isDesktop: true;
   platform: string;
   auth?: {

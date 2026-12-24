@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useSession } from 'next-auth/react'
 import dynamic from 'next/dynamic'
-import { isDesktop } from '@/lib/desktop'
+import { getDesktopBridge, isDesktop } from '@/lib/desktop'
+import LiveBrowser from './live-browser'
 import { useRouter } from 'next/navigation'
 import useSWR from 'swr'
 import ReactMarkdown from 'react-markdown'
@@ -17,6 +18,7 @@ import {
   ChevronRight,
   ChevronDown,
   PanelLeft,
+  PanelsTopLeft,
   Sparkles,
   Clock3,
   Copy,
@@ -51,6 +53,7 @@ const Hosts = dynamic(() =>
   import('@/components/desktop/account-hosts-panel').then((module) => module.AccountHostsPanel),
 )
 type Panel =
+  | 'live'
   | 'new'
   | 'settings'
   | 'routines'
@@ -365,6 +368,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
     )
   }
   const headings = {
+    live: tr('实时浏览器', 'Live browser'),
     skills: tr('常用指令', 'Skills'),
     hosts: tr('本机与 Agent', 'Computer & Agents'),
     new: tr('新建 Bot', 'New Bot'),
@@ -492,6 +496,8 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
               </span>
             </button>
           )}
+          {b && roster.data?.paid && getDesktopBridge()?.liveBrowser &&
+            icon(headings.live, <PanelsTopLeft />, () => open(panel === 'live' ? null : 'live'), panel === 'live')}
           {icon(headings.work, <Laptop />, () => open(panel === 'work' ? null : 'work'), panel === 'work')}
           {icon(
             headings.routines,
@@ -558,15 +564,15 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                       <Clock3 size={13} /> {labels.routine}
                     </small>
                   )}
-                  {r.prompt}
-                  <button
+                  {r.steps[0]?.name === 'form_plan' ? labels.form_plan : r.prompt}
+                  {r.steps[0]?.name !== 'form_plan' && <button
                     type="button"
                     className={s.repeat}
                     title={headings.schedule}
                     onClick={() => open('schedule', r)}
                   >
                     <CalendarClock size={15} />
-                  </button>
+                  </button>}
                 </div>
                 <div className={s.reply}>
                   <button
@@ -587,7 +593,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                     {r.status === 'failed' ? (
                       <div className={s.row}>
                         {labels[r.answer] || labels.failed}
-                        {icon(tr('重试', 'Retry'), <RotateCw />, () => {
+                        {r.steps[0]?.name !== 'form_plan' && icon(tr('重试', 'Retry'), <RotateCw />, () => {
                           write(r.prompt)
                           composer.current?.focus()
                         })}
@@ -601,7 +607,9 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                         <ChevronRight size={16} />
                       </button>
                     ) : (
-                      <Markdown text={r.answer} />
+                      r.steps[0]?.name === 'form_plan' && r.status === 'done'
+                        ? <small>{tr('已完成表单分析，未自动提交。', 'Form reviewed. Nothing submitted.')}</small>
+                        : <Markdown text={r.answer} />
                     )}
                     {r.steps.some(step => step.shot) && (
                       <div className={s.sources}>
@@ -812,7 +820,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
         </footer>
       </section>
       {panel && panel !== 'search' && (
-        <aside className={s.panel} data-large={expanded}>
+        <aside className={s.panel} data-large={expanded} data-live={panel === 'live'}>
           <header>
             <strong>{headings[panel]}</strong>
             {icon(tr('切换全屏', 'Toggle full screen'), expanded ? <Minimize2 /> : <Maximize2 />, () =>
@@ -820,7 +828,8 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
             )}
             {icon(tr('关闭', 'Close'), <X />, () => open(null))}
           </header>
-          <section>
+          <section className={panel === 'live' ? s.live : undefined}>
+            {panel === 'live' && b && <LiveBrowser key={id} id={id} tr={tr} api={api} refresh={refresh} busy={live} />}
             {(panel === 'new' || (panel === 'settings' && b)) && (
               <ProfileForm
                 key={panel + id}

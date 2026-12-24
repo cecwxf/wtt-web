@@ -723,6 +723,54 @@
   width: min(100%, 840px);
   margin: auto;
 }
+.panel[data-live='true'] { animation: none; }
+@media(min-width:761px) {
+  .panel[data-live='true'][data-large='false'] { width: clamp(360px, 49%, 820px); }
+}
+@media(max-width:1320px) {
+  .app:has(.panel[data-live='true']) .roster { display:none; }
+}
+.panel[data-live='true'] .live {
+  display:flex; flex-direction:column; overflow:hidden; width:100%; padding:0; margin:0;
+}
+.live > :not(.pageView) { flex:none; }
+.browserBar {
+  display:flex; align-items:center; padding:5px 10px; gap:4px;
+  font-size:13px; color:var(--quiet);
+}
+.browserBar span { flex:1; }
+.browserBar input {
+  flex:1; border:1px solid transparent; background:var(--side); border-radius:8px;
+  padding:6px 9px; color:var(--ink); font-size:13px;
+}
+.browserBar button {
+  display:inline-flex; align-items:center; justify-content:center; gap:4px;
+  flex:none; min-width:30px; min-height:30px; padding:5px; border-radius:8px;
+}
+.browserBar button:hover:enabled { background:var(--hover); color:var(--ink); }
+.browserBar .confirm { background:var(--ink); color:var(--bg); padding-inline:8px; }
+.browserBar svg { width:16px; height:16px; }
+.disclosure { display:block; padding:0 12px 6px; }
+.pageView {
+  position:relative; flex:1; min-height:0; display:grid; place-items:center; margin-top:4px;
+  box-shadow:0 -1px var(--line);
+}
+.pageView[data-loading='true']::before {
+  position:absolute; top:-2px; left:0; content:''; width:40%; height:2px; background:var(--accent);
+}
+.start { display:grid; justify-items:center; gap:10px; text-align:center; max-width:260px; }
+.start svg { color:var(--quiet); margin-bottom:5px; }
+.proposal dl { max-height:24vh; overflow:auto; padding:6px 14px; font-size:13px; background:var(--side); }
+.proposal dl div { display:grid; grid-template-columns: 2fr 3fr; gap:8px; padding:4px 0; }
+.proposal dt { color:var(--quiet); }
+.proposal dd { white-space:pre-wrap; }
+@media(prefers-reduced-motion:no-preference) {
+  .start,.proposal,.browserBar { animation:appear .18s ease-out; }
+  .turn { animation:rotateLive .9s linear infinite; }
+  .pageView[data-loading='true']::before { animation:loadingLive 1s ease-in-out infinite alternate; }
+}
+@keyframes rotateLive { to { transform:rotate(1turn) } }
+@keyframes loadingLive { to { transform:translateX(150%) } }
 .form {
   display: flex;
   flex-direction: column;

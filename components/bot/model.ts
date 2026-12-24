@@ -70,6 +70,7 @@ export const stages = (tr: Tr): Record<string, string> => ({
   failed: tr('未完成', 'Failed'),
   cancelled: tr('已停止', 'Stopped'),
   routine: tr('例行任务', 'Routine'),
+  form_plan: tr('分析表单', 'Review form'),
   knowledge: tr('搜索个人知识库', 'Searched knowledge'),
   scheduled: tr('已创建例行任务', 'Routine created'),
   remembered: tr('已更新记忆', 'Memory saved'),
