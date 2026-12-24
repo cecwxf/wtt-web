@@ -10,7 +10,7 @@ type Control=NativeControl&{rect?:number[];visual?:string;replaceWith?:string}
 type Frame={image:string;lines:{text:string;rect:number[];confidence:number}[]}
 type Task={goal:string;phase:string;rid:string;verified:Control[];pending:Control[];controls:Control[];
   autonomous?:boolean;until?:number;due?:number;visionCount?:number;windowPid?:number;
-  scene?:string;frames?:number;readOnly?:boolean;updates?:{at:number;answer:string}[];
+  scene?:string;frames?:number;readOnly?:boolean;cloud?:boolean;tokens?:number;updates?:{at:number;answer:string}[];
   log:string[];result?:string;title?:string;error?:string;uncertain:boolean;working:boolean;hotkey?:boolean}
 type App={name:string;pid:number}
 type Item={app:string;kind:string;label:string;checked?:boolean;value:string}
@@ -19,7 +19,7 @@ type State={task?:Task;apps?:App[];error?:string;busy:boolean;vision?:Frame;skil
 
 export function visualRequest(value:string){
   const enhanced=getDesktopBridge()?.sceneVision
-  const scene=enhanced&&/(?:分析|描述|观察|看懂|解读|查看).{0,16}(?:窗口|图片|截图)|(?:describe|analy[sz]e|inspect).{0,24}(?:window|image|screenshot)/i.test(value)
+  const scene=enhanced&&/(?:分析|描述|观察|监测|看懂|解读|查看|看一下|根据).{0,16}(?:窗口|图片|截图)|(?:describe|analy[sz]e|inspect|watch|monitor).{0,24}(?:window|image|screenshot)/i.test(value)
   const image=getDesktopBridge()?.localVision&&(/识别图片|图片文字|图片中的文字|图片识别|\bocr\b/i.test(value)||
     (scene&&!/窗口|window/i.test(value)))
   return {scene,image}
@@ -33,6 +33,7 @@ export function macTask(value:string){
 }
 const ended=(task?:Task)=>!task||['done','failed','cancelled'].includes(task.phase)
 function label(t:Task,tr:Tr){
+  if(t.cloud&&t.phase==='recognizing')return tr('分析画面','Reading frame')
   return ({recognizing:tr('本机识别中','Reading image'),scheduled:tr('后台等待','Waiting'),connecting:tr('连接应用','Connecting'),planning:tr('正在规划','Planning'),review:tr('请确认','Review'),
     running:tr('操作中','Working'),paused:tr('已接管','Paused'),checking:tr('核实目标','Verifying'),
     failed:tr('需要检查','Check task'),cancelled:tr('已停止','Stopped'),done:tr('已完成','Done')} as Record<string,string>)[t.phase]
@@ -85,18 +86,18 @@ function Vision({bot,t,tr,run}:{bot:string;t:Task;tr:Tr;run:ReturnType<typeof us
   const count=frame.lines.filter((_,i)=>indices.includes(i)).map(l=>l.text).join('\n').length
   return <div className={s.vision}>
     <div className={s.row}><ScanLine size={16}/><strong>{tr('本机识别','On-device OCR')}</strong><small>{frame.lines.length} {tr('行','lines')}</small>
-      {t.windowPid&&!t.scene&&!t.readOnly&&<button title={tr('刷新','Refresh')} disabled={t.working} onClick={()=>void run('preview',{windowPid:t.windowPid}).then(r=>{if(r?.vision){change(r.vision);select([]);confirm(false)}})}><RefreshCw size={14}/></button>}
+      {t.windowPid&&!t.cloud&&!t.scene&&!t.readOnly&&<button title={tr('刷新','Refresh')} disabled={t.working} onClick={()=>void run('preview',{windowPid:t.windowPid}).then(r=>{if(r?.vision){change(r.vision);select([]);confirm(false)}})}><RefreshCw size={14}/></button>}
     </div>
     <div className={s.shot}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img alt={tr('本地画面','Local capture')} src={'data:image/jpeg;base64,'+frame.image}/>
-      {!t.readOnly&&frame.lines.map((line,i)=>{
+      {!t.readOnly&&!t.cloud&&frame.lines.map((line,i)=>{
         const [x,y,w,h]=line.rect
         return <button key={i} title={line.text} aria-label={line.text} aria-pressed={indices.includes(i)} onClick={()=>toggle(i)}
           style={{left:x*100+'%',top:y*100+'%',width:w*100+'%',height:h*100+'%'}}/>
       })}
     </div>
-    {!t.readOnly&&<details open={!!t.error}><summary>{tr('识别文字','Recognized text')} · {count}/500</summary>
+    {!t.readOnly&&!t.cloud&&<details open={!!t.error}><summary>{tr('识别文字','Recognized text')} · {count}/500</summary>
       <div className={s.lines}>{frame.lines.map((l,i)=><label key={i}><input type="checkbox" checked={indices.includes(i)} onChange={()=>toggle(i)}/>{l.text}</label>)}</div>
     </details>}
     {indices.length>0&&<button className={s.primary} disabled={t.working||count>500||t.phase!=='review'||saved}
@@ -166,11 +167,11 @@ export default function Resident({bot,initial,token,tr,refresh}:{bot:string;init
           <button title={tr('停止','Stop')} onClick={()=>void run('stop')}><Square size={15}/></button>}
       </div>
       <div className={s.text}>{t.goal}</div>
-      {!idle&&t.until&&<div className={s.meta}><span>{t.readOnly?tr('本机观察','On-device'):t.autonomous?tr('本次自主执行','Task autonomy'):tr('分批确认','Review batches')}</span>
+      {!idle&&t.until&&<div className={s.meta}><span>{t.readOnly?tr('只读观察','Read only'):t.autonomous?tr('本次自主执行','Task autonomy'):tr('分批确认','Review batches')}</span>
         <small>{t.due?t.readOnly?tr('下次检查 ','Next check '):tr('开始 ','Starts '):tr('授权至 ','Until ')}{new Date(t.due||t.until).toLocaleTimeString()}</small></div>}
       <div className={s.progress} data-moving={t.working&&!t.pending.length&&t.phase!=='scheduled'}><i style={{width:t.phase==='done'?'100%':100*t.verified.length/Math.max(1,t.pending.length+t.verified.length)+'%'}}/></div>
-      {t.scene&&<div className={s.answer} key={t.updates?.length}>
-        <small>Gemma 4 · {tr('本机分析','Local vision')} · {t.frames} {tr('帧','frames')}</small>
+      {(t.scene||t.cloud)&&<div className={s.answer} key={t.updates?.length}>
+        <small>{t.cloud?'DeepSeek Flash':tr('本机分析','Local vision')} · {t.frames} {tr('帧','frames')}{t.cloud?' · '+(t.tokens||0).toLocaleString()+' tokens':''}</small>
         <div>{t.scene}</div>
         {!!t.updates&&t.updates.length>1&&<details><summary>{tr('观察记录','Observations')} · {t.updates.length}</summary>
           {t.updates.slice().reverse().map(u=><div key={u.at}><small>{new Date(u.at).toLocaleTimeString()}</small>{u.answer}</div>)}
@@ -180,7 +181,9 @@ export default function Resident({bot,initial,token,tr,refresh}:{bot:string;init
         'No safe remaining plan':tr('无法确认目标已全部完成，请检查已验证的步骤。','Check verified steps before continuing.'),
         'Choose 1–3 open apps':tr('请选择一到三个已打开的应用。','Select one to three open apps.'),
         'Effect not confirmed':tr('没有确认操作结果。','Effect not confirmed.'),
-        'Local model unavailable':tr('本机 Ollama 未启动或缺少 gemma4:e2b，可切回文字识别。','Start Ollama with gemma4:e2b or use OCR.'),
+        'Local model unavailable':tr('请升级 Mac 客户端或切回文字识别。','Update the desktop app or use OCR.'),
+        'DeepSeek vision unavailable':tr('DeepSeek 无法分析当前画面。','DeepSeek could not analyze this frame.'),
+        'WTT 429':tr('已达到任务或画面分析上限。','Task or frame budget reached.'),
         'Choose the source window':tr('请选择要观察的窗口。','Select a source window.'),
         'Select a unique phrase':tr('未找到唯一匹配的原文，未替换。','No unique match. Nothing replaced.'),
         'Session expired':tr('本次授权已到期。','Session expired.'),
@@ -239,7 +242,7 @@ export default function Resident({bot,initial,token,tr,refresh}:{bot:string;init
         {apps.filter(a=>pids.includes(a.pid)).map(a=><option value={a.pid} key={a.pid}>{tr('识别窗口 · ','Read window · ')}{a.name}</option>)}
       </select></label>}
       {getDesktopBridge()?.sceneVision&&(image||!!source)&&<button aria-pressed={scene}
-        onClick={()=>{describe(!scene);pick(false);schedule(0);monitor(0);watch('')}}><ScanLine size={14}/>{tr('看懂画面','Visual analysis')}</button>}
+        onClick={()=>{describe(!scene);pick(false);schedule(0);monitor(0);watch('')}}><ScanLine size={14}/>{getDesktopBridge()?.deepSeekVision?tr('DeepSeek 视觉','DeepSeek Vision'):tr('看懂画面','Visual analysis')}</button>}
       {!!source&&scene&&<label><Timer size={15}/><select aria-label={tr('观察时长','Monitor duration')} value={minutes} onChange={e=>monitor(Number(e.target.value))}>
         {[0,1,15,60,240,480].map(n=><option key={n} value={n}>{!n?tr('单次分析','Once'):tr('只读观察 ','Read only · ')+(n<60?n+tr(' 分钟',' min'):n/60+tr(' 小时',' h'))}</option>)}
       </select></label>}
