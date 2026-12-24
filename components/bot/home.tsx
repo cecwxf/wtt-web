@@ -709,7 +709,9 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                       <Clock3 size={13} /> {labels.routine}
                     </small>
                   )}
-                  {r.steps[0]?.name === 'form_plan' ? labels.form_plan : browserState[r.id]?.goal || r.prompt}
+                  {r.action.computer&&getDesktopBridge()?.resident&&r.id===lastId?
+                    <button className={s.taskLink} onClick={()=>open('computer')}><Laptop size={14}/>{headings.computer}<ChevronRight size={14}/></button>:
+                    r.steps[0]?.name === 'form_plan' ? labels.form_plan : browserState[r.id]?.goal || r.prompt}
                   {!['form_plan','browser_agent','cloud_live','computer_plan'].includes(r.steps[0]?.name) && <button
                     type="button"
                     className={s.repeat}
