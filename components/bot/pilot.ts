@@ -309,7 +309,7 @@ export function createPilot(
               products.add(row)
           }
           if (products.size)
-            observations.push(('Products observed on this page in order:\n'+[...products].join('\n')).slice(0,680))
+            observations.push(('Products observed on this page in order:\n'+Array.from(products).join('\n')).slice(0,680))
           // Only expose the consented origin. Paths and queries can include private identifiers.
           observations.push('Browser-verified current site (origin only): '+origin)
           if (!outputName(goal) && /下载|download/i.test(goal))
