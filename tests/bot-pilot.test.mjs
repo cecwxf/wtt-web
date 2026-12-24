@@ -10,6 +10,42 @@ runInNewContext(ts.transpileModule(readFileSync(new URL('../components/bot/pilot
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText, {exports, crypto:webcrypto, setTimeout, clearTimeout})
 
+runInNewContext(ts.transpileModule(readFileSync(new URL('../components/bot/browser-route.ts', import.meta.url), 'utf8'), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+}).outputText, {exports})
+
+test('route a live task but leave existing tools, public screenshots and ordinary chat alone',()=>{
+  assert.equal(exports.browserRoute('打开 Sauce Demo，按价格排序').address,'https://www.saucedemo.com/inventory.html')
+  assert.equal(exports.browserRoute('访问 https://www.python.org/ 并截图'),undefined)
+  assert.equal(exports.browserRoute('不要打开浏览器，解释网页排序'),undefined)
+  assert.equal(exports.browserRoute('统计 sample.xlsx 的价格合计'),undefined)
+  assert.equal(exports.browserRoute('搜索 macOS 发布日期，保存到文件').query,'macOS 发布日期')
+  assert.equal(exports.outputName('请生成 prices.xlsx'),'prices.xlsx')
+})
+
+test('a clarification discards the unapproved edit and updates the completion',async()=>{
+  let driver,complete
+  const actions=[]
+  const command=async(op,data)=>{
+    if(op==='drive'){driver=data.key;return true}
+    if(op==='status')return {driver,origin:'https://example.org',revision:1}
+    if(op==='observe')return {ticket:'ok',page:{text:'Title',links:[],fields:[{id:0,label:'Title',kind:'text'}]}}
+    if(op==='act') actions.push(data.kind)
+  }
+  const api=async(path,method,body)=>{
+    if(path.endsWith('/browser'))return {id:'run',limit:3}
+    if(path.endsWith('/complete')) {complete=body;return}
+    return {decision:{kind:body.goal.includes('read only')?'finish':'edit',index:0,value:'test',note:'Title'}}
+  }
+  const task=exports.createPilot('fill','https://example.org',command,api,'/bot',(_,en)=>en,p=>{
+    if(p.phase==='approval')queueMicrotask(()=>task.revise('read only'))
+  },async()=>{},{reference:''})
+  await task.run()
+  assert.deepEqual(actions,['finish'])
+  assert.match(complete.prompt,/read only/)
+  assert.equal(complete.sequence,2)
+})
+
 test('on return omit attempted links while retaining the original native index', () => {
   const page = {text:'Choose a page',links:['404','200']}
   const visited = new Set()
