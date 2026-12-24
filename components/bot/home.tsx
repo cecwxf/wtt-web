@@ -415,7 +415,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
       return
     }
     if(!controlling && (/^\/computer(?:\s|$)/.test(draft.trim())||
-      (getDesktopBridge()?.resident&&execution==='direct'&&macTask(draft)))){
+      (getDesktopBridge()?.resident&&['direct','auto'].includes(execution)&&macTask(draft)))){
       if(!getDesktopBridge()?.computer)return warn(tr('需要 Mac 桌面版','Requires the Mac desktop app'))
       if(attachment)return warn(tr('请先移除附件','Remove attachments first'))
       const instruction=draft.trim().replace(/^\/computer\s*/,'')
