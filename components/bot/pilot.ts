@@ -23,7 +23,18 @@ type Page = {
 }
 type View = { ticket: string; page: Page; blocked?: boolean; recovering?: boolean }
 type Decision = {
-  kind: 'open' | 'edit' | 'down' | 'up' | 'back' | 'wait' | 'handoff' | 'finish' | 'press' | 'upload' | 'download'
+  kind:
+    | 'open'
+    | 'edit'
+    | 'down'
+    | 'up'
+    | 'back'
+    | 'wait'
+    | 'handoff'
+    | 'finish'
+    | 'press'
+    | 'upload'
+    | 'download'
   content?: string
   index: number
   value: string
@@ -41,11 +52,21 @@ export type Progress = {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
-export function outputName(goal:string) {
-  if (!/保存|写入|写成|整理|生成|导出|交付|制作|另存|创建|做成|save|export|write|create|generate/i.test(goal)) return ''
-  const text=goal.replace(/https?:\/\/[!-~]+/g,'')
-  const names=Array.from(text.matchAll(/([a-z0-9_][a-z0-9_.-]{0,90}\.(?:md|txt|json|csv|xlsx))\b/gi))
-  return names.at(-1)?.[1] || (/excel|xlsx/i.test(text)?'results.xlsx':/csv/i.test(text)?'results.csv':/markdown/i.test(text)?'results.md':'')
+export function outputName(goal: string) {
+  if (!/保存|写入|写成|整理|生成|导出|交付|制作|另存|创建|做成|save|export|write|create|generate/i.test(goal))
+    return ''
+  const text = goal.replace(/https?:\/\/[!-~]+/g, '')
+  const names = Array.from(text.matchAll(/([a-z0-9_][a-z0-9_.-]{0,90}\.(?:md|txt|json|csv|xlsx))\b/gi))
+  return (
+    names.at(-1)?.[1] ||
+    (/excel|xlsx/i.test(text)
+      ? 'results.xlsx'
+      : /csv/i.test(text)
+        ? 'results.csv'
+        : /markdown/i.test(text)
+          ? 'results.md'
+          : '')
+  )
 }
 
 // Preserve native indices when hiding previously traversed edges from the model.
@@ -81,7 +102,7 @@ export function createPilot(
   tr: Tr,
   show: (p: Progress) => void,
   refresh: () => Promise<void>,
-  chat?: {reference:string},
+  chat?: { reference: string },
 ) {
   const state: Progress = { phase: 'running', lines: [], step: 0, limit: 12, answer: '', proposal: '' }
   const history: string[] = []
@@ -93,7 +114,8 @@ export function createPilot(
     ended = false,
     approved = false,
     started = false
-  let generation = 0, finishing=false
+  let generation = 0,
+    finishing = false
   const deadline = Date.now() + 295000
   function update(line?: string) {
     if (line) state.lines = [...state.lines, line].slice(-48)
@@ -141,16 +163,16 @@ export function createPilot(
     state.proposal = ''
     update()
   }
-  function revise(text:string) {
-    const next=goal+'\n'+tr('追加：','Update: ')+text.trim()
-    if(ended || finishing || !text.trim() || next.length>1200) return false
-    const keepPaused=paused
-    pause(tr('已撤销上一步计划','Previous plan withdrawn'))
-    goal=next
+  function revise(text: string) {
+    const next = goal + '\n' + tr('追加：', 'Update: ') + text.trim()
+    if (ended || finishing || !text.trim() || next.length > 1200) return false
+    const keepPaused = paused
+    pause(tr('已撤销上一步计划', 'Previous plan withdrawn'))
+    goal = next
     visited.clear()
     scrolled.clear()
-    update(tr('已追加：','Updated: ')+text.trim().slice(0,80))
-    if(!keepPaused) resume()
+    update(tr('已追加：', 'Updated: ') + text.trim().slice(0, 80))
+    if (!keepPaused) resume()
     return true
   }
   function monitor(s: BrowserStatus) {
@@ -227,7 +249,11 @@ export function createPilot(
           }
           if (!rid) {
             requested = true
-            const task = await api<{ id: string; limit: number }>(root + '/browser', 'POST',chat?{prompt:goal}:undefined)
+            const task = await api<{ id: string; limit: number }>(
+              root + '/browser',
+              'POST',
+              chat ? { prompt: goal } : undefined,
+            )
             rid = task.id
             state.limit = task.limit
             if (ended) {
@@ -255,8 +281,15 @@ export function createPilot(
             observations.push(
               'Previously traversed links are omitted on return. Finish now if the observed goal is met; do not revisit completed pages.',
             )
-          const output = chat?outputName(goal):''
-          const body = { sequence: ++state.step, goal, page, history: observations,output,reference:chat?.reference }
+          const output = chat ? outputName(goal) : ''
+          const body = {
+            sequence: ++state.step,
+            goal,
+            page,
+            history: observations,
+            output,
+            reference: chat?.reference,
+          }
           update(tr('正在规划下一步', 'Planning next step'))
           requested = true
           const request = () =>
@@ -274,10 +307,26 @@ export function createPilot(
           requested = false
           if (stale()) continue
           const d = response.decision
-          if (!d) throw Error('retry')
+          if (!d) {
+            if (output)
+              remember(
+                'Invalid tool response. On finish put complete raw file data in content, not note. For CSV and Excel, include header and actual line breaks. Do not repeat completed edits.',
+              )
+            throw Error('retry')
+          }
           const field = page.fields[d.index]
-          const target = d.kind === 'edit' ? field.label : d.kind === 'open' ? page.links[d.index] :
-            d.kind==='press'?page.buttons?.[d.index]:d.kind==='upload'?page.uploads?.[d.index]:d.kind==='download'?page.downloads?.[d.index]:''
+          const target =
+            d.kind === 'edit'
+              ? field.label
+              : d.kind === 'open'
+                ? page.links[d.index]
+                : d.kind === 'press'
+                  ? page.buttons?.[d.index]
+                  : d.kind === 'upload'
+                    ? page.uploads?.[d.index]
+                    : d.kind === 'download'
+                      ? page.downloads?.[d.index]
+                      : ''
           const signature = JSON.stringify([d.kind, target, d.value, page.text.slice(0, 420)])
           repeated = signature === previous ? repeated + 1 : 0
           if (repeated >= 2) {
@@ -286,19 +335,32 @@ export function createPilot(
             continue
           }
           if (repeated && !['finish', 'wait', 'down', 'up'].includes(d.kind)) throw Error('repeat')
-          if ((d.kind === 'edit' && !autoEdit(field.kind, field.label)) || ['press','upload','download'].includes(d.kind)) {
+          if (
+            (d.kind === 'edit' && !autoEdit(field.kind, field.label)) ||
+            ['press', 'upload', 'download'].includes(d.kind)
+          ) {
             state.phase = 'approval'
-            state.proposal = origin+' · '+ (d.kind==='edit'?field.label + ' → ' + (d.value || tr('清空', 'Clear')):
-              (d.kind==='upload'?tr('选择上传文件','Choose upload'):d.kind==='download'?tr('下载','Download'):tr('点击','Press'))+' · '+target)
-            update(tr('等待确认','Review action'))
+            state.proposal =
+              origin +
+              ' · ' +
+              (d.kind === 'edit'
+                ? field.label + ' → ' + (d.value || tr('清空', 'Clear'))
+                : (d.kind === 'upload'
+                    ? tr('选择上传文件', 'Choose upload')
+                    : d.kind === 'download'
+                      ? tr('下载', 'Download')
+                      : tr('点击', 'Press')) +
+                  ' · ' +
+                  target)
+            update(tr('等待确认', 'Review action'))
             while (!stale() && !approved) await sleep(120)
             if (stale()) continue
             approved = false
           }
           const verbs = {
-            press: tr('点击','Press'),
-            upload: tr('选择文件','Choose file'),
-            download: tr('保存文件','Save file'),
+            press: tr('点击', 'Press'),
+            upload: tr('选择文件', 'Choose file'),
+            download: tr('保存文件', 'Save file'),
             open: tr('打开', 'Open'),
             edit: tr('调整', 'Change'),
             up: tr('向上滚动', 'Scroll up'),
@@ -310,18 +372,28 @@ export function createPilot(
           }
           const label = verbs[d.kind] + (target ? ' · ' + target : '')
           update(label)
-          editing = ['edit','upload','download','press'].includes(d.kind)
+          editing = ['edit', 'upload', 'download', 'press'].includes(d.kind)
           const index = d.kind === 'open' ? links[d.index].index : d.index
-          const result=await command<{cancelled?:boolean;next?:string}|undefined>('act', { key, ticket: view.ticket, kind: d.kind, index, value: d.value,zh:tr('zh','en')==='zh' })
+          const result = await command<{ cancelled?: boolean; next?: string } | undefined>('act', {
+            key,
+            ticket: view.ticket,
+            kind: d.kind,
+            index,
+            value: d.value,
+            zh: tr('zh', 'en') === 'zh',
+          })
           if (stale()) continue
-          if(result?.cancelled){pause(tr('操作已取消','Action cancelled'));continue}
-          if(result?.next) {
-            origin=result.next
+          if (result?.cancelled) {
+            pause(tr('操作已取消', 'Action cancelled'))
+            continue
+          }
+          if (result?.next) {
+            origin = result.next
             release()
             visited.clear()
             scrolled.clear()
-            history.length=0
-            update(tr('切换站点','New site')+' · '+origin)
+            history.length = 0
+            update(tr('切换站点', 'New site') + ' · ' + origin)
             await sleep(800)
             continue
           }
@@ -331,10 +403,20 @@ export function createPilot(
           if (d.kind === 'edit' || d.kind === 'open' || d.kind === 'back') scrolled.clear()
           if (d.kind === 'finish') {
             requested = true
-            finishing=true
-            await api(root + '/browser/' + rid + '/complete', 'POST',chat?{
-              sequence:body.sequence,prompt:goal,answer:d.note,name:output,content:output?d.content:''
-            }:undefined)
+            finishing = true
+            await api(
+              root + '/browser/' + rid + '/complete',
+              'POST',
+              chat
+                ? {
+                    sequence: body.sequence,
+                    prompt: goal,
+                    answer: d.note,
+                    name: output,
+                    content: output ? d.content : '',
+                  }
+                : undefined,
+            )
             if (!stale()) {
               ended = true
               release()
@@ -391,7 +473,9 @@ export function createPilot(
   }
   return {
     revise,
-    get goal(){return goal},
+    get goal() {
+      return goal
+    },
     run,
     pause,
     resume,

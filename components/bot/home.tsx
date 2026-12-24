@@ -902,7 +902,10 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
             refresh={async()=>{await Promise.all([mutate(['bot',token,runtime]),updateRoster()])}}
             busy={id===runtime && live} address={address} last={id===runtime?last:undefined}
             launch={launch}
-            onFailure={message=>{launchTask(undefined);open(null);warn(message);if(launch) drafts.current.set(launch.bot,launch.goal)}}
+            onFailure={message=>{launchTask(undefined);open(null);warn(message);if(launch){
+              drafts.current.set(launch.bot,launch.goal)
+              if(launch.bot===id) write(prev=>prev||launch.goal)
+            }}}
             onFlight={snapshot=>{
               setFlight(snapshot)
               if(['done','failed','stopped'].includes(snapshot.progress.phase)){

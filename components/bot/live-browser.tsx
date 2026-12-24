@@ -24,8 +24,8 @@ import s from './bot.module.css'
 type Field = { id: number; label: string; kind: string; options: string[] }
 type Snapshot = { ticket: string; revision: number; fields: Field[] }
 type Plan = Snapshot & { actions: { id: number; value: string }[] }
-export type Launch={key:string;bot:string;goal:string;address:string;reference:string}
-export type Flight={bot:string;task:ReturnType<typeof createPilot>;progress:Progress}
+export type Launch = { key: string; bot: string; goal: string; address: string; reference: string }
+export type Flight = { bot: string; task: ReturnType<typeof createPilot>; progress: Progress }
 
 export default function LiveBrowser({
   id,
@@ -41,10 +41,10 @@ export default function LiveBrowser({
   onFlight,
   onFailure,
 }: {
-  launch?:Launch
-  onFlight:(snapshot:Flight)=>void
-  onFailure:(message:string)=>void
-  onActivity: (id:string,goal:string,activity:string)=>void
+  launch?: Launch
+  onFlight: (snapshot: Flight) => void
+  onFailure: (message: string) => void
+  onActivity: (id: string, goal: string, activity: string) => void
   last?: { id: string; status: string }
   onResult: (id: string, answer: string) => void
   address: string
@@ -99,7 +99,7 @@ export default function LiveBrowser({
       halt()
     }
   }, [])
-  function start(fromChat=false) {
+  function start(fromChat = false) {
     if (!ready || engaged || !status) return
     if (!agent) return void review()
     const task = createPilot(
@@ -111,17 +111,17 @@ export default function LiveBrowser({
       tr,
       (p) => {
         track(p)
-        onFlight({bot:id,task,progress:p})
-        if(task.id) onActivity(task.id,task.goal,p.lines.at(-1) || '')
+        onFlight({ bot: id, task, progress: p })
+        if (task.id) onActivity(task.id, task.goal, p.lines.at(-1) || '')
         if (p.phase === 'done') onResult(task.id, p.answer)
       },
       refresh,
-      fromChat && launch ? {reference:launch.reference}:undefined
+      fromChat && launch ? { reference: launch.reference } : undefined,
     )
     pilot.current = task
     say('')
     expand(false)
-    const first:Progress={
+    const first: Progress = {
       phase: 'running',
       step: 0,
       limit: 12,
@@ -130,7 +130,7 @@ export default function LiveBrowser({
       proposal: '',
     }
     track(first)
-    onFlight({bot:id,task,progress:first})
+    onFlight({ bot: id, task, progress: first })
     void task.run()
   }
   const error = tr(
@@ -138,22 +138,28 @@ export default function LiveBrowser({
     'Check the HTTPS address and computer connection.',
   )
   const changed = tr('页面已变化，请核对网页后重新分析。', 'Page changed. Review the page and try again.')
-  useEffect(()=>{
+  useEffect(() => {
     if (!launch) return
-    let disposed=false
-    const timer=setTimeout(()=>{
-      if(disposed)return
+    let disposed = false
+    const timer = setTimeout(() => {
+      if (disposed) return
       void visit(launch.address)
       setGoal(launch.goal)
-    },0)
-    const timeout=setTimeout(()=>{if(auto.current) onFailure(error)},30000)
-    return ()=>{disposed=true;clearTimeout(timer);clearTimeout(timeout)}
+    }, 0)
+    const timeout = setTimeout(() => {
+      if (auto.current) onFailure(error)
+    }, 30000)
+    return () => {
+      disposed = true
+      clearTimeout(timer)
+      clearTimeout(timeout)
+    }
     // One launch per keyed runtime; other renders only update its view.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[])
-  useEffect(()=>{
-    if(!auto.current || !ready || !status?.revision || !agent || !tab) return
-    auto.current=false
+  }, [])
+  useEffect(() => {
+    if (!auto.current || !ready || !status?.revision || !agent || !tab) return
+    auto.current = false
     start(true)
   })
 
@@ -191,7 +197,7 @@ export default function LiveBrowser({
           setTab('')
           setStatus(undefined)
           say(error)
-          if(auto.current) onFailure(error)
+          if (auto.current) onFailure(error)
         }
       }
     }
@@ -222,20 +228,33 @@ export default function LiveBrowser({
       edit(null)
       say('')
       preview(undefined)
-      if(!engaged){
+      if (!engaged) {
         setGoal('')
         track(undefined)
       }
       if (tab) await bridge.command(tab, 'navigate', url.href)
       else {
-        const next = await bridge.open(id, url.href)
+        // During cold start the native host deliberately denies access until
+        // it has finished verifying the current account. Never bypass that check.
+        let next = ''
+        for (let attempt = 0; attempt < 8; attempt++) {
+          if (active.current === 'disposed') return
+          try {
+            next = await bridge.open(id, url.href)
+            break
+          } catch (e) {
+            if (attempt === 7 || !String(e).includes('Account unavailable')) throw e
+            say(tr('正在等待本机账号就绪', 'Waiting for desktop sign-in'))
+            await new Promise((resolve) => setTimeout(resolve, 1000 + attempt * 250))
+          }
+        }
         if (active.current === 'disposed') return void bridge.command(next, 'close')
         active.current = next
         setTab(next)
       }
     } catch {
       say(error)
-      if(auto.current) onFailure(error)
+      if (auto.current) onFailure(error)
     }
   }
   async function forget() {
