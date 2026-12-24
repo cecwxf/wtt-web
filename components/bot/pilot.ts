@@ -234,7 +234,6 @@ export function createPilot(
           const target = d.kind === 'edit' ? field.label : d.kind === 'open' ? page.links[d.index] : ''
           const signature = JSON.stringify([d.kind, target, d.value, page.text.slice(0, 420)])
           repeated = signature === previous ? repeated + 1 : 0
-          previous = signature
           if (repeated >= 2) {
             pause(tr('页面没有进展，请接管', 'No progress. Take over.'))
             repeated = 0
@@ -265,6 +264,7 @@ export function createPilot(
           const index = d.kind === 'open' ? links[d.index].index : d.index
           await command('act', { key, ticket: view.ticket, kind: d.kind, index, value: d.value })
           if (stale()) continue
+          previous = signature
           if (d.kind === 'open') visited.add(links[d.index].edge)
           if (d.kind === 'finish') {
             requested = true
@@ -285,12 +285,12 @@ export function createPilot(
           }
           remember(
             'Observed before action: ' +
-              page.text.slice(0, 320) +
+              page.text.slice(0, 270) +
               '\nExecuted: ' +
               d.kind +
               ' ' +
               target +
-              (d.kind === 'edit' ? ' applied: ' + d.value : '') +
+              (d.kind === 'edit' ? ' applied successfully; input values excluded from future observations' : '') +
               '\nNotes: ' +
               d.note.slice(0, 160),
           )

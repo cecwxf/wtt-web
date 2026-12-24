@@ -34,7 +34,9 @@ export default function LiveBrowser({
   address,
   last,
   onResult,
+  onActivity,
 }: {
+  onActivity: (id:string,goal:string,activity:string)=>void
   last?: { id: string; status: string }
   onResult: (id: string, answer: string) => void
   address: string
@@ -100,6 +102,7 @@ export default function LiveBrowser({
       tr,
       (p) => {
         track(p)
+        if(task.id) onActivity(task.id,goal,p.lines.at(-1) || '')
         if (p.phase === 'done') onResult(task.id, p.answer)
       },
       refresh,
@@ -187,6 +190,10 @@ export default function LiveBrowser({
       edit(null)
       say('')
       preview(undefined)
+      if(!engaged){
+        setGoal('')
+        track(undefined)
+      }
       if (tab) await bridge.command(tab, 'navigate', url.href)
       else {
         const next = await bridge.open(id, url.href)

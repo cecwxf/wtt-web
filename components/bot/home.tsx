@@ -156,6 +156,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
   const [panel, show] = useState<Panel>(null)
   const [address, setAddress] = useState('')
   const [localResults, setLocalResults] = useState<Record<string,string>>({})
+  const [browserState, setBrowserState] = useState<Record<string,{goal:string;activity:string}>>({})
   const [focus, inspect] = useState('')
   const [expanded, expand] = useState(false)
   const [drawer, menu] = useState(false)
@@ -500,7 +501,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
               />
               <span>
                 <b>{b.name}</b>
-                <small aria-live="polite">{live ? stateLabel(last!,labels) : 'DeepSeek ' + (b.model === 'pro' ? 'Pro' : 'Flash')}</small>
+                <small aria-live="polite">{live ? browserState[last!.id]?.activity || stateLabel(last!,labels) : 'DeepSeek ' + (b.model === 'pro' ? 'Pro' : 'Flash')}</small>
               </span>
             </button>
           )}
@@ -572,7 +573,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                       <Clock3 size={13} /> {labels.routine}
                     </small>
                   )}
-                  {r.steps[0]?.name === 'form_plan' ? labels.form_plan : r.prompt}
+                  {r.steps[0]?.name === 'form_plan' ? labels.form_plan : browserState[r.id]?.goal || r.prompt}
                   {!['form_plan','browser_agent'].includes(r.steps[0]?.name) && <button
                     type="button"
                     className={s.repeat}
@@ -592,9 +593,11 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                   </button>
                   <div className={s.body}>
                     {(active(r.status) || (r.status === 'done' && r.steps.length > 2)) && (
-                      <button className={s.activity} data-active={active(r.status)} onClick={() => open('steps', r)}>
+                      <button className={s.activity} data-active={active(r.status)}
+                        disabled={panel==='live' && active(r.status) && r.steps[0]?.name==='browser_agent'}
+                        onClick={() => open('steps', r)}>
                         {active(r.status) && r.status !== 'approval' && <span className={s.pulse} aria-hidden><i/><i/><i/></span>}
-                        {stateLabel(r,labels)}
+                        {active(r.status) && browserState[r.id]?.activity || stateLabel(r,labels)}
                         <ChevronRight size={13} />
                       </button>
                     )}
@@ -840,6 +843,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
           </header>
           <section className={panel === 'live' ? s.live : undefined}>
             {panel === 'live' && canBrowse && <LiveBrowser key={id} id={id} tr={tr} api={api} refresh={refresh} busy={live} address={address} last={last}
+              onActivity={(rid,goal,activity)=>setBrowserState(prev=>({...prev,[rid]:{goal,activity}}))}
               onResult={(rid,answer)=>setLocalResults(prev=>({...prev,[rid]:answer}))} />}
             {(panel === 'new' || (panel === 'settings' && b)) && (
               <ProfileForm

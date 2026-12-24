@@ -483,6 +483,8 @@
   padding: 6px 9px;
 }
 .app .activity {
+  overflow-wrap:anywhere;
+  max-width:100%;
   color: var(--quiet);
   font-size: 13px;
   gap: 3px;
@@ -755,6 +757,8 @@
 .pilotMode button[aria-pressed=true] { background:var(--bg); color:var(--ink); box-shadow:0 1px 4px #0001; }
 .pilot { max-height:36vh; overflow:auto; border-block:1px solid var(--line); font-size:13px; }
 .pilot .traceToggle { flex:1; justify-content:flex-start; text-align:left; gap:7px; color:var(--ink); }
+.app .activity:disabled { opacity:1; cursor:default; }
+.pilot > .browserBar:first-child { position:sticky; top:0; background:var(--bg); z-index:1; }
 .traceToggle span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .traceToggle b { color:var(--quiet); font-size:11px; font-variant-numeric:tabular-nums; }
 .traceToggle[aria-expanded=true] svg:last-child { transform: rotate(180deg); }
