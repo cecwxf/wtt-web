@@ -23,7 +23,11 @@
 .progress i{display:block;height:100%;background:#299a7b;transition:width .35s}
 .map{position:relative;aspect-ratio:1.6;background:var(--hover);margin:5px 0;border:1px solid var(--line);border-radius:7px;overflow:hidden}
 .map button{position:absolute;justify-content:center;overflow:hidden;white-space:nowrap;font-size:10px;min-height:0;padding:0;background:var(--bg);border:1px solid var(--line);border-radius:4px}
+.map button span{min-width:0;overflow:hidden;text-overflow:ellipsis;padding:0 3px}
+.map button[data-small=true]{background:var(--line);border:none}
+.map button[data-on=true]{background:var(--quiet)}
 .map button[data-active=true]{outline:2px solid #299a7b;outline-offset:-2px}
+.map button[data-small=true][data-active=true]{background:#299a7b}
 .status span{font-size:12px}
 .status i{background:#299a7b;border-radius:50%;width:6px;height:6px}
 .spin{animation:turn 1s linear infinite}

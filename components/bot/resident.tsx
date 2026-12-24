@@ -64,19 +64,26 @@ function MapView({t,tr,add}:{t:Task;tr:Tr;add:(c:Control)=>void}){
   const [focus,select]=useState<number>()
   const pid=focus||current?.pid||t.controls[0]?.pid
   const fields=t.controls.filter(c=>c.pid===pid&&c.rect)
+  const activeLabel=current?.pid===pid?current?.label:''
+  const compact=fields.filter(c=>c.rect![2]<0.1||c.rect![3]<0.085)
   return <div>
     <div className={s.tabs}>{Array.from(new Map(t.controls.map(c=>[c.pid,c.name]))).map(([id,name])=>
       <button key={id} aria-pressed={id===pid} onClick={()=>select(id===focus?undefined:id)}>{name}</button>)}</div>
     {fields.length>0&&<div className={s.map}>
       {fields.map(c=>{
         const [x,y,w,h]=c.rect!
-        return <button key={c.id} title={c.label} data-active={current?.pid===pid&&c.label===current.label}
+        const draft=[...t.verified,...t.pending].find(a=>a.pid===pid&&a.label===c.label&&a.kind==='text')
+        const caption=draft?draft.value.replaceAll('{{result}}',t.result||'{{result}}').replaceAll('{{title}}',t.title||'{{title}}'):c.label
+        return <button key={c.id} title={c.label} aria-label={c.label} data-active={activeLabel===c.label} data-small={compact.includes(c)} data-on={c.checked}
           style={{left:x*100+'%',top:y*100+'%',width:w*100+'%',height:h*100+'%'}} onClick={()=>add(c)}>
-          {c.kind==='text'&&current?.kind==='text'&&current.pid===pid?current.value.replaceAll('{{result}}',t.result||'{{result}}').replaceAll('{{title}}',t.title||'{{title}}'):c.label}
+          {!compact.includes(c)&&<span>{caption}</span>}
         </button>
       })}
     </div>}
     <small>{tr('控件示意 · 不读取屏幕像素','Control map · no screen capture')}</small>
+    {!!compact.length&&<details><summary>{tr('工具栏控件','Toolbar controls')} · {compact.length}</summary>
+      <div className={s.tabs}>{compact.map(c=><button key={c.id} onClick={()=>add(c)} aria-pressed={!!c.checked}>{c.label}</button>)}</div>
+    </details>}
   </div>
 }
 export default function Resident({bot,initial,token,tr,refresh}:{bot:string;initial:string;token:string;tr:Tr;refresh:()=>Promise<unknown>}){
