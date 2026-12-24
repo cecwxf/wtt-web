@@ -1,6 +1,7 @@
 'use client'
 
 import { Menu } from 'lucide-react'
+import { BotEntry } from '@/components/bot/entry'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from 'react'
 import { AgentItem, AgentSubAgentMap, AgentStatsMap } from './agent-column'
@@ -275,6 +276,7 @@ export function WttShellV2(props: WttShellV2Props) {
           agentId={selectedAgentId}
           userMenu={
             <div className="relative">
+              <BotEntry compact />
               <button
                 onClick={() => setMenuOpen(!menuOpen)}
                 className="inline-flex items-center gap-2 rounded-full border border-sky-200 bg-sky-50 px-2.5 py-1.5 text-xs font-black text-sky-800 shadow-sm transition hover:border-sky-300 hover:bg-sky-100 dark:border-sky-800/60 dark:bg-sky-950/40 dark:text-sky-200 dark:hover:bg-sky-950/60"

@@ -1,6 +1,10 @@
 'use client'
 
 import { useSession } from 'next-auth/react'
+import { Suspense } from 'react'
+import { useSearchParams } from 'next/navigation'
+import dynamic from 'next/dynamic'
+import { BotEntry } from '@/components/bot/entry'
 import { signOut } from '@/lib/sign-out'
 import { useRouter } from 'next/navigation'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -796,7 +800,19 @@ function agentFromSearch(search: string): string {
   return String(params.get('agent_id') || params.get('agentId') || '').trim()
 }
 
+const BotHome = dynamic(() => import('@/components/bot/home'), { ssr: false })
+
 export default function MobileFeedPage() {
+  return <Suspense fallback={null}><MobileRoute /></Suspense>
+}
+
+function MobileRoute() {
+  const query = useSearchParams()
+  return process.env.NEXT_PUBLIC_WTT_BOT_ENABLED === '1' && query.get('bot') === '1'
+    ? <BotHome /> : <MobileFeed />
+}
+
+function MobileFeed() {
   const router = useRouter()
   const { t, locale } = useI18n()
   const { data: session, status } = useSession()
@@ -2246,6 +2262,7 @@ export default function MobileFeedPage() {
             <button onClick={openSelector} className="rounded-xl p-2 text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-800" aria-label={t('mobile.chooseTarget')}>
               <FolderTree className="h-5 w-5" />
             </button>
+            <BotEntry compact />
             <div className="min-w-0 flex-1 text-left">
               <div className="flex min-w-0 items-center gap-2">
                 <SelectedTopicIcon className="h-4 w-4 shrink-0 text-slate-500 dark:text-zinc-400" />

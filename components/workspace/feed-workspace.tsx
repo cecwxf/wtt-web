@@ -692,9 +692,17 @@ type WorkspacePageProps = { desktopMode?: boolean; workspaceBasePath?: '/desktop
 export default function FeedWorkspace({ desktopMode = false, workspaceBasePath = '/desktop' }: WorkspacePageProps) {
   return (
     <Suspense fallback={null}>
-      <FeedPageInner desktopMode={desktopMode} workspaceBasePath={workspaceBasePath} />
+      <WorkspaceRoute desktopMode={desktopMode} workspaceBasePath={workspaceBasePath} />
     </Suspense>
   )
+}
+
+const BotHome = dynamic(() => import('@/components/bot/home'), { ssr: false })
+
+function WorkspaceRoute(props: Required<WorkspacePageProps>) {
+  const query = useSearchParams()
+  return process.env.NEXT_PUBLIC_WTT_BOT_ENABLED === '1' && query.get('bot') === '1'
+    ? <BotHome /> : <FeedPageInner {...props} />
 }
 
 // Inline member row

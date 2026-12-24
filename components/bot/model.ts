@@ -1,0 +1,92 @@
+export type Profile = {
+  id: string
+  name: string
+  avatar: number
+  role: string
+  model: 'flash' | 'pro'
+  agent: string
+  workspace: string
+  knowledge: boolean
+  memory: string
+}
+export type Summary = Pick<Profile, 'id' | 'name' | 'role' | 'avatar'> & {
+  latest?: string
+  status?: string
+  preview?: string
+  unread: boolean
+  updated: string
+}
+export type Schedule = { time: string; zone: string; repeat: string; prompt: string }
+export type Run = {
+  id: string
+  prompt: string
+  answer: string
+  status: string
+  filename?: string
+  tokens: number
+  created: string
+  updated: string
+  model: string
+  steps: { name: string; at?: string; files?: string[] }[]
+  artifact: { name?: string; content?: string }
+  action: {
+    kind?: string
+    topic?: string
+    target?: Agent & { project: string; workspace: string }
+    text?: string
+    result?: string
+    data?: Schedule
+    team?: { name: string; planner: string }
+  }
+}
+export type Timeline = {
+  profile: Profile
+  runs: Run[]
+  more: boolean
+  routines: (Schedule & { id: string; due: string; paused: boolean; error: string })[]
+}
+export type Agent = { id: string; name: string; host: string; adapter: string; projects: boolean }
+export type Directory = { agents: Agent[]; projects: { id: string; name: string }[] }
+export type Api = <T>(path: string, method?: string, data?: unknown) => Promise<T>
+export type Tr = (zh: string, en: string) => string
+export const active = (status?: string) =>
+  ['queued', 'thinking', 'waiting', 'approval'].includes(status || '')
+export const stages = (tr: Tr): Record<string, string> => ({
+  goal: tr('发布团队目标', 'Publish team goal'),
+  planning: tr('规划中', 'Planning'),
+  queued: tr('排队中', 'Queued'),
+  thinking: tr('思考中', 'Thinking'),
+  approval: tr('等你确认', 'Needs your OK'),
+  waiting: tr('等待 Agent 回复', 'Waiting for Agent'),
+  done: tr('已完成', 'Done'),
+  failed: tr('未完成', 'Failed'),
+  cancelled: tr('已停止', 'Stopped'),
+  routine: tr('例行任务', 'Routine'),
+  knowledge: tr('搜索个人知识库', 'Searched knowledge'),
+  scheduled: tr('已创建例行任务', 'Routine created'),
+  remembered: tr('已更新记忆', 'Memory saved'),
+  memory: tr('更新记忆', 'Update memory'),
+  delegate: tr('派给 Agent', 'Delegate'),
+  approved: tr('已授权', 'Approved'),
+  accepted: tr('已接收', 'Accepted'),
+  running: tr('执行中', 'Working'),
+  waiting_approval: tr('工作区等待授权', 'Workspace approval needed'),
+  result_pending: tr('正在返回结果', 'Returning result'),
+  received: tr('收到结果', 'Result received'),
+  retry: tr('重试中', 'Retrying'),
+  plan: tr('需有效 Pro 权益', 'Active Pro plan required'),
+  provider: tr('模型服务未能完成回复', 'Model unavailable'),
+  timeout: tr('等待超时', 'Timed out'),
+  dispatch: tr('派发未确认', 'Dispatch not confirmed'),
+  agent: tr('Agent 不可用或执行失败', 'Agent unavailable or failed'),
+  length: tr('回复超出长度限制', 'Response too long'),
+  once: tr('仅一次', 'Once'),
+  weekdays: tr('工作日', 'Weekdays'),
+  daily: tr('每天', 'Daily'),
+})
+export function clock(value: string) {
+  const date = new Date(value)
+  return date.toDateString() === new Date().toDateString()
+    ? date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
+    : date.toLocaleDateString([], { month: 'short', day: 'numeric' })
+}

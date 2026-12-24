@@ -15,6 +15,7 @@ import { DesktopHostsApi, type AccountHost } from '@/lib/desktop-hosts'
 import { getDesktopBridge } from '@/lib/desktop'
 import { WorkspaceProjectsApi, WorkspaceRequestError, type WorkspaceProject, type ProjectSession, type ProjectRoot } from '@/lib/workspace-projects'
 import { useI18n } from '@/lib/i18n-provider'
+import { BotEntry } from '@/components/bot/entry'
 import { WorkspaceOverview, adapterLabel } from './workspace-overview'
 import styles from './desktop-project-shell.module.css'
 
@@ -299,6 +300,7 @@ function ProjectShell(props: ProjectShellProps) {
     catch (value) { setError(value instanceof Error ? value.message : 'Archive failed') }
   }
   const navigation = <>
+    <BotEntry />
     <header className="flex h-12 items-center gap-2 border-b border-zinc-200 px-4 dark:border-zinc-800"><img src="/icon.png" alt="" /><span className="flex-1 text-sm font-semibold">WTT</span><button className={iconButton} title={en ? 'Refresh Workspaces' : '刷新工作区'} aria-label={en ? 'Refresh Workspaces' : '刷新工作区'} onClick={refresh}><RefreshCw size={15} /></button><button className={`${iconButton} hidden md:inline-flex`} title={en ? 'Collapse navigation' : '收起导航'} aria-label={en ? 'Collapse navigation' : '收起导航'} onClick={() => { setCollapsed(true); setDrawerOpen(false) }}><PanelLeft size={16} /></button><button className={`${iconButton} md:hidden`} title={en ? 'Close navigation' : '关闭导航'} aria-label={en ? 'Close navigation' : '关闭导航'} onClick={() => setDrawerOpen(false)}><X size={16} /></button></header>
     <div className="space-y-2 p-3"><button className="flex h-9 w-full items-center justify-center gap-2 rounded-md bg-zinc-900 text-sm font-medium text-white dark:bg-zinc-100 dark:text-zinc-900" onClick={() => start()} disabled={!props.userToken}><Plus size={16} />{en ? 'New Workspace' : '新建 Workspace'}</button><label className="flex h-9 items-center gap-2 rounded-md border border-zinc-200 bg-white px-2 dark:border-zinc-700 dark:bg-zinc-950"><Search size={15} className="text-zinc-400" /><input type="search" value={query} onChange={event => setQuery(event.target.value)} className="min-w-0 flex-1 bg-transparent text-sm outline-none" aria-label={en ? 'Search Workspaces' : '搜索工作区'} placeholder={en ? 'Search Workspaces' : '搜索工作区'} /></label></div>
     <nav className="min-h-0 flex-1 overflow-y-auto px-2" aria-label="Workspaces"><div className="px-2 py-2 text-xs font-medium text-zinc-500">Workspaces</div>

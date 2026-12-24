@@ -1,0 +1,940 @@
+'use client'
+
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useSession } from 'next-auth/react'
+import dynamic from 'next/dynamic'
+import { isDesktop } from '@/lib/desktop'
+import { useRouter } from 'next/navigation'
+import useSWR from 'swr'
+import ReactMarkdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
+import {
+  ArrowLeft,
+  ArrowUp,
+  Bookmark,
+  CalendarClock,
+  Check,
+  ChevronRight,
+  Clock3,
+  Copy,
+  Download,
+  FileText,
+  Laptop,
+  Menu,
+  Paperclip,
+  Pause,
+  Play,
+  Plus,
+  Search,
+  Settings2,
+  Square,
+  Trash2,
+  X,
+  Maximize2,
+  Minimize2,
+  RotateCw,
+} from 'lucide-react'
+import { CLIENT_WTT_API_BASE } from '@/lib/api/base-url'
+import { useI18n } from '@/lib/i18n-provider'
+import { active, Api, clock, Directory, Profile, Run, stages, Summary, Timeline, Tr } from './model'
+import Face from './face'
+import { ProfileForm, RoutineForm } from './forms'
+import s from './bot.module.css'
+
+const Hosts = dynamic(() =>
+  import('@/components/desktop/account-hosts-panel').then((module) => module.AccountHostsPanel),
+)
+type Panel =
+  | 'new'
+  | 'settings'
+  | 'routines'
+  | 'schedule'
+  | 'work'
+  | 'file'
+  | 'steps'
+  | 'search'
+  | 'hosts'
+  | 'skills'
+  | null
+type Roster = { bots: Summary[]; paid: boolean }
+
+function Markdown({ text }: { text: string }) {
+  return (
+    <div className={s.markdown}>
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm]}
+        components={{
+          img: () => null,
+          a: ({ href, children }) =>
+            /^https?:\/\//.test(href || '') ? (
+              <a target="_blank" rel="noopener noreferrer" href={href}>
+                {children}
+              </a>
+            ) : (
+              <span>{children}</span>
+            ),
+        }}
+      >
+        {text}
+      </ReactMarkdown>
+    </div>
+  )
+}
+
+export default function BotHome() {
+  const { data: session, status } = useSession()
+  const [native, setNative] = useState('')
+  const { locale } = useI18n()
+  const tr: Tr = (zh, en) => (locale === 'en' ? en : zh)
+  useEffect(() => {
+    if (location.pathname !== '/mobile/feed') return
+    const sync = () => setNative(localStorage.getItem('__WTT_NATIVE_ACCESS_TOKEN__') || '')
+    sync()
+    window.addEventListener('wtt-native-session-ready', sync)
+    return () => window.removeEventListener('wtt-native-session-ready', sync)
+  }, [])
+  const token = session?.accessToken || native
+  if (!token)
+    return (
+      <main className={s.center}>
+        {status !== 'loading' && (
+          <a
+            href={
+              (location.pathname.startsWith('/mobile') ? '/mobile/login' : '/login') +
+              '?callbackUrl=' +
+              encodeURIComponent(location.pathname + location.search)
+            }
+          >
+            {tr('登录 WTT', 'Sign in to WTT')}
+          </a>
+        )}
+      </main>
+    )
+  return <Home key={token} token={token} tr={tr} />
+}
+
+function Home({ token, tr }: { token: string; tr: Tr }) {
+  const router = useRouter()
+  const labels = stages(tr)
+  const [selected, select] = useState('')
+  const [panel, show] = useState<Panel>(null)
+  const [focus, inspect] = useState('')
+  const [expanded, expand] = useState(false)
+  const [drawer, menu] = useState(false)
+  const [filter, search] = useState('')
+  const [error, warn] = useState('')
+  const [busy, lock] = useState(false)
+  const [draft, write] = useState('')
+  const [group, team] = useState('')
+  const goal = /^\/goal( |$)/.test(draft.trimStart())
+  const [attachment, attach] = useState<{ name: string; content: string }>()
+  const [older, prepend] = useState<Run[]>([])
+  const [more, hasMore] = useState(true)
+  const scroll = useRef<HTMLDivElement>(null)
+  const composer = useRef<HTMLTextAreaElement>(null)
+  const file = useRef<HTMLInputElement>(null)
+  const pin = useRef(true)
+  const fallback = tr('请重试', 'Try again')
+  const fail = useCallback((err: unknown) => warn(err instanceof Error ? err.message : fallback), [fallback])
+  const api: Api = useCallback(
+    async (path: string, method = 'GET', body?: unknown) => {
+      const res = await fetch(CLIENT_WTT_API_BASE + '/bot' + path, {
+        method,
+        cache: 'no-store',
+        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+      const json = await res.json()
+      if (!res.ok)
+        throw new Error(
+          json.detail?.message || (typeof json.detail === 'string' ? json.detail : 'WTT · ' + res.status),
+        )
+      return json
+    },
+    [token],
+  )
+  const roster = useSWR<Roster>(['bots', token], () => api(''), {
+    refreshInterval: (data) => (data?.bots.some((b) => active(b.status)) ? 5000 : 30000),
+  })
+  const bots = roster.data?.bots || []
+  const id = selected || bots[0]?.id
+  useEffect(() => {
+    if (!selected && id) select(id)
+  }, [selected, id])
+  const root = '/' + id
+  const timeline = useSWR<Timeline>(id ? ['bot', token, id] : null, () => api(root))
+  const directory = useSWR<Directory>(
+    panel === 'settings' || panel === 'new' || panel === 'work' ? ['bot-directory', token] : null,
+    () => api('/directory'),
+  )
+  const teams = useSWR<{ id: string; name: string }[]>(goal ? ['bot-teams', token] : null, () =>
+    api('/teams'),
+  )
+  const skills = useSWR<{ id: string; prompt: string }[]>(
+    panel === 'skills' ? ['bot-skills', token] : null,
+    () => api('/skills'),
+  )
+  const info = timeline.data
+  const b = info?.profile
+  const runs = [...older, ...(info?.runs || [])]
+  const last = runs.at(-1)
+  const live = active(last?.status)
+  const detail = runs.find((r) => r.id === focus) || last
+  const summary = bots.find((item) => item.id === id)
+  const { mutate: updateRoster } = roster
+  const { mutate: updateTimeline } = timeline
+  const refresh = useCallback(async () => {
+    await Promise.all([updateTimeline(), updateRoster()])
+  }, [updateTimeline, updateRoster])
+  const lastId = last?.id,
+    lastStatus = last?.status
+  useEffect(() => {
+    if (summary?.unread && !document.hidden)
+      void api(root + '/seen', 'POST')
+        .then(() => updateRoster())
+        .catch(fail)
+    if (summary?.latest && (summary.latest !== lastId || summary.status !== lastStatus)) void updateTimeline()
+  }, [
+    summary?.latest,
+    summary?.updated,
+    summary?.status,
+    summary?.unread,
+    lastId,
+    lastStatus,
+    root,
+    api,
+    fail,
+    updateRoster,
+    updateTimeline,
+  ])
+  useEffect(() => {
+    if (!lastId || !live || lastStatus === 'approval') return
+    let disposed = false
+    let timer: ReturnType<typeof setTimeout>
+    async function poll() {
+      if (disposed) return
+      if (!document.hidden) {
+        try {
+          const run = await api<Run>(root + '/runs/' + lastId)
+          if (disposed) return
+          await updateTimeline(
+            (old) => old && { ...old, runs: old.runs.map((r) => (r.id === run.id ? run : r)) },
+            false,
+          )
+          if (!active(run.status) || run.status === 'approval') {
+            void refresh()
+            return
+          }
+        } catch (e) {
+          if (!disposed) fail(e)
+        }
+      }
+      if (!disposed) timer = setTimeout(poll, document.hidden ? 5000 : lastStatus === 'waiting' ? 2600 : 800)
+    }
+    timer = setTimeout(poll, 600)
+    return () => {
+      disposed = true
+      clearTimeout(timer)
+    }
+  }, [root, lastId, lastStatus, live, api, fail, refresh, updateTimeline])
+  useEffect(() => {
+    const el = scroll.current
+    if (pin.current && el) el.scrollTop = el.scrollHeight
+  }, [last?.updated, last?.status, id, panel])
+  useEffect(() => {
+    const el = composer.current
+    if (el) {
+      el.style.height = 'auto'
+      el.style.height = Math.min(el.scrollHeight, 150) + 'px'
+    }
+  }, [draft, id])
+  function open(next: Panel, run?: Run) {
+    expand(false)
+    inspect(run?.id || '')
+    show(next)
+    menu(false)
+    warn('')
+    search('')
+  }
+  function choose(next = '') {
+    open(null)
+    select(next)
+    write('')
+    team('')
+    attach(undefined)
+    prepend([])
+    hasMore(true)
+    pin.current = true
+  }
+  function exit() {
+    const params = new URLSearchParams(location.search)
+    params.delete('bot')
+    router.replace(location.pathname + (params.size ? '?' + params : ''))
+  }
+  async function act(fn: () => Promise<void>) {
+    if (busy) return
+    warn('')
+    lock(true)
+    try {
+      await fn()
+      await refresh()
+    } catch (e) {
+      fail(e)
+    } finally {
+      lock(false)
+    }
+  }
+  async function send() {
+    if (!draft.trim() || live || busy || !b || (goal && (!group || attachment))) return
+    await act(async () => {
+      await api(root + '/send', 'POST', {
+        prompt: draft,
+        request_id: crypto.randomUUID(),
+        attachment,
+        group: goal ? group : '',
+      })
+      write('')
+      team('')
+      attach(undefined)
+      pin.current = true
+    })
+    composer.current?.focus()
+  }
+  function decision(run: Run, op: string) {
+    void act(async () => {
+      await api(root + '/runs/' + run.id + '/' + op, 'POST')
+      pin.current = true
+    })
+  }
+  function workspace(run: Run) {
+    const { topic, team } = run.action
+    const target = run.action.target || (team && { id: team.planner, workspace: '' })
+    if (!topic || !target) return
+    const params = new URLSearchParams({ topic, agentId: target.id })
+    const mobile = location.pathname.startsWith('/mobile')
+    if (target.workspace) params.set('workspace', target.workspace)
+    else params.set('legacy', '1')
+    router.push(
+      (mobile ? (target.workspace ? '/mobile/workspaces' : '/mobile/feed') : '/desktop') + '?' + params,
+    )
+  }
+  const headings = {
+    skills: tr('常用指令', 'Skills'),
+    hosts: tr('本机与 Agent', 'Computer & Agents'),
+    new: tr('新建 Bot', 'New Bot'),
+    settings: tr('Bot 设置', 'Bot settings'),
+    routines: tr('例行任务', 'Routines'),
+    schedule: tr('新建例行任务', 'New routine'),
+    work: tr('工作区', 'Workspace'),
+    file: tr('文档', 'Document'),
+    steps: tr('工作进度', 'Activity'),
+    search: tr('搜索', 'Search'),
+  }
+  const fresh: Profile = {
+    id: '',
+    name: '',
+    avatar: bots.length % 8,
+    role: '',
+    model: 'flash',
+    knowledge: false,
+    memory: '',
+    agent: '',
+    workspace: '',
+  }
+  const agent = directory.data?.agents.find((a) => a.id === b?.agent)
+  const problem =
+    error ||
+    timeline.error?.message ||
+    roster.error?.message ||
+    directory.error?.message ||
+    skills.error?.message ||
+    teams.error?.message
+  const icon = (label: string, child: React.ReactNode, click: () => void, selected = false) => (
+    <button
+      type="button"
+      className={s.icon}
+      aria-label={label}
+      title={label}
+      data-on={selected}
+      onClick={click}
+    >
+      {child}
+    </button>
+  )
+  return (
+    <main
+      className={s.app}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') {
+          open(null)
+          menu(false)
+        }
+      }}
+    >
+      {drawer && <button className={s.shade} onClick={() => menu(false)} aria-label={tr('关闭', 'Close')} />}
+      <aside className={s.roster} data-open={drawer}>
+        <header>
+          {icon(tr('返回 WTT', 'Back to WTT'), <ArrowLeft />, exit)}
+          <strong>WTT Bot</strong>
+          {icon(headings.search, <Search />, () => {
+            show(panel === 'search' ? null : 'search')
+            search('')
+          })}
+          {icon(headings.new, <Plus />, () => open('new'))}
+        </header>
+        {panel === 'search' && (
+          <input
+            className={s.search}
+            type="search"
+            placeholder={headings.search}
+            autoFocus
+            value={filter}
+            onChange={(e) => search(e.target.value)}
+          />
+        )}
+        <nav>
+          {bots
+            .filter((item) =>
+              (item.name + item.role + item.preview).toLowerCase().includes(filter.toLowerCase()),
+            )
+            .map((item) => (
+              <button
+                key={item.id}
+                aria-current={item.id === id}
+                disabled={busy}
+                onClick={() => choose(item.id)}
+              >
+                <Face index={item.avatar} status={item.status} title={labels[item.status || '']} />
+                <span>
+                  <b>{item.name}</b>
+                  <small>
+                    {active(item.status) || item.status === 'failed'
+                      ? labels[item.status!]
+                      : item.preview || item.role || 'DeepSeek'}
+                  </small>
+                </span>
+                <time>
+                  {clock(item.updated)}
+                  {item.unread && item.id !== id && <i />}
+                </time>
+              </button>
+            ))}
+        </nav>
+      </aside>
+      <section className={s.chat}>
+        <header>
+          <span className={s.mobile}>{icon(tr('Bot 名册', 'Bots'), <Menu />, () => menu(true))}</span>
+          {b && (
+            <button className={s.identity} onClick={() => open('settings')}>
+              <Face
+                index={b.avatar}
+                size={34}
+                status={last?.status}
+                title={labels[last?.steps.at(-1)?.name || '']}
+              />
+              <span>
+                <b>{b.name}</b>
+                {(live || b.role) && <small>{live ? labels[last!.status] : b.role}</small>}
+              </span>
+            </button>
+          )}
+          {icon(headings.work, <Laptop />, () => open(panel === 'work' ? null : 'work'), panel === 'work')}
+          {icon(
+            headings.routines,
+            <CalendarClock />,
+            () => open(panel === 'routines' ? null : 'routines'),
+            panel === 'routines',
+          )}
+          {icon(
+            headings.settings,
+            <Settings2 />,
+            () => open(panel === 'settings' ? null : 'settings'),
+            panel === 'settings',
+          )}
+        </header>
+        <div
+          ref={scroll}
+          className={s.stream}
+          onScroll={(e) => {
+            const el = e.currentTarget
+            pin.current = el.scrollHeight - el.scrollTop - el.clientHeight < 96
+          }}
+        >
+          {info?.more && more && (
+            <button
+              className={s.history}
+              onClick={async () => {
+                try {
+                  const data = await api<Timeline>(root + '?before=' + encodeURIComponent(runs[0].created))
+                  prepend([...data.runs, ...older])
+                  hasMore(data.more)
+                } catch (e) {
+                  fail(e)
+                }
+              }}
+            >
+              {tr('更早的消息', 'Earlier messages')}
+            </button>
+          )}
+          {b && !last && (
+            <div className={s.welcome}>
+              <Face index={b.avatar} size={80} />
+              <h1>{b.name}</h1>
+              <p>{b.role || tr('今天有什么安排？', 'What’s on your mind?')}</p>
+            </div>
+          )}
+          {b &&
+            runs.map((r) => (
+              <article key={r.id}>
+                <time>{clock(r.created)}</time>
+                <div className={s.question}>
+                  {r.filename && (
+                    <small>
+                      <Paperclip size={13} /> {r.filename}
+                    </small>
+                  )}
+                  {r.steps[0]?.name === 'routine' && (
+                    <small>
+                      <Clock3 size={13} /> {labels.routine}
+                    </small>
+                  )}
+                  {r.prompt}
+                  <button
+                    type="button"
+                    className={s.repeat}
+                    title={headings.schedule}
+                    onClick={() => open('schedule', r)}
+                  >
+                    <CalendarClock size={15} />
+                  </button>
+                </div>
+                <div className={s.reply}>
+                  <button
+                    className={s.avatar}
+                    title={labels[r.steps.at(-1)?.name || r.status]}
+                    onClick={() => open('steps', r)}
+                  >
+                    <Face index={b.avatar} status={r.status} size={34} />
+                  </button>
+                  <div className={s.body}>
+                    {(active(r.status) || (r.status === 'done' && r.steps.length > 2)) && (
+                      <button className={s.activity} onClick={() => open('steps', r)}>
+                        {labels[r.status === 'waiting' ? r.steps.at(-1)?.name || r.status : r.status] ||
+                          labels[r.status]}
+                        <ChevronRight size={13} />
+                      </button>
+                    )}
+                    {r.status === 'failed' ? (
+                      <div className={s.row}>
+                        {labels[r.answer] || labels.failed}
+                        {icon(tr('重试', 'Retry'), <RotateCw />, () => {
+                          write(r.prompt)
+                          composer.current?.focus()
+                        })}
+                      </div>
+                    ) : r.status === 'cancelled' ? (
+                      <small>{labels.cancelled}</small>
+                    ) : r.artifact?.name ? (
+                      <button className={s.file} onClick={() => open('file', r)}>
+                        <FileText size={20} />
+                        {r.artifact.name}
+                        <ChevronRight size={16} />
+                      </button>
+                    ) : (
+                      <Markdown text={r.answer} />
+                    )}
+                    {r.action.kind && r.status !== 'cancelled' && (
+                      <div className={s.action}>
+                        <b>
+                          {labels[r.action.kind]} {r.action.target?.name} {r.action.target?.project}{' '}
+                          {r.action.team?.name}
+                        </b>
+                        {r.action.team && (
+                          <small>
+                            {tr(
+                              '团队成员可见，最多 3 轮。停止等待不会撤回任务。',
+                              'Visible to the team, up to 3 rounds. Stopping here will not recall the goal.',
+                            )}
+                          </small>
+                        )}
+                        {r.action.data && (
+                          <small>
+                            {labels[r.action.data.repeat]} · {r.action.data.time} · {r.action.data.zone}
+                          </small>
+                        )}
+                        <p>{r.action.text || r.action.data?.prompt}</p>
+                        {r.status === 'approval' ? (
+                          <div className={s.row}>
+                            <button disabled={busy} onClick={() => decision(r, 'cancel')}>
+                              {tr('拒绝', 'Decline')}
+                            </button>
+                            <button
+                              className={s.primary}
+                              disabled={busy}
+                              onClick={() => decision(r, 'approve')}
+                            >
+                              <Check size={15} />
+                              {tr('批准', 'Approve')}
+                            </button>
+                          </div>
+                        ) : r.action.topic ? (
+                          <button className={s.activity} onClick={() => workspace(r)}>
+                            {tr('打开任务', 'Open task')}
+                            <ChevronRight size={14} />
+                          </button>
+                        ) : (
+                          <small>{labels[r.steps.at(-1)?.name || r.status]}</small>
+                        )}
+                      </div>
+                    )}
+                    {r.answer && r.status === 'done' && (
+                      <div className={s.utilities}>
+                        {icon(
+                          tr('复制', 'Copy'),
+                          <Copy />,
+                          () => void navigator.clipboard.writeText(r.answer).catch(fail),
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </article>
+            ))}
+        </div>
+        <footer>
+          {roster.data && !roster.data.paid ? (
+            <div className={s.center}>{labels.plan}</div>
+          ) : (
+            <div className={s.composer}>
+              {goal && (
+                <select
+                  className={s.goal}
+                  aria-label={tr('选择团队', 'Select team')}
+                  value={group}
+                  onChange={(e) => team(e.target.value)}
+                >
+                  <option value="">
+                    {attachment
+                      ? tr('团队目标不支持附件', 'Goals cannot include attachments')
+                      : teams.data?.length === 0
+                        ? tr('暂无可用团队', 'No teams available')
+                        : tr('选择含云 Agent 的团队', 'Choose a team with a Cloud Agent')}
+                  </option>
+                  {teams.data?.map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {attachment && (
+                <div className={s.row}>
+                  {attachment.name}
+                  {icon(tr('移除', 'Remove'), <X />, () => attach(undefined))}
+                </div>
+              )}
+              <div className={s.input}>
+                <input
+                  type="file"
+                  hidden
+                  accept=".txt,.md,.json,.csv,.log,.ts,.py"
+                  ref={file}
+                  onChange={async (e) => {
+                    const item = e.target.files?.[0]
+                    e.target.value = ''
+                    if (!item) return
+                    try {
+                      if (item.size > 32000)
+                        throw new Error(tr('文本附件不能超过 32 KB', 'Text attachments up to 32 KB'))
+                      const content = await item.text()
+                      if (!content.trim() || content.includes('\0'))
+                        throw new Error(tr('需要非空文本', 'Expected text'))
+                      attach({ name: item.name.slice(0, 160), content })
+                    } catch (err) {
+                      fail(err)
+                    }
+                  }}
+                />
+                {icon(tr('添加文本附件', 'Attach text'), <Paperclip />, () => file.current?.click())}
+                {icon(headings.skills, <Bookmark />, () => open('skills'), panel === 'skills')}
+                <textarea
+                  rows={1}
+                  ref={composer}
+                  maxLength={12000}
+                  placeholder={b ? tr('发消息给 ', 'Message ') + b.name : ''}
+                  value={draft}
+                  disabled={!b || busy}
+                  onChange={(e) => write(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (
+                      e.key === 'Enter' &&
+                      !e.shiftKey &&
+                      !e.nativeEvent.isComposing &&
+                      !matchMedia('(pointer: coarse)').matches
+                    ) {
+                      e.preventDefault()
+                      void send()
+                    }
+                  }}
+                />
+                {live ? (
+                  <button
+                    className={s.send}
+                    disabled={busy}
+                    title={tr(
+                      '停止等待，已派发的任务可能继续执行',
+                      'Stop waiting; dispatched tasks may continue',
+                    )}
+                    aria-label={tr('停止', 'Stop')}
+                    onClick={() => decision(last!, 'cancel')}
+                  >
+                    <Square size={14} fill="currentColor" />
+                  </button>
+                ) : (
+                  <button
+                    className={s.send}
+                    disabled={!draft.trim() || busy || !b || (goal && (!group || !!attachment))}
+                    aria-label={tr('发送', 'Send')}
+                    onClick={() => void send()}
+                  >
+                    <ArrowUp size={19} />
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+        </footer>
+      </section>
+      {panel && panel !== 'search' && (
+        <aside className={s.panel} data-large={expanded}>
+          <header>
+            <strong>{headings[panel]}</strong>
+            {icon(tr('切换全屏', 'Toggle full screen'), expanded ? <Minimize2 /> : <Maximize2 />, () =>
+              expand(!expanded),
+            )}
+            {icon(tr('关闭', 'Close'), <X />, () => open(null))}
+          </header>
+          <section>
+            {(panel === 'new' || (panel === 'settings' && b)) && (
+              <ProfileForm
+                key={panel + id}
+                tr={tr}
+                api={api}
+                directory={directory.data}
+                initial={panel === 'new' ? fresh : b!}
+                fail={fail}
+                finish={async (next) => {
+                  await roster.mutate()
+                  choose(next)
+                  if (next === id) void timeline.mutate()
+                }}
+              />
+            )}
+            {panel === 'schedule' && (
+              <RoutineForm
+                tr={tr}
+                api={api}
+                id={id}
+                fail={fail}
+                prompt={focus ? detail?.prompt || '' : draft}
+                finish={() => {
+                  open('routines')
+                  void timeline.mutate()
+                }}
+              />
+            )}
+            {panel === 'routines' && (
+              <>
+                <button className={s.line} onClick={() => open('schedule')}>
+                  <Plus size={17} />
+                  {headings.schedule}
+                </button>
+                {info?.routines.map((r) => (
+                  <div key={r.id} className={s.item}>
+                    <b>{r.prompt}</b>
+                    <small>
+                      {labels[r.repeat]} · {r.time} · {r.zone}
+                    </small>
+                    <div className={s.row}>
+                      <small>
+                        {r.error
+                          ? labels[r.error] || r.error
+                          : r.paused
+                            ? tr('已暂停', 'Paused')
+                            : new Date(r.due).toLocaleString()}
+                      </small>
+                      {icon(
+                        r.paused ? tr('恢复', 'Resume') : tr('暂停', 'Pause'),
+                        r.paused ? <Play /> : <Pause />,
+                        () =>
+                          void act(async () => {
+                            await api(
+                              root + '/routines/' + r.id + '/' + (r.paused ? 'resume' : 'pause'),
+                              'POST',
+                            )
+                          }),
+                      )}
+                      {icon(
+                        tr('删除', 'Delete'),
+                        <Trash2 />,
+                        () =>
+                          void act(async () => {
+                            await api(root + '/routines/' + r.id + '/delete', 'POST')
+                          }),
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </>
+            )}
+            {panel === 'steps' && detail && (
+              <>
+                {detail.steps.map((item, i) => (
+                  <div className={s.item} key={i}>
+                    <small>{item.at && clock(item.at)}</small>
+                    {labels[item.name] || item.name}
+                    {item.files?.map((f) => (
+                      <small key={f}>{f}</small>
+                    ))}
+                  </div>
+                ))}
+                <small>
+                  DeepSeek {detail.model} · {detail.tokens} tokens
+                </small>
+                {detail.action.topic && (
+                  <button className={s.line} onClick={() => workspace(detail)}>
+                    <Laptop size={17} />
+                    {tr('打开任务', 'Open task')}
+                  </button>
+                )}
+              </>
+            )}
+            {panel === 'skills' && (
+              <>
+                {draft.trim() && (
+                  <button
+                    className={s.line}
+                    disabled={busy}
+                    onClick={() =>
+                      void act(async () => {
+                        await api('/skills', 'POST', { prompt: draft })
+                        await skills.mutate()
+                      })
+                    }
+                  >
+                    <Plus size={16} />
+                    {tr('保存当前指令', 'Save current prompt')}
+                  </button>
+                )}
+                <button
+                  className={s.line}
+                  onClick={() => {
+                    write('/goal ' + draft.replace(/^\/goal\s*/, ''))
+                    open(null)
+                    composer.current?.focus()
+                  }}
+                >
+                  /goal · {tr('团队协作', 'Team workflow')}
+                </button>
+                {skills.data?.map((skill) => (
+                  <div className={s.row} key={skill.id}>
+                    <button
+                      className={s.line}
+                      onClick={() => {
+                        write(skill.prompt)
+                        open(null)
+                        composer.current?.focus()
+                      }}
+                    >
+                      {skill.prompt}
+                    </button>
+                    {icon(
+                      tr('删除', 'Delete'),
+                      <Trash2 />,
+                      () =>
+                        void act(async () => {
+                          await api('/skills/' + skill.id, 'DELETE')
+                          await skills.mutate()
+                        }),
+                    )}
+                  </div>
+                ))}
+              </>
+            )}
+            {panel === 'hosts' && (
+              <Hosts standalone workspaceMode accessToken={token} onChanged={() => void directory.mutate()} />
+            )}
+            {panel === 'work' && (
+              <>
+                {isDesktop() && (
+                  <button
+                    className={s.line}
+                    onClick={() => {
+                      open('hosts')
+                      expand(true)
+                    }}
+                  >
+                    <Settings2 size={18} />
+                    {headings.hosts}
+                    <ChevronRight size={15} />
+                  </button>
+                )}
+                <button className={s.line} onClick={() => open('settings')}>
+                  <Laptop size={18} />
+                  {agent
+                    ? [agent.name, agent.host].filter(Boolean).join(' · ')
+                    : tr('连接 Agent', 'Connect Agent')}
+                  <ChevronRight size={15} />
+                </button>
+                {[...runs].reverse().map((r) =>
+                  r.artifact.name ? (
+                    <button className={s.line} key={r.id} onClick={() => open('file', r)}>
+                      <FileText size={18} />
+                      {r.artifact.name}
+                    </button>
+                  ) : r.action.topic ? (
+                    <div className={s.item} key={r.id}>
+                      <button className={s.line} onClick={() => workspace(r)}>
+                        {r.prompt.slice(0, 80)}
+                        <ChevronRight size={14} />
+                      </button>
+                      <small>{labels[r.status]}</small>
+                      {r.action.result && <Markdown text={r.action.result} />}
+                    </div>
+                  ) : null,
+                )}
+              </>
+            )}
+            {panel === 'file' && detail?.artifact.name && (
+              <>
+                <button
+                  className={s.line}
+                  onClick={() => {
+                    const a = document.createElement('a')
+                    a.href = URL.createObjectURL(
+                      new Blob([detail.answer], { type: 'text/plain;charset=utf-8' }),
+                    )
+                    const name = detail.artifact.name!
+                    a.download = /\.(txt|md|csv|json)$/i.test(name) ? name : name + '.txt'
+                    a.click()
+                    setTimeout(() => URL.revokeObjectURL(a.href), 3000)
+                  }}
+                >
+                  <Download size={16} />
+                  {detail.artifact.name}
+                </button>
+                <Markdown text={detail.answer} />
+              </>
+            )}
+          </section>
+        </aside>
+      )}
+      {problem && (
+        <button role="alert" className={s.alert} onClick={() => warn('')}>
+          {problem}
+          <X size={16} />
+        </button>
+      )}
+    </main>
+  )
+}
