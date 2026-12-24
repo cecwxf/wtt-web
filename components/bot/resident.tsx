@@ -7,7 +7,7 @@ import s from './resident.module.css'
 
 type Control=NativeControl&{rect?:number[]}
 type Task={goal:string;phase:string;rid:string;verified:Control[];pending:Control[];controls:Control[];
-  log:string[];result?:string;error?:string;uncertain:boolean;working:boolean;hotkey?:boolean}
+  log:string[];result?:string;title?:string;error?:string;uncertain:boolean;working:boolean;hotkey?:boolean}
 type App={name:string;pid:number}
 type Item={app:string;kind:string;label:string;checked?:boolean;value:string}
 type State={task?:Task;apps?:App[];error?:string;busy:boolean;skills:{name:string;id:string;steps:Item[];at?:number}[];
@@ -16,7 +16,7 @@ type State={task?:Task;apps?:App[];error?:string;busy:boolean;skills:{name:strin
 export function macTask(value:string){
   return !value.trim().startsWith('/')&&/(计算器|文本编辑|calculator|textedit|本机应用|mac app)/i.test(value)
     &&/(打开|输入|写入|填入|写到|按下|点击|算出|计算|insert|press|click|write|type|calculate|open)/i.test(value)
-    &&!/(不要|禁止|如何|怎么|don't|how to)/i.test(value)
+    &&!/(不要|禁止|如何|怎么|don't|how to)/i.test(value.replace(/不要重复(?:点击|输入|执行)/g,''))
 }
 const ended=(task?:Task)=>!task||['done','failed','cancelled'].includes(task.phase)
 function label(t:Task,tr:Tr){
@@ -71,7 +71,7 @@ function MapView({t,tr,add}:{t:Task;tr:Tr;add:(c:Control)=>void}){
         const [x,y,w,h]=c.rect!
         return <button key={c.id} title={c.label} data-active={current?.pid===pid&&c.label===current.label}
           style={{left:x*100+'%',top:y*100+'%',width:w*100+'%',height:h*100+'%'}} onClick={()=>add(c)}>
-          {c.kind==='text'&&current?.kind==='text'&&current.pid===pid?current.value.replaceAll('{{result}}',t.result||'{{result}}'):c.label}
+          {c.kind==='text'&&current?.kind==='text'&&current.pid===pid?current.value.replaceAll('{{result}}',t.result||'{{result}}').replaceAll('{{title}}',t.title||'{{title}}'):c.label}
         </button>
       })}
     </div>}
@@ -133,7 +133,7 @@ export default function Resident({bot,initial,token,tr,refresh}:{bot:string;init
       </div>}
       <ol>{[...t.verified,...t.pending].map((a,i)=><li key={i} data-current={i===t.verified.length&&!idle}>
         {i<t.verified.length?<Check size={15}/>:<span>{i+1}</span>}
-        <div>{a.name} · {a.label}{a.value&&<b>{a.value.replaceAll('{{result}}',t.result||'{{result}}')}</b>}</div>
+        <div>{a.name} · {a.label}{a.value&&<b>{a.value.replaceAll('{{result}}',t.result||'{{result}}').replaceAll('{{title}}',t.title||'{{title}}')}</b>}</div>
       </li>)}</ol>
       {t.result&&<output>{tr('计算结果','Result')} · {t.result}</output>}
       <details><summary>{tr('操作轨迹','Activity')} · {t.log.length}</summary>{t.log.map((l,i)=><small key={i}>{l}</small>)}</details>
