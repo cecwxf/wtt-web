@@ -125,6 +125,7 @@ export function createPilot(
   const history: string[] = []
   const visited = new Set<string>()
   const scrolled = new Set<string>()
+  const products = new Set<string>()
   let key = '',
     rid = '',
     paused = false,
@@ -187,6 +188,7 @@ export function createPilot(
     pause(tr('已撤销上一步计划', 'Previous plan withdrawn'))
     goal = next
     visited.clear()
+    products.clear()
     scrolled.clear()
     update(tr('已追加：', 'Updated: ') + text.trim().slice(0, 80))
     if (!keepPaused) resume()
@@ -302,6 +304,12 @@ export function createPilot(
           page.links = links.map((link) => link.label)
           while (JSON.stringify(page).length > 14500 && page.fields.length) page.fields.pop()
           const observations = history.slice(-10)
+          for (const row of page.text.split('\n')) {
+            if (row.startsWith('Product: ') && row.includes(' | Price: ') && products.size < 16)
+              products.add(row)
+          }
+          if (products.size)
+            observations.push(('Products observed on this page in order:\n'+[...products].join('\n')).slice(0,680))
           // Only expose the consented origin. Paths and queries can include private identifiers.
           observations.push('Browser-verified current site (origin only): '+origin)
           if (!outputName(goal) && /下载|download/i.test(goal))
@@ -432,6 +440,7 @@ export function createPilot(
             continue
           }
           previous = signature
+          if (['edit','press','open','back'].includes(d.kind)) products.clear()
           if (d.kind === 'open') visited.add(links[d.index].edge)
           if (d.kind === 'up' || d.kind === 'down') scrolled.add(scroll.key + d.kind)
           if (d.kind === 'edit' || d.kind === 'open' || d.kind === 'back') scrolled.clear()
