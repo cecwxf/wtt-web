@@ -5,6 +5,7 @@ import { useSession } from 'next-auth/react'
 import dynamic from 'next/dynamic'
 import { getDesktopBridge, isDesktop } from '@/lib/desktop'
 import LiveBrowser, { type Flight, type Launch } from './live-browser'
+import {TaskBoard,ReviewFile} from './task-board'
 import {browserRoute} from './browser-route'
 import {directoryQuery,officialSite} from './official-site'
 import { useRouter } from 'next/navigation'
@@ -20,6 +21,8 @@ import {
   ChevronRight,
   ChevronDown,
   PanelLeft,
+  ListChecks,
+  ListPlus,
   PanelsTopLeft,
   Sparkles,
   Clock3,
@@ -55,6 +58,7 @@ const Hosts = dynamic(() =>
   import('@/components/desktop/account-hosts-panel').then((module) => module.AccountHostsPanel),
 )
 type Panel =
+  | 'tasks'
   | 'live'
   | 'new'
   | 'settings'
@@ -91,6 +95,8 @@ function Snapshot({ api, path, title, tr }: { api: Api; path: string; title: str
 
 function stateLabel(run: Run, labels: Record<string, string>) {
   const step = run.steps.at(-1)
+  if(active(run.status) && run.action.progress && run.action.progress!=='running')return labels[run.action.progress]
+  if(active(run.status) && step?.name.startsWith('browser_'))return labels[step.name]
   if (active(run.status) && step?.name === 'browsing' && step.url)
     return labels.browsing + ' · ' + new URL(step.url).hostname
   return labels[run.status === 'waiting' ? step?.name || run.status : run.status] || labels[run.status]
@@ -240,7 +246,9 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
   const runs = [...older, ...(info?.runs || [])]
   const last = runs.at(-1)
   const live = active(last?.status)
-  const detail = runs.find((r) => r.id === focus) || last
+  const focused=runs.find((r) => r.id === focus)
+  const extra=useSWR<Run>(focus && !focused && (panel==='steps'||panel==='file')?['task-detail',token,id,focus]:null,()=>api<Run>(root+'/runs/'+focus))
+  const detail = focus ? focused || extra.data : last
   const summary = bots.find((item) => item.id === id)
   const { mutate: updateRoster } = roster
   const { mutate: updateTimeline } = timeline
@@ -353,7 +361,34 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
       lock(false)
     }
   }
+  function visitJob(bot:string,rid:string,file=false){
+    choose(bot)
+    inspect(rid)
+    show(file?'file':'steps')
+  }
+  async function queue(){
+    if(!draft.trim()||busy||goal||browserRoute(draft)||draft.trim().startsWith('/'))return
+    await act(async()=>{
+      await api(root+'/send','POST',{request_id:crypto.randomUUID(),mode:'direct',prompt:draft,attachment,defer:true})
+      write('')
+      attach(undefined)
+      drafts.current.delete(id)
+      open('tasks')
+    })
+  }
+  function resumeRead(run:Run) {
+    if(owner || !canBrowse)return
+    void act(async()=>{
+      const task=await api<{id:string;origin:string;prompt:string}>(root+'/browser/'+run.id+'/resume','POST')
+      const key=crypto.randomUUID()
+      setFlight(undefined)
+      setBrowserKey(key)
+      launchTask({key,bot:id,address:task.origin,goal:task.prompt,reference:'',checkpoint:task.id})
+      open('live')
+    })
+  }
   async function send(searchTerm?:string) {
+    if(live && !controlling && draft.trim())return queue()
     if(controlling && running && draft.trim()){
       if(attachment || goal || !running.task.revise(draft)) return warn(tr('只能追加文字，总指令不超过 1200 字','Text updates only, 1200 characters total'))
       write('')
@@ -426,6 +461,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
     )
   }
   const headings = {
+    tasks: tr('任务中心','Tasks'),
     live: tr('实时浏览器', 'Live browser'),
     skills: tr('常用指令', 'Skills'),
     hosts: tr('本机与 Agent', 'Computer & Agents'),
@@ -556,6 +592,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
               </span>
             </button>
           )}
+          {icon(headings.tasks,<ListChecks/>,()=>open(panel==='tasks'?null:'tasks'),panel==='tasks')}
           {canBrowse &&
             icon(headings.live, <PanelsTopLeft />, () => open(panel === 'live' ? null : 'live'), panel === 'live')}
           {icon(headings.work, <Laptop />, () => open(panel === 'work' ? null : 'work'), panel === 'work')}
@@ -614,6 +651,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
               <article key={r.id} data-state={r.status}>
                 <time>{clock(r.created)}</time>
                 <div className={s.question}>
+                  {r.action.sender && <small>{tr('来自 ','From ')}{r.action.sender}</small>}
                   {r.filename && (
                     <small>
                       <Paperclip size={13} /> {r.filename}
@@ -678,6 +716,11 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                         ? <small>{tr('已完成表单分析，未自动提交。', 'Form reviewed. Nothing submitted.')}</small>
                         : <Markdown text={r.answer} />
                     )}
+                    {r.action.origin && <small className={s.origin}><Globe2 size={12}/>{r.action.origin}</small>}
+                    {r.action.origin && r.steps[0]?.chat && !owner && canBrowse && ['failed','cancelled','thinking'].includes(r.status)
+                      && (!live||r.id===lastId) && !r.steps.some(item=>['browser_edit','browser_press','browser_upload','browser_download','resumed_in'].includes(item.name))
+                      && <button className={s.taskLink} disabled={busy} onClick={()=>resumeRead(r)}><Play size={14}/>{tr('从站点首页恢复只读任务','Resume read-only from site home')}</button>}
+                    {r.steps.filter(step=>step.name==='shared' && step.bot && step.child).map(step=><button key={step.child} className={s.taskLink} onClick={()=>visitJob(step.bot!,step.child!)}>{tr('交给 ','Sent to ')}{step.recipient}<ChevronRight size={14}/></button>)}
                     {r.steps.some(step => step.shot) && (
                       <div className={s.sources}>
                         {r.steps.map(item => item.shot && item.url ? (
@@ -880,6 +923,8 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                     </select>
                   </label>
                 )}
+                {live && draft.trim() && !goal && !browserRoute(draft) && !draft.trim().startsWith('/') &&
+                  icon(tr('加入队列 · 独立执行','Queue Bot task'),<ListPlus/>,()=>void queue())}
                 {live && !controlling ? (
                   <button
                     className={s.send}
@@ -919,7 +964,8 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
             refresh={async()=>{await Promise.all([mutate(['bot',token,runtime]),updateRoster()])}}
             busy={id===runtime && live} address={address} last={id===runtime?last:undefined}
             launch={launch}
-            onFailure={message=>{launchTask(undefined);open(null);warn(message);if(launch){
+            onFailure={message=>{if(launch?.checkpoint)void api('/'+launch.bot+'/runs/'+launch.checkpoint+'/cancel','POST').catch(()=>{})
+              launchTask(undefined);open(null);warn(message);if(launch){
               drafts.current.set(launch.bot,launch.goal)
               if(launch.bot===id) write(prev=>prev||launch.goal)
             }}}
@@ -944,6 +990,8 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
             {icon(tr('关闭', 'Close'), <X />, () => open(null))}
           </header>
           <section>
+            {panel==='tasks' && <TaskBoard token={token} bots={bots} api={api} tr={tr} fail={fail} refresh={refresh}
+              visit={job=>{if(job.id===running?.task.id)open('live');else visitJob(job.bot_id,job.id,!!job.file)}}/>}
             {(panel === 'new' || (panel === 'settings' && b)) && (
               <ProfileForm
                 key={panel + id}
@@ -1018,6 +1066,10 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
             )}
             {panel === 'steps' && detail && (
               <>
+                <div className={s.summary}><strong>{detail.prompt}</strong><small>{stateLabel(detail,labels)} · {detail.tokens} tokens</small>
+                {detail.status==='done' && detail.answer && !detail.artifact.name && <p>{detail.answer}</p>}
+                {detail.artifact.name && <button className={s.taskLink} onClick={()=>open('file',detail)}><FileText size={15}/>{detail.artifact.name}</button>}
+                </div>
                 {detail.steps.map((item, i) => (
                   <div className={s.event} key={i} ref={el=>{
                     if (el && item.shot && jump === item.shot) {
@@ -1177,6 +1229,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                   <Download size={16} />
                   {detail.artifact.name}
                 </button>
+                <ReviewFile key={detail.id} api={api} bot={id} bots={bots} run={detail} tr={tr} fail={fail} sent={()=>{open('tasks');void refresh()}}/>
                 {detail.steps[0]?.name==='browser_agent' ?
                   <div className={s.localAnswer}>{detail.artifact.content}</div>:
                   <Markdown text={detail.artifact.content||detail.answer} />}

@@ -1,3 +1,34 @@
+.job, .jobMeta, .origin, .taskFilter, .handoff summary, .handoff label, .reviewInput {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.job, .handoff { border-bottom: 1px solid var(--line); padding: 12px 0; }
+.app .jobLink, .summary {
+  display: grid;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.summary { max-height: 36vh; overflow: auto; white-space: pre-wrap; }
+.jobMeta, .origin { font-size: 12px; color: var(--quiet); overflow-wrap: anywhere; }
+.jobMeta[data-live=true], .jobLink:hover, .handoff summary { color: var(--accent); }
+.jobMeta time, .taskFilter button:last-child, .handoff summary svg:last-child { margin-left: auto; }
+.jobLink small svg { display: inline; vertical-align: middle; }
+.app .taskFilter button { padding: 6px 9px; border-radius: 6px; font-size: 13px; }
+.taskFilter button[aria-pressed=true], .taskFilter button:hover { background: var(--hover); }
+.handoff summary, .handoff label { cursor: pointer; font-size: 13px; padding: 6px 0; }
+.handoff summary::-webkit-details-marker { display: none; }
+.reviewInput { margin-top: 8px; align-items: flex-end; }
+.reviewInput textarea { flex: 1; min-width: 0; resize: vertical; background: var(--side); border-radius: 6px; padding: 9px; color: var(--ink); font-size: 14px; }
+@media(max-width: 420px) {
+  .app header .icon { width: 30px; }
+  .app header .identity { min-width: 0; gap: 4px; }
+  .reviewInput textarea { font-size: 16px; }
+}
 .app {
   --bg: #fff;
   --side: #f6f7f9;

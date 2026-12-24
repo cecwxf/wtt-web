@@ -27,9 +27,14 @@ export type Run = {
   created: string
   updated: string
   model: string
-  steps: { name: string; at?: string; files?: string[]; url?: string; title?: string; shot?: string }[]
+  steps: { name: string; at?: string; files?: string[]; url?: string; title?: string; shot?: string; chat?:boolean; child?:string; bot?:string; recipient?:string }[]
   artifact: { name?: string; content?: string }
   action: {
+    source?:string
+    sender?:string
+    parent?:string
+    origin?:string
+    progress?:string
     kind?: string
     topic?: string
     target?: Agent & { project: string; workspace: string }
@@ -63,6 +68,12 @@ export const stages = (tr: Tr): Record<string, string> => ({
   goal: tr('发布团队目标', 'Publish team goal'),
   planning: tr('规划中', 'Planning'),
   queued: tr('排队中', 'Queued'),
+  deferred: tr('已排队','In queue'),
+  shared: tr('已交接','Shared'),
+  handoff: tr('收到文件','File received'),
+  resumed: tr('从检查点恢复','Resumed'),
+  resumed_in: tr('已另行恢复','Resumed in new task'),
+  paused: tr('等待接管','Paused'),
   thinking: tr('思考中', 'Thinking'),
   approval: tr('等你确认', 'Needs your OK'),
   waiting: tr('等待 Agent 回复', 'Waiting for Agent'),
