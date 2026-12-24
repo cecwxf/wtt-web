@@ -420,7 +420,8 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
       if(attachment)return warn(tr('请先移除附件','Remove attachments first'))
       const instruction=draft.trim().replace(/^\/computer\s*/,'')
       if(getDesktopBridge()?.resident&&id&&instruction){
-        const result=await getDesktopBridge()!.resident!<{error?:string}>(id,live?'enqueue':'start',{token,goal:instruction})
+        const image=getDesktopBridge()?.localVision&&/识别图片|图片文字|图片中的文字|图片识别|\bocr\b/i.test(instruction)
+        const result=await getDesktopBridge()!.resident!<{error?:string}>(id,live?'enqueue':'start',{token,goal:instruction,image})
           .catch(()=>({error:tr('本机连接尚未就绪，请稍后再试','Mac connection not ready. Try again shortly.')}))
         if(result.error)warn(result.error)
         else{write('');drafts.current.delete(id);void mutate(['resident',id])}

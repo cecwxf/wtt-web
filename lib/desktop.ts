@@ -201,6 +201,7 @@ export interface DesktopRuntimeState {
 export type NativeControl={pid:number;id:number;name:string;kind:string;label:string;checked?:boolean;value:string}
 interface WttDesktopBridge {
   computerLoop?:boolean
+  localVision?:boolean
   resident?: <T>(bot:string,op:string,args?:unknown)=>Promise<T>
   computer?: (bot:string,op:string,args?:unknown)=>Promise<{
     controls?:NativeControl[];key?:string;hotkey?:boolean;paused?:boolean;verified?:boolean;retry?:boolean;result?:string

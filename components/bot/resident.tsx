@@ -1,26 +1,29 @@
 import {useEffect,useState} from 'react'
 import useSWR from 'swr'
+import {ScanText,RefreshCw,Timer,ScanLine,Layers} from 'lucide-react'
 import {ArrowUp,Check,ChevronRight,Clock,FileText,Hand,LoaderCircle,Monitor,Play,Plus,Square,Trash2,X} from 'lucide-react'
 import {getDesktopBridge,type NativeControl} from '@/lib/desktop'
 import type {Tr} from './model'
 import s from './resident.module.css'
 
-type Control=NativeControl&{rect?:number[]}
+type Control=NativeControl&{rect?:number[];visual?:string}
+type Frame={image:string;lines:{text:string;rect:number[];confidence:number}[]}
 type Task={goal:string;phase:string;rid:string;verified:Control[];pending:Control[];controls:Control[];
+  autonomous?:boolean;until?:number;due?:number;visionCount?:number;windowPid?:number;
   log:string[];result?:string;title?:string;error?:string;uncertain:boolean;working:boolean;hotkey?:boolean}
 type App={name:string;pid:number}
 type Item={app:string;kind:string;label:string;checked?:boolean;value:string}
-type State={task?:Task;apps?:App[];error?:string;busy:boolean;skills:{name:string;id:string;steps:Item[];at?:number}[];
+type State={task?:Task;apps?:App[];error?:string;busy:boolean;vision?:Frame;skills:{name:string;id:string;steps:Item[];at?:number}[];
   queue:{id:string;goal:string}[];checkpoint?:{count:number;phase:string;remaining:Item[];completed?:Item[]}}
 
 export function macTask(value:string){
-  return !value.trim().startsWith('/')&&/(计算器|文本编辑|calculator|textedit|本机应用|mac app)/i.test(value)
-    &&/(打开|输入|写入|填入|写到|按下|点击|算出|计算|insert|press|click|write|type|calculate|open)/i.test(value)
+  return !value.trim().startsWith('/')&&/(计算器|文本编辑|calculator|textedit|本机应用|mac app|pages|numbers|备忘录|访达|finder)/i.test(value)
+    &&/(打开|输入|写入|填入|写到|按下|点击|选中|选择|算出|计算|insert|select|press|click|write|type|calculate|open)/i.test(value)
     &&!/(不要|禁止|如何|怎么|don't|how to)/i.test(value.replace(/不要重复(?:点击|输入|执行)/g,''))
 }
 const ended=(task?:Task)=>!task||['done','failed','cancelled'].includes(task.phase)
 function label(t:Task,tr:Tr){
-  return ({connecting:tr('连接应用','Connecting'),planning:tr('正在规划','Planning'),review:tr('请确认','Review'),
+  return ({scheduled:tr('后台等待','Waiting'),connecting:tr('连接应用','Connecting'),planning:tr('正在规划','Planning'),review:tr('请确认','Review'),
     running:tr('操作中','Working'),paused:tr('已接管','Paused'),checking:tr('核实目标','Verifying'),
     failed:tr('需要检查','Check task'),cancelled:tr('已停止','Stopped'),done:tr('已完成','Done')} as Record<string,string>)[t.phase]
 }
@@ -36,7 +39,7 @@ function useNative(bot:string){
     try{
       const response=await call(op,args)
       if(response.error){warn(response.error);return}
-      if(!response.apps)await mutate(response,false)
+      if(!response.apps&&op!=='preview')await mutate(response,false)
       return response
     }catch{warn('Mac unavailable')}
   }
@@ -58,6 +61,37 @@ export function ResidentStatus({bot,show,tr}:{bot:string;show:()=>void;tr:Tr}){
     </button>
     {t&&['running','planning','checking'].includes(t.phase)&&<button title={tr('接管','Take over')} onClick={()=>void run('pause')}><Hand size={16}/></button>}
   </>
+}
+function Vision({bot,t,tr,run}:{bot:string;t:Task;tr:Tr;run:ReturnType<typeof useNative>['run']}){
+  const [frame,change]=useState<Frame>(),[indices,select]=useState<number[]>([])
+  const [saved,confirm]=useState(false)
+  useEffect(()=>{
+    let mounted=true
+    void getDesktopBridge()?.resident?.<State>(bot,'preview').then(r=>{if(mounted)change(r.vision)}).catch(()=>{})
+    return ()=>{mounted=false}
+  },[bot,t.visionCount,t.rid])
+  if(!frame)return null
+  const toggle=(i:number)=>{confirm(false);select(indices.includes(i)?indices.filter(j=>j!==i):[...indices,i])}
+  const count=frame.lines.filter((_,i)=>indices.includes(i)).map(l=>l.text).join('\n').length
+  return <div className={s.vision}>
+    <div className={s.row}><ScanLine size={16}/><strong>{tr('本机识别','On-device OCR')}</strong><small>{frame.lines.length} {tr('行','lines')}</small>
+      {t.windowPid&&<button title={tr('刷新','Refresh')} disabled={t.working} onClick={()=>void run('preview',{windowPid:t.windowPid}).then(r=>{if(r?.vision){change(r.vision);select([]);confirm(false)}})}><RefreshCw size={14}/></button>}
+    </div>
+    <div className={s.shot}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img alt={tr('本地画面','Local capture')} src={'data:image/jpeg;base64,'+frame.image}/>
+      {frame.lines.map((line,i)=>{
+        const [x,y,w,h]=line.rect
+        return <button key={i} title={line.text} aria-label={line.text} aria-pressed={indices.includes(i)} onClick={()=>toggle(i)}
+          style={{left:x*100+'%',top:y*100+'%',width:w*100+'%',height:h*100+'%'}}/>
+      })}
+    </div>
+    <details open={!!t.error}><summary>{tr('识别文字','Recognized text')} · {count}/500</summary>
+      <div className={s.lines}>{frame.lines.map((l,i)=><label key={i}><input type="checkbox" checked={indices.includes(i)} onChange={()=>toggle(i)}/>{l.text}</label>)}</div>
+    </details>
+    {indices.length>0&&<button className={s.primary} disabled={t.working||count>500||t.phase!=='review'||saved}
+      onClick={()=>void run('lines',{lines:indices}).then(r=>confirm(!!r))}>{saved?<Check size={14}/>:<Layers size={14}/>}{tr('使用选中行','Use selected lines')} · {indices.length}</button>}
+  </div>
 }
 function MapView({t,tr,add}:{t:Task;tr:Tr;add:(c:Control)=>void}){
   const current=t.pending[0]||t.verified.at(-1)
@@ -93,10 +127,12 @@ export default function Resident({bot,initial,token,tr,refresh}:{bot:string;init
   const [name,setName]=useState(''),[file,pick]=useState(false),[date,setDate]=useState('')
   const [demo,teach]=useState<Item[]>([]),[control,point]=useState<Control>(),[value,fill]=useState('')
   const [update,correct]=useState('')
+  const [image,scan]=useState(false),[source,windowSource]=useState(0),[delay,schedule]=useState(0),[condition,watch]=useState('')
+  const enhanced=getDesktopBridge()?.localVision
   useEffect(()=>{if(t?.rid)void refresh()},[t?.rid,t?.phase,refresh])
   async function start(instruction:string,id?:string){
-    const r=await run('start',{token,goal:instruction,id,pids,file})
-    if(r){edit('');teach([]);point(undefined);pick(false);correct('')}
+    const r=await run('start',{token,goal:instruction,id,pids,file,image,delay,windowPid:source,condition})
+    if(r){edit('');teach([]);point(undefined);pick(false);correct('');scan(false);windowSource(0);schedule(0);watch('')}
     return r
   }
   return <div className={s.root}>
@@ -108,23 +144,28 @@ export default function Resident({bot,initial,token,tr,refresh}:{bot:string;init
       <button onClick={()=>void run('clear')}>{tr('关闭记录','Dismiss')}</button></details>}
     {t&&<section>
       <div className={s.row}>
-        {!idle&&t.working?<LoaderCircle className={s.spin} size={17}/>:t.phase==='done'?<Check size={17}/>:<Monitor size={17}/>}
+        {!idle&&t.working?<span className={s.signal}><LoaderCircle className={s.spin} size={17}/></span>:t.phase==='done'?<Check size={17}/>:<Monitor size={17}/>}
         <strong aria-live="polite">{label(t,tr)}</strong>
         <small>Mac · {t.verified.length}/{t.verified.length+t.pending.length}</small>
         {idle?<button onClick={()=>void run('clear')}><X size={16}/></button>:
           <button title={tr('停止','Stop')} onClick={()=>void run('stop')}><Square size={15}/></button>}
       </div>
       <div className={s.text}>{t.goal}</div>
-      <div className={s.progress}><i style={{width:100*t.verified.length/Math.max(1,t.pending.length+t.verified.length)+'%'}}/></div>
+      {!idle&&t.until&&<div className={s.meta}><span>{t.autonomous?tr('本次自主执行','Task autonomy'):tr('分批确认','Review batches')}</span>
+        <small>{t.due?tr('开始 ','Starts '):tr('授权至 ','Until ')}{new Date(t.due||t.until).toLocaleTimeString()}</small></div>}
+      <div className={s.progress} data-moving={t.working&&!t.pending.length}><i style={{width:100*t.verified.length/Math.max(1,t.pending.length+t.verified.length)+'%'}}/></div>
       {t.error&&<p>{({
         'No safe remaining plan':tr('无法确认目标已全部完成，请检查已验证的步骤。','Check verified steps before continuing.'),
         'Choose 1–3 open apps':tr('请选择一到三个已打开的应用。','Select one to three open apps.'),
         'Effect not confirmed':tr('没有确认操作结果。','Effect not confirmed.'),
         'Session expired':tr('本次授权已到期。','Session expired.'),
+        'OCR limit: 500':tr('识别内容超过 500 字，请选择要用的行。','Select up to 500 characters.'),
+        'Screen recording permission required':tr('窗口识别需要系统录屏权限，也可直接选择图片。','Window capture requires Screen Recording access. You can also choose an image.'),
         'Cancelled':tr('已取消。','Cancelled.')
       } as Record<string,string>)[t.error]||t.error}</p>}
       {t.uncertain&&<p>{tr('未确认操作结果。请检查应用，任务不会自动重做。','Check the app. Unverified actions will not be repeated.')}</p>}
-      {!idle&&<div className={s.row}>
+      {!idle&&t.visionCount!==undefined&&<Vision key={t.rid} bot={bot} tr={tr} t={t} run={run}/>}
+      {!idle&&t.phase!=='scheduled'&&<div className={s.row}>
         {t.phase==='review'?<button className={s.primary} disabled={t.working} onClick={()=>void run('run')}><Play size={14}/>{tr('确认执行','Run plan')}</button>:
         t.phase==='paused'?<button className={s.primary} disabled={t.working||t.uncertain} onClick={()=>void run('resume')}><Play size={14}/>{tr('重新检查','Resume')}</button>:
         <button disabled={t.phase==='connecting'} className={s.primary} onClick={()=>void run('pause')}><Hand size={15}/>{tr('接管','Take over')}</button>}
@@ -141,7 +182,7 @@ export default function Resident({bot,initial,token,tr,refresh}:{bot:string;init
       </div>}
       <ol>{[...t.verified,...t.pending].map((a,i)=><li key={i} data-current={i===t.verified.length&&!idle}>
         {i<t.verified.length?<Check size={15}/>:<span>{i+1}</span>}
-        <div>{a.name} · {a.label}{a.value&&<b>{a.value.replaceAll('{{result}}',t.result||'{{result}}').replaceAll('{{title}}',t.title||'{{title}}')}</b>}</div>
+        <div>{a.name} · {a.visual||a.label}{a.value&&<b>{a.value.replaceAll('{{result}}',t.result||'{{result}}').replaceAll('{{title}}',t.title||'{{title}}').replaceAll('{{vision}}',tr('本机识别文字','Local OCR text'))}</b>}</div>
       </li>)}</ol>
       {t.result&&<output>{tr('计算结果','Result')} · {t.result}</output>}
       <details><summary>{tr('操作轨迹','Activity')} · {t.log.length}</summary>{t.log.map((l,i)=><small key={i}>{l}</small>)}</details>
@@ -159,12 +200,23 @@ export default function Resident({bot,initial,token,tr,refresh}:{bot:string;init
         onClick={()=>idle&&!data?.busy?void start(goal):void run('enqueue',{goal}).then(r=>{if(r)edit('')})}><ArrowUp size={16}/></button>
     </div>
     {idle&&<div className={s.row}>
-      <button onClick={()=>void run('apps').then(r=>{list(r?.apps||[]);choose([])})}><Plus size={14}/>{tr('应用','Apps')}</button>
+      <button onClick={()=>void run('apps').then(r=>{list(r?.apps||[]);choose([]);windowSource(0)})}><Plus size={14}/>{tr('应用','Apps')}</button>
+      {enhanced&&<button aria-pressed={image} onClick={()=>{scan(!image);windowSource(0)}}><ScanText size={15}/>{tr('识别图片','Image')}</button>}
       <button aria-pressed={file} title="{{input}}" onClick={()=>pick(!file)}><FileText size={15}/>{tr('本机文本','Local text')}</button>
       {file&&<small>{'{{input}}'}</small>}
     </div>}
+    {idle&&enhanced&&<div className={s.options}>
+      <label><Timer size={15}/><select aria-label={tr('开始时间','Start time')} value={delay} onChange={e=>schedule(Number(e.target.value))}>
+        {[0,15,60,300,600,1800,3300].map(n=><option key={n} value={n}>{n===0?tr('立即开始','Start now'):n<60?tr('15 秒后','In 15 sec'):tr(n/60+' 分钟后','In '+n/60+' min')}</option>)}
+      </select></label>
+      {pids.length>0&&!image&&<label><ScanLine size={15}/><select value={source} aria-label={tr('视觉来源','Visual source')} onChange={e=>windowSource(Number(e.target.value))}>
+        <option value="0">{tr('仅控件','Controls only')}</option>
+        {apps.filter(a=>pids.includes(a.pid)).map(a=><option value={a.pid} key={a.pid}>{tr('识别窗口 · ','Read window · ')}{a.name}</option>)}
+      </select></label>}
+      {!!source&&<input value={condition} onChange={e=>watch(e.target.value)} placeholder={tr('等待文字出现（可选）','Wait for text (optional)')} maxLength={80}/>}
+    </div>}
     {idle&&apps.length>0&&<div className={s.tabs}>{apps.map(a=><button key={a.pid} aria-pressed={pids.includes(a.pid)}
-      onClick={()=>choose(pids.includes(a.pid)?pids.filter(p=>p!==a.pid):[...pids,a.pid].slice(-3))}>{a.name}</button>)}</div>}
+      onClick={()=>{windowSource(0);choose(pids.includes(a.pid)?pids.filter(p=>p!==a.pid):[...pids,a.pid].slice(-3))}}>{a.name}</button>)}</div>}
     {data?.queue.map(q=><div key={q.id} className={s.row}><span>{q.goal}</span>
       <button disabled={!idle||data.busy} onClick={()=>void start(q.goal).then(r=>{if(r)void run('dequeue',{id:q.id})})}><Play size={14}/></button>
       <button onClick={()=>void run('dequeue',{id:q.id})}><X size={14}/></button>
