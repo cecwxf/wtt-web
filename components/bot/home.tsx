@@ -154,6 +154,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
   const labels = stages(tr)
   const [selected, select] = useState('')
   const [panel, show] = useState<Panel>(null)
+  const [address, setAddress] = useState('')
   const [focus, inspect] = useState('')
   const [expanded, expand] = useState(false)
   const [drawer, menu] = useState(false)
@@ -217,6 +218,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
   )
   const info = timeline.data
   const b = info?.profile
+  const canBrowse = !!(b && roster.data?.paid && getDesktopBridge()?.liveBrowser)
   const execution = goal ? 'auto' : b?.agent ? mode : 'direct'
   const runs = [...older, ...(info?.runs || [])]
   const last = runs.at(-1)
@@ -291,6 +293,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
     }
   }, [draft, id])
   function open(next: Panel, run?: Run) {
+    setAddress('')
     setJump('')
     expand(false)
     inspect(run?.id || '')
@@ -462,7 +465,9 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                   <small>
                     {active(item.status) || item.status === 'failed'
                       ? labels[item.status!]
-                      : (item.preview || item.role || 'DeepSeek').replace(/[*#`>_]/g, '')}
+                      : /^Browser · \d+$/.test(item.preview || '')
+                        ? tr('已完成表单分析', 'Form reviewed')
+                        : (item.preview || item.role || 'DeepSeek').replace(/[*#`>_]/g, '')}
                   </small>
                 </span>
                 <time>
@@ -496,7 +501,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
               </span>
             </button>
           )}
-          {b && roster.data?.paid && getDesktopBridge()?.liveBrowser &&
+          {canBrowse &&
             icon(headings.live, <PanelsTopLeft />, () => open(panel === 'live' ? null : 'live'), panel === 'live')}
           {icon(headings.work, <Laptop />, () => open(panel === 'work' ? null : 'work'), panel === 'work')}
           {icon(
@@ -829,7 +834,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
             {icon(tr('关闭', 'Close'), <X />, () => open(null))}
           </header>
           <section className={panel === 'live' ? s.live : undefined}>
-            {panel === 'live' && b && <LiveBrowser key={id} id={id} tr={tr} api={api} refresh={refresh} busy={live} />}
+            {panel === 'live' && canBrowse && <LiveBrowser key={id} id={id} tr={tr} api={api} refresh={refresh} busy={live} address={address} />}
             {(panel === 'new' || (panel === 'settings' && b)) && (
               <ProfileForm
                 key={panel + id}
@@ -920,6 +925,10 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                       <a className={s.source} href={item.url} rel="noopener noreferrer" target="_blank">
                         <span>{item.title || item.url}<small>{new URL(item.url).hostname}</small></span><ExternalLink size={14}/>
                       </a>
+                      {canBrowse && <button className={s.taskLink} onClick={() => {
+                        open('live')
+                        setAddress(item.url!)
+                      }}><PanelsTopLeft size={15}/>{tr('在本机继续浏览', 'Continue on this computer')}</button>}
                       <Snapshot key={item.shot} api={api} path={root+'/runs/'+detail.id+'/snapshots/'+item.shot} title={item.title || item.url} tr={tr}/>
                     </>}
                     {item.name === 'browsing' && <small>{item.url}</small>}

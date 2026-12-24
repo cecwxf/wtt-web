@@ -26,7 +26,9 @@ export default function LiveBrowser({
   api,
   refresh,
   busy,
+  address,
 }: {
+  address: string
   id: string
   tr: Tr
   api: Api
@@ -38,7 +40,7 @@ export default function LiveBrowser({
   const active = useRef('')
   const [tab, setTab] = useState('')
   const [status, setStatus] = useState<Status>()
-  const [editing, edit] = useState<string | null>(null)
+  const [editing, edit] = useState<string | null>(address || null)
   const [instruction, write] = useState('')
   const [message, say] = useState('')
   const [plan, preview] = useState<Plan>()
@@ -97,6 +99,10 @@ export default function LiveBrowser({
     preview(undefined)
     write('')
     clear(false)
+    if (status?.revision) {
+      edit(null)
+      say('')
+    }
   }, [status?.revision, tab])
 
   async function visit(raw: string) {
@@ -148,6 +154,7 @@ export default function LiveBrowser({
       })
       void refresh().catch(() => {})
       const now = await bridge.command<Status>(tab, 'status')
+      if (active.current !== tab) return
       if (now.revision !== snap.revision || now.busy) return say(changed)
       if (!result.actions.length)
         return say(tr('未匹配到字段，请明确字段名和内容。', 'No match. Specify the field names and values.'))
@@ -169,9 +176,7 @@ export default function LiveBrowser({
     preview(undefined)
     try {
       const n = await bridge.command<number>(tab, 'apply', { ticket: plan.ticket, actions: plan.actions })
-      say(
-        tr('已填写 ' + n + ' 项，请检查后手动提交。', 'Filled ' + n + ' fields. Review and submit manually.'),
-      )
+      say(tr('已应用 ' + n + ' 项，请核对网页。', 'Applied ' + n + ' changes. Check the page.'))
       write('')
     } catch {
       say(changed)
@@ -182,6 +187,12 @@ export default function LiveBrowser({
   const cancel = tr('取消', 'Cancel')
   const reset = tr('清除此 Bot 所有网站的登录和数据', 'Clear all site data and logins for this Bot')
   const generate = tr('预览填写方案', 'Preview changes')
+  function display(field: Field, value: string) {
+    if (field.kind === 'expand') return value === 'true' ? tr('展开','Expand') : tr('收起','Collapse')
+    if (['checkbox','radio'].includes(field.kind))
+      return value === 'true' ? tr('选中','Select') : tr('取消选中','Deselect')
+    return value || tr('清空','Clear')
+  }
   return (
     <>
       <form
@@ -237,6 +248,12 @@ export default function LiveBrowser({
           </button>
         )}
       </form>
+      {editing !== null && status?.origin && (
+        <div className={s.browserBar}>
+          <span>{tr('当前网页：','Current site: ')}{status.origin}</span>
+          <button onClick={()=>edit(null)}>{cancel}</button>
+        </div>
+      )}
       {clearing ? (
         <div className={s.browserBar}>
           <span>{reset}?</span>
@@ -251,14 +268,14 @@ export default function LiveBrowser({
             {plan.actions.map((a) => (
               <div key={a.id}>
                 <dt>{plan.fields[a.id].label}</dt>
-                <dd>{a.value}</dd>
+                <dd>{display(plan.fields[a.id], a.value)}</dd>
               </div>
             ))}
           </dl>
           <div className={s.browserBar}>
             <span>{tr('网页可能自动保存', 'Sites may auto-save')}</span>
             <button onClick={() => preview(undefined)}>{cancel}</button>
-            <button className={s.confirm} onClick={fill}>
+            <button className={s.confirm} disabled={editing !== null || status?.busy} onClick={fill}>
               <Check />
               {tr('确认填写', 'Apply edits')}
             </button>
@@ -269,7 +286,7 @@ export default function LiveBrowser({
           <form
             onSubmit={(e) => {
               e.preventDefault()
-              if (!pending && !busy && instruction.trim()) void review()
+              if (!pending && !busy && status?.origin && !status.busy && editing === null && instruction.trim()) void review()
             }}
           >
             <div className={s.browserBar}>
@@ -288,7 +305,7 @@ export default function LiveBrowser({
               <button
                 title={generate}
                 aria-label={generate}
-                disabled={!instruction.trim() || busy || pending || !status?.origin || status.busy}
+                disabled={!instruction.trim() || busy || pending || !status?.origin || status.busy || editing !== null}
                 className={s.confirm}
               >
                 {pending ? <LoaderCircle className={s.turn} /> : <ArrowUp />}
@@ -322,8 +339,8 @@ export default function LiveBrowser({
             <strong>{tr('在本机浏览', 'Browse on this computer')}</strong>
             <small>
               {tr(
-                '请在网页内登录。网站允许保留的登录状态会保存在本机，按账号和 Bot 分开。',
-                'Sign in on the site. Supported logins stay on this computer, separate for each account and Bot.',
+                '请在网页内登录。网站允许保留的登录状态按账号和 Bot 分开存放在本机，未额外加密。',
+                'Sign in on the site. Supported logins stay on this computer per account and Bot, without added encryption.',
               )}
             </small>
           </div>
