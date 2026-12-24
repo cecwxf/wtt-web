@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation'
 
 export function BotEntry({ compact = false }: { compact?: boolean }) {
   const router = useRouter()
-  if (process.env.NEXT_PUBLIC_WTT_BOT_ENABLED !== '1') return null
+  if (process.env.NEXT_PUBLIC_WTT_BOT_ENABLED === '0') return null
   return (
     <button
       type="button"

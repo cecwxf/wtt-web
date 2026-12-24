@@ -808,7 +808,7 @@ export default function MobileFeedPage() {
 
 function MobileRoute() {
   const query = useSearchParams()
-  return process.env.NEXT_PUBLIC_WTT_BOT_ENABLED === '1' && query.get('bot') === '1'
+  return process.env.NEXT_PUBLIC_WTT_BOT_ENABLED !== '0' && query.get('bot') === '1'
     ? <BotHome /> : <MobileFeed />
 }
 
