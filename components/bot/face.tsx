@@ -1,7 +1,7 @@
 import type { CSSProperties } from 'react'
 import s from './bot.module.css'
 
-const colors = ['#98baff', '#ffab72', '#78d9bf', '#ed9aca', '#f2cf5c', '#b8a3ff', '#9cdced', '#b8d87c']
+const colors = ['#92bbff', '#ff985c', '#6cdcc2', '#ff93b4', '#ffd152', '#b398ff', '#72d9fa', '#b1dd67']
 export default function Face({
   index,
   status,
@@ -25,6 +25,7 @@ export default function Face({
       <i>
         <b />
         <b />
+        <em />
       </i>
     </span>
   )

@@ -52,6 +52,11 @@ export type Tr = (zh: string, en: string) => string
 export const active = (status?: string) =>
   ['queued', 'thinking', 'waiting', 'approval'].includes(status || '')
 export const stages = (tr: Tr): Record<string, string> => ({
+  direct: tr('Bot 独立执行', 'Bot only'),
+  artifact: tr('已保存文档', 'Saved document'),
+  list_files: tr('查看工作区', 'Listed workspace'),
+  read_file: tr('读取文档', 'Read document'),
+  csv_stats: tr('计算 CSV 统计值', 'Calculated CSV statistics'),
   goal: tr('发布团队目标', 'Publish team goal'),
   planning: tr('规划中', 'Planning'),
   queued: tr('排队中', 'Queued'),

@@ -1,13 +1,13 @@
 .app {
   --bg: #fff;
-  --side: #fafafa;
+  --side: #f6f7f9;
   --ink: #191a1c;
   --quiet: #70737a;
   --line: #e9e9eb;
   --hover: #f1f2f3;
-  --select: #e9ebee;
-  --bubble: #f2f3f5;
-  --accent: #146acf;
+  --select: #e5edff;
+  --bubble: #eaf1ff;
+  --accent: #235deb;
   position: relative;
   isolation: isolate;
   display: flex;
@@ -31,8 +31,8 @@
   --quiet: #a3a4a9;
   --line: #2a2b2d;
   --hover: #232426;
-  --select: #303134;
-  --bubble: #262729;
+  --select: #243552;
+  --bubble: #23324b;
   --accent: #83baff;
   color-scheme: dark;
 }
@@ -87,7 +87,7 @@
   gap: 9px;
 }
 .app header {
-  height: 64px;
+  height: 58px;
   flex: none;
   border-bottom: 1px solid var(--line);
   padding: 0 18px;
@@ -131,7 +131,7 @@
   min-height: 0;
 }
 .roster {
-  width: 292px;
+  width: 264px;
   flex: none;
   background: var(--side);
   border-right: 1px solid var(--line);
@@ -155,9 +155,9 @@
   display: flex;
   align-items: center;
   text-align: left;
-  gap: 12px;
+  gap: 9px;
   width: 100%;
-  padding: 12px 10px;
+  padding: 10px 9px;
   border-radius: 8px;
 }
 .roster nav button[aria-current='true'] {
@@ -214,13 +214,14 @@
   align-items: center;
   justify-content: center;
   position: relative;
-  background: var(--face);
+  background: radial-gradient(ellipse at 34% 12%, #fff8, transparent 50%),
+    linear-gradient(155deg, var(--face) 46%, color-mix(in srgb, var(--face), #34415a 18%));
   width: 0.94em;
   height: 0.82em;
   border-radius: 48% 48% 38% 38%;
   box-shadow:
-    inset 0 -0.05em 0.08em #0001,
-    inset 0 0.05em 0.08em #fff6;
+    inset 0 -0.04em 0.07em #0002, inset 0 0.04em 0.08em #fff9,
+    0 0.04em 0.08em #161b2c14;
   transform-origin: bottom;
 }
 .face b {
@@ -229,8 +230,23 @@
   width: 0.105em;
   height: 0.235em;
   border-radius: 1em;
-  transform: translateY(0.035em);
+  transform: translateY(-0.025em);
 }
+.face em {
+  position: absolute;
+  bottom: 20%;
+  width: .16em;
+  height: .085em;
+  border: .032em solid #17191c;
+  border-top: 0;
+  border-radius: 0 0 .12em .12em;
+}
+.face[data-status='thinking'] em, .face[data-status='approval'] em {
+  background: #17191c;
+  border-radius: 50%;
+  width: .085em;
+}
+.face[data-status='failed'] em { rotate: 180deg; }
 .face[data-index='1'] i,
 .face[data-index='5'] i {
   border-radius: 25%;
@@ -339,6 +355,9 @@
 }
 .welcome {
   padding-bottom: 4vh;
+  padding-inline: 12px;
+  height: auto;
+  min-height: 100%;
 }
 .welcome h1 {
   font-size: 25px;
@@ -348,7 +367,10 @@
 .welcome p {
   color: var(--quiet);
   max-width: 420px;
-  white-space: pre-line;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
   overflow-wrap: anywhere;
 }
 .app .history {
@@ -404,7 +426,7 @@
   display: flex;
   align-items: flex-start;
   gap: 12px;
-  margin-top: 24px;
+  margin-top: 16px;
 }
 .body {
   padding: 5px 0;
@@ -412,7 +434,7 @@
 }
 .markdown {
   font-size: 15px;
-  line-height: 1.73;
+  line-height: 1.62;
   overflow-wrap: anywhere;
 }
 .markdown p + p,
@@ -509,15 +531,15 @@
   flex: none;
 }
 .composer {
-  max-width: 760px;
+  max-width: 740px;
   margin: auto;
-  padding: 8px 10px;
-  border: 1px solid var(--line);
-  border-radius: 26px;
-  box-shadow: 0 2px 10px #00000009;
+  padding: 8px;
+  border: 1px solid color-mix(in srgb, var(--ink) 14%, var(--bg));
+  border-radius: 20px;
+  box-shadow: 0 3px 16px #1824430a;
 }
 .composer:focus-within {
-  border-color: var(--quiet);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
 }
 .composer .row {
   justify-content: flex-start;
@@ -542,13 +564,61 @@
   border: 0;
   resize: none;
   min-height: 36px;
-  padding: 6px 0;
+  padding: 6px 9px;
   line-height: 24px;
   font-size: 16px;
 }
 .app .send {
-  background: var(--ink);
+  background: var(--accent);
   color: var(--bg);
+  margin-left: auto;
+}
+.toolbar, .mode, .shortcuts, .shortcuts button, .app .taskLink, .pulse {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.mode, .shortcuts button, .app .taskLink {
+  font-size: 13px;
+  color: var(--quiet);
+  padding: 6px 9px;
+  border-radius: 14px;
+}
+.mode { position: relative; max-width: 52%; color: var(--ink); }
+.mode span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mode select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+.mode:focus-within { outline: 2px solid var(--accent); }
+.shortcuts { margin-top: 12px; flex-wrap: wrap; justify-content: center; }
+.shortcuts button, .app .taskLink { background: var(--side); }
+.app .taskLink { margin-top: 10px; overflow-wrap: anywhere; text-align: left; }
+.mode:hover, .shortcuts button:hover, .app .taskLink:hover { background: var(--hover); color: var(--ink); }
+.pulse { gap: 3px; margin-right: 4px; }
+.pulse i { width: 4px; height: 4px; border-radius: 50%; background: currentColor; }
+.app .activity[data-active='true'] { color: var(--accent); }
+@media (min-width: 761px) {
+  .app[data-folded='true'] .roster { display: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .app button { transition: background-color .15s, color .15s, scale .15s; }
+  .app button:active:not(:disabled) { scale: .975; }
+  .face:hover i, .welcome .face i { animation: floatFace 3.4s ease-in-out infinite; }
+  .welcome .face b, .identity .face[data-status='done'] b { animation: blink 4s infinite; }
+  .panel, .roster[data-open='true'] { animation: slide .21s ease-out; }
+  .roster[data-open='true'] { --from: -22px; }
+  .chat article:last-child, .welcome, .file, .action { animation: rise .23s ease-out; }
+  .pulse i { animation: wave 1.1s infinite ease-in-out; }
+  .pulse i:nth-child(2) { animation-delay: .13s; }
+  .pulse i:nth-child(3) { animation-delay: .26s; }
+}
+@keyframes blink { 0%, 89%, 95%, 100% { scale: 1 1; } 92% { scale: 1 .1; } }
+@keyframes wave { 0%, 65%, 100% { opacity:.45; } 32% { translate: 0 -3px; opacity:1; } }
+@keyframes floatFace { 50% { translate: 0 -5%; rotate: 4deg; } }
+@keyframes slide { from { opacity: 0; translate: var(--from,22px) 0; } }
+@keyframes rise { from { opacity: 0; translate: 0 6px; } }
+@media(max-width:760px) {
+  .fold { display: none; }
+  .toolbar {gap: 2px;}
+  .toolbar .mode {max-width: 56%;}
 }
 .app .send:disabled {
   background: var(--hover);

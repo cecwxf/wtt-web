@@ -97,7 +97,7 @@ export function ProfileForm({
       <label>
         {tr('执行 Agent', 'Agent')}
         <select value={draft.agent} onChange={(e) => update({ agent: e.target.value, workspace: '' })}>
-          <option value="">{tr('仅聊天', 'Chat only')}</option>
+          <option value="">{tr('Bot 独立执行', 'Bot only')}</option>
           {draft.agent && !agent && <option value={draft.agent}>{tr('不可用', 'Unavailable')}</option>}
           {directory?.agents.map((a) => (
             <option value={a.id} key={a.id}>

@@ -15,6 +15,9 @@ import {
   CalendarClock,
   Check,
   ChevronRight,
+  ChevronDown,
+  PanelLeft,
+  Sparkles,
   Clock3,
   Copy,
   Download,
@@ -121,6 +124,8 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
   const [focus, inspect] = useState('')
   const [expanded, expand] = useState(false)
   const [drawer, menu] = useState(false)
+  const [compact, collapse] = useState(false)
+  const [mode, setMode] = useState('auto')
   const [filter, search] = useState('')
   const [error, warn] = useState('')
   const [busy, lock] = useState(false)
@@ -164,7 +169,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
   const root = '/' + id
   const timeline = useSWR<Timeline>(id ? ['bot', token, id] : null, () => api(root))
   const directory = useSWR<Directory>(
-    panel === 'settings' || panel === 'new' || panel === 'work' ? ['bot-directory', token] : null,
+    panel === 'settings' || panel === 'new' || panel === 'work' || timeline.data?.profile.agent ? ['bot-directory', token] : null,
     () => api('/directory'),
   )
   const teams = useSWR<{ id: string; name: string }[]>(goal ? ['bot-teams', token] : null, () =>
@@ -176,6 +181,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
   )
   const info = timeline.data
   const b = info?.profile
+  const execution = goal ? 'auto' : b?.agent ? mode : 'direct'
   const runs = [...older, ...(info?.runs || [])]
   const last = runs.at(-1)
   const live = active(last?.status)
@@ -259,6 +265,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
   function choose(next = '') {
     open(null)
     select(next)
+    setMode('auto')
     write('')
     team('')
     attach(undefined)
@@ -285,10 +292,11 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
     }
   }
   async function send() {
-    if (!draft.trim() || live || busy || !b || (goal && (!group || attachment))) return
+    if (!draft.trim() || live || busy || !b || (goal && (!group || attachment)) || (execution === 'agent' && attachment)) return
     await act(async () => {
       await api(root + '/send', 'POST', {
         prompt: draft,
+        mode: execution,
         request_id: crypto.randomUUID(),
         attachment,
         group: goal ? group : '',
@@ -364,6 +372,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
   return (
     <main
       className={s.app}
+      data-folded={compact}
       onKeyDown={(e) => {
         if (e.key === 'Escape') {
           open(null)
@@ -410,7 +419,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                   <small>
                     {active(item.status) || item.status === 'failed'
                       ? labels[item.status!]
-                      : item.preview || item.role || 'DeepSeek'}
+                      : (item.preview || item.role || 'DeepSeek').replace(/[*#`>_]/g, '')}
                   </small>
                 </span>
                 <time>
@@ -423,6 +432,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
       </aside>
       <section className={s.chat}>
         <header>
+          <span className={s.fold}>{icon(tr('切换侧栏', 'Toggle sidebar'), <PanelLeft />, () => collapse(!compact))}</span>
           <span className={s.mobile}>{icon(tr('Bot 名册', 'Bots'), <Menu />, () => menu(true))}</span>
           {b && (
             <button className={s.identity} onClick={() => open('settings')}>
@@ -434,7 +444,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
               />
               <span>
                 <b>{b.name}</b>
-                {(live || b.role) && <small>{live ? labels[last!.status] : b.role}</small>}
+                <small>{live ? labels[last!.status] : 'DeepSeek ' + (b.model === 'pro' ? 'Pro' : 'Flash')}</small>
               </span>
             </button>
           )}
@@ -478,9 +488,14 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
           )}
           {b && !last && (
             <div className={s.welcome}>
-              <Face index={b.avatar} size={80} />
+              <Face index={b.avatar} size={100} />
               <h1>{b.name}</h1>
-              <p>{b.role || tr('今天有什么安排？', 'What’s on your mind?')}</p>
+              <p>{b.role || tr('今天有什么交给我？', 'What can I take off your plate?')}</p>
+              <div className={s.shortcuts}>
+                <button onClick={() => { write(tr('生成一份 Markdown 文档：', 'Create a Markdown document: ')); composer.current?.focus() }}><FileText size={15}/>{tr('写文档', 'Write')}</button>
+                <button onClick={() => file.current?.click()}><Paperclip size={15}/>{tr('分析文件', 'Analyze')}</button>
+                <button onClick={() => open('schedule')}><CalendarClock size={15}/>{tr('定时任务', 'Schedule')}</button>
+              </div>
             </div>
           )}
           {b &&
@@ -518,7 +533,8 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                   </button>
                   <div className={s.body}>
                     {(active(r.status) || (r.status === 'done' && r.steps.length > 2)) && (
-                      <button className={s.activity} onClick={() => open('steps', r)}>
+                      <button className={s.activity} data-active={active(r.status)} onClick={() => open('steps', r)}>
+                        {active(r.status) && r.status !== 'approval' && <span className={s.pulse} aria-hidden><i/><i/><i/></span>}
                         {labels[r.status === 'waiting' ? r.steps.at(-1)?.name || r.status : r.status] ||
                           labels[r.status]}
                         <ChevronRight size={13} />
@@ -543,7 +559,11 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                     ) : (
                       <Markdown text={r.answer} />
                     )}
-                    {r.action.kind && r.status !== 'cancelled' && (
+                    {r.action.topic && r.status !== 'approval' ? (
+                      <button className={s.taskLink} onClick={() => workspace(r)}>
+                        <Laptop size={15}/>{r.action.target?.name || r.action.team?.name} · {tr('打开任务', 'Open task')}<ChevronRight size={14}/>
+                      </button>
+                    ) : r.action.kind && r.status !== 'cancelled' && (
                       <div className={s.action}>
                         <b>
                           {labels[r.action.kind]} {r.action.target?.name} {r.action.target?.project}{' '}
@@ -577,11 +597,6 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                               {tr('批准', 'Approve')}
                             </button>
                           </div>
-                        ) : r.action.topic ? (
-                          <button className={s.activity} onClick={() => workspace(r)}>
-                            {tr('打开任务', 'Open task')}
-                            <ChevronRight size={14} />
-                          </button>
                         ) : (
                           <small>{labels[r.steps.at(-1)?.name || r.status]}</small>
                         )}
@@ -655,8 +670,6 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                     }
                   }}
                 />
-                {icon(tr('添加文本附件', 'Attach text'), <Paperclip />, () => file.current?.click())}
-                {icon(headings.skills, <Bookmark />, () => open('skills'), panel === 'skills')}
                 <textarea
                   rows={1}
                   ref={composer}
@@ -677,6 +690,27 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                     }
                   }}
                 />
+              </div>
+              <div className={s.toolbar}>
+                {execution !== 'agent' && icon(tr('添加文本附件', 'Attach text'), <Paperclip />, () => file.current?.click())}
+                {icon(headings.skills, <Bookmark />, () => open('skills'), panel === 'skills')}
+                {!goal && (
+                  <label className={s.mode}>
+                    {execution === 'agent' ? <Laptop size={15}/> : <Sparkles size={15}/>}
+                    <span>{execution === 'direct' ? 'DeepSeek' : execution === 'auto' ? tr('自动', 'Auto') : agent?.name || 'Agent'}</span>
+                    <ChevronDown size={13}/>
+                    <select aria-label={tr('执行方式', 'Run with')} value={execution}
+                      onChange={e => {
+                        if (e.target.value === 'settings') open('settings')
+                        else setMode(e.target.value)
+                      }}>
+                      {b?.agent && <option value="auto">{tr('自动选择', 'Auto')}</option>}
+                      <option value="direct">DeepSeek · {labels.direct}</option>
+                      {agent && <option value="agent" disabled={!!attachment}>{agent.name} · {agent.host || tr('派给 Agent', 'Delegate')}</option>}
+                      <option value="settings">{tr('配置执行 Agent…', 'Set up Agent…')}</option>
+                    </select>
+                  </label>
+                )}
                 {live ? (
                   <button
                     className={s.send}
