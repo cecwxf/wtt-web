@@ -1,0 +1,166 @@
+import {useEffect,useState} from 'react'
+import useSWR from 'swr'
+import {ArrowUp,Check,ChevronRight,Clock,FileText,Hand,LoaderCircle,Monitor,Play,Plus,Square,Trash2,X} from 'lucide-react'
+import {getDesktopBridge,type NativeControl} from '@/lib/desktop'
+import type {Tr} from './model'
+import s from './resident.module.css'
+
+type Control=NativeControl&{rect?:number[]}
+type Task={goal:string;phase:string;rid:string;verified:Control[];pending:Control[];controls:Control[];
+  log:string[];result?:string;error?:string;uncertain:boolean;working:boolean;hotkey?:boolean}
+type App={name:string;pid:number}
+type Item={app:string;kind:string;label:string;checked?:boolean;value:string}
+type State={task?:Task;apps?:App[];error?:string;busy:boolean;skills:{name:string;id:string;steps:Item[];at?:number}[];
+  queue:{id:string;goal:string}[];checkpoint?:{count:number;phase:string;remaining:Item[]}}
+
+export function macTask(value:string){
+  return !value.trim().startsWith('/')&&/(计算器|文本编辑|calculator|textedit|本机应用|mac app)/i.test(value)
+    &&/(打开|输入|写入|填入|写到|按下|点击|算出|计算|insert|press|click|write|type|calculate|open)/i.test(value)
+    &&!/(不要|禁止|如何|怎么|don't|how to)/i.test(value)
+}
+const ended=(task?:Task)=>!task||['done','failed','cancelled'].includes(task.phase)
+function label(t:Task,tr:Tr){
+  return ({connecting:tr('连接应用','Connecting'),planning:tr('正在规划','Planning'),review:tr('请确认','Review'),
+    running:tr('操作中','Working'),paused:tr('已接管','Paused'),checking:tr('核实目标','Verifying'),
+    failed:tr('需要检查','Check task'),cancelled:tr('已停止','Stopped'),done:tr('已完成','Done')} as Record<string,string>)[t.phase]
+}
+function useNative(bot:string){
+  const call=(op:string,args?:unknown)=>getDesktopBridge()!.resident!<State>(bot,op,args)
+  const {data,mutate}=useSWR(['resident',bot],()=>call('status'),{
+    refreshInterval:(state?:State)=>ended(state?.task)?4000:550,dedupingInterval:300,shouldRetryOnError:false})
+  const [error,warn]=useState('')
+  async function run(op:string,args?:unknown){
+    warn('')
+    try{
+      const response=await call(op,args)
+      if(response.error){warn(response.error);return}
+      if(!response.apps)await mutate(response,false)
+      return response
+    }catch{warn('Mac unavailable')}
+  }
+  return {data,run,error}
+}
+export function ResidentStatus({bot,show,tr}:{bot:string;show:()=>void;tr:Tr}){
+  const {data,run}=useNative(bot)
+  const t=data?.task
+  useEffect(()=>{
+    if(!t?.rid||ended(t))return
+    function stop(e:Event){if((e as CustomEvent).detail===t?.rid)void run('stop')}
+    window.addEventListener('bot-stop',stop)
+    return ()=>window.removeEventListener('bot-stop',stop)
+  },[t?.rid,t?.phase,bot])
+  return <>
+    <button className={s.status} title={tr('操作本机','Computer use')} onClick={show}>
+      <Monitor size={17}/>{t&&!ended(t)?<span>{label(t,tr)} · {t.verified.length}</span>:
+      (data?.queue.length||data?.skills.some(x=>x.at===0))?<i/>:null}
+    </button>
+    {t&&['running','planning','checking'].includes(t.phase)&&<button title={tr('接管','Take over')} onClick={()=>void run('pause')}><Hand size={16}/></button>}
+  </>
+}
+function MapView({t,tr,add}:{t:Task;tr:Tr;add:(c:Control)=>void}){
+  const current=t.pending[0]||t.verified.at(-1)
+  const [focus,select]=useState<number>()
+  const pid=focus||current?.pid||t.controls[0]?.pid
+  const fields=t.controls.filter(c=>c.pid===pid&&c.rect)
+  return <div>
+    <div className={s.tabs}>{Array.from(new Map(t.controls.map(c=>[c.pid,c.name]))).map(([id,name])=>
+      <button key={id} aria-pressed={id===pid} onClick={()=>select(id===focus?undefined:id)}>{name}</button>)}</div>
+    {fields.length>0&&<div className={s.map}>
+      {fields.map(c=>{
+        const [x,y,w,h]=c.rect!
+        return <button key={c.id} title={c.label} data-active={current?.pid===pid&&c.label===current.label}
+          style={{left:x*100+'%',top:y*100+'%',width:w*100+'%',height:h*100+'%'}} onClick={()=>add(c)}>
+          {c.kind==='text'&&current?.kind==='text'&&current.pid===pid?current.value.replaceAll('{{result}}',t.result||'{{result}}'):c.label}
+        </button>
+      })}
+    </div>}
+    <small>{tr('控件示意 · 不读取屏幕像素','Control map · no screen capture')}</small>
+  </div>
+}
+export default function Resident({bot,initial,token,tr,refresh}:{bot:string;initial:string;token:string;tr:Tr;refresh:()=>Promise<unknown>}){
+  const {data,run,error}=useNative(bot)
+  const t=data?.task, idle=ended(t)
+  const [goal,edit]=useState(initial),[apps,list]=useState<App[]>([]),[pids,choose]=useState<number[]>([])
+  const [name,setName]=useState(''),[file,pick]=useState(false),[date,setDate]=useState('')
+  const [demo,teach]=useState<Item[]>([]),[control,point]=useState<Control>(),[value,fill]=useState('')
+  const [update,correct]=useState('')
+  useEffect(()=>{if(t?.rid)void refresh()},[t?.rid,t?.phase,refresh])
+  async function start(instruction:string,id?:string){
+    const r=await run('start',{token,goal:instruction,id,pids,file})
+    if(r){edit('');teach([]);point(undefined);pick(false);correct('')}
+    return r
+  }
+  return <div className={s.root}>
+    {error&&<p role="alert">{error}</p>}
+    {data?.checkpoint&&<details open><summary>{tr('上次中断，已验证','Interrupted · verified')} {data.checkpoint.count}</summary>
+      {data.checkpoint.remaining.map((a,i)=><div key={i}>{a.app} · {a.label}</div>)}
+      <button onClick={()=>void run('clear')}>{tr('关闭记录','Dismiss')}</button></details>}
+    {t&&<section>
+      <div className={s.row}>
+        {!idle&&t.working?<LoaderCircle className={s.spin} size={17}/>:t.phase==='done'?<Check size={17}/>:<Monitor size={17}/>}
+        <strong aria-live="polite">{label(t,tr)}</strong>
+        <small>Mac · {t.verified.length}/{t.verified.length+t.pending.length}</small>
+        {idle?<button onClick={()=>void run('clear')}><X size={16}/></button>:
+          <button title={tr('停止','Stop')} onClick={()=>void run('stop')}><Square size={15}/></button>}
+      </div>
+      <div className={s.text}>{t.goal}</div>
+      <div className={s.progress}><i style={{width:100*t.verified.length/Math.max(1,t.pending.length+t.verified.length)+'%'}}/></div>
+      {t.error&&<p>{t.error}</p>}
+      {t.uncertain&&<p>{tr('未确认操作结果。请检查应用，任务不会自动重做。','Check the app. Unverified actions will not be repeated.')}</p>}
+      {!idle&&<div className={s.row}>
+        {t.phase==='review'?<button className={s.primary} disabled={t.working} onClick={()=>void run('run')}><Play size={14}/>{tr('确认执行','Run plan')}</button>:
+        t.phase==='paused'?<button className={s.primary} disabled={t.working||t.uncertain} onClick={()=>void run('resume')}><Play size={14}/>{tr('重新检查','Resume')}</button>:
+        <button disabled={t.phase==='connecting'} className={s.primary} onClick={()=>void run('pause')}><Hand size={15}/>{tr('接管','Take over')}</button>}
+        {t.hotkey&&<small>⌘ ⇧ .</small>}
+      </div>}
+      {['paused','review'].includes(t.phase)&&!t.uncertain&&<div className={s.box}>
+        <input value={update} placeholder={tr('追加要求','Update task')} onChange={e=>correct(e.target.value)}/>
+        <button disabled={!update.trim()||t.working} onClick={()=>void run('revise',{goal:update}).then(()=>correct(''))}><ArrowUp size={16}/></button>
+      </div>}
+      {t.controls.length>0&&<MapView t={t} tr={tr} add={c=>{point(c);fill(c.kind==='scroll'?'down':'')}}/>}
+      {control&&<div className={s.box}>{control.label}
+        {control.kind!=='button'&&<input value={value} onChange={e=>fill(e.target.value)}/>}
+        <button onClick={()=>{teach([...demo,{app:control.name,kind:control.kind,label:control.label,checked:control.checked,value}]);point(undefined)}}><Plus size={15}/>{tr('加入示范','Teach')}</button>
+      </div>}
+      <ol>{[...t.verified,...t.pending].map((a,i)=><li key={i} data-current={i===t.verified.length&&!idle}>
+        {i<t.verified.length?<Check size={15}/>:<span>{i+1}</span>}
+        <div>{a.name} · {a.label}{a.value&&<b>{a.value.replaceAll('{{result}}',t.result||'{{result}}')}</b>}</div>
+      </li>)}</ol>
+      {t.result&&<output>{tr('计算结果','Result')} · {t.result}</output>}
+      <details><summary>{tr('操作轨迹','Activity')} · {t.log.length}</summary>{t.log.map((l,i)=><small key={i}>{l}</small>)}</details>
+      {!!(demo.length||t.verified.length)&&<details open={!!demo.length}>
+        <summary>{tr('保存为本机技能','Save routine')}</summary>
+        {demo.map((a,i)=><button key={i} onClick={()=>teach(demo.filter((_,j)=>i!==j))}>{a.app} · {a.label} {a.value}<X size={13}/></button>)}
+        <div className={s.box}><input value={name} placeholder={tr('技能名','Routine name')} onChange={e=>setName(e.target.value)}/>
+        <button disabled={!name.trim()} onClick={()=>void run('save',{name,steps:demo.length?demo:undefined}).then(()=>{setName('');teach([])})}>{tr('保存','Save')}</button></div>
+      </details>}
+    </section>}
+    <div className={s.box}>
+      <textarea rows={2} value={goal} maxLength={1200} onChange={e=>edit(e.target.value)}
+        placeholder={idle?tr('让 Mac 完成什么？','What should your Mac do?'):tr('下一项任务','Next task')}/>
+      <button className={s.primary} disabled={!goal.trim()} title={idle&&!data?.busy?tr('开始','Start'):tr('排队','Queue')}
+        onClick={()=>idle&&!data?.busy?void start(goal):void run('enqueue',{goal}).then(r=>{if(r)edit('')})}><ArrowUp size={16}/></button>
+    </div>
+    {idle&&<div className={s.row}>
+      <button onClick={()=>void run('apps').then(r=>{list(r?.apps||[]);choose([])})}><Plus size={14}/>{tr('应用','Apps')}</button>
+      <button aria-pressed={file} title="{{input}}" onClick={()=>pick(!file)}><FileText size={15}/>{tr('本机文本','Local text')}</button>
+      {file&&<small>{'{{input}}'}</small>}
+    </div>}
+    {idle&&apps.length>0&&<div className={s.tabs}>{apps.map(a=><button key={a.pid} aria-pressed={pids.includes(a.pid)}
+      onClick={()=>choose(pids.includes(a.pid)?pids.filter(p=>p!==a.pid):[...pids,a.pid].slice(-3))}>{a.name}</button>)}</div>}
+    {data?.queue.map(q=><div key={q.id} className={s.row}><span>{q.goal}</span>
+      <button disabled={!idle||data.busy} onClick={()=>void start(q.goal).then(r=>{if(r)void run('dequeue',{id:q.id})})}><Play size={14}/></button>
+      <button onClick={()=>void run('dequeue',{id:q.id})}><X size={14}/></button>
+    </div>)}
+    {data?.skills.map(skill=><details key={skill.id} open={skill.at===0}>
+      <summary>{skill.name} · {skill.at===0?tr('到时间了','Due'):skill.at?new Date(skill.at).toLocaleString():skill.steps.length}</summary>
+      {skill.steps.map((a,i)=><small key={i}>{a.app} · {a.label} {a.value}</small>)}
+      <div className={s.row}>
+        <button disabled={!idle||data.busy} onClick={()=>void start(skill.name,skill.id)}><ChevronRight size={15}/>{tr('回放','Replay')}</button>
+        <button onClick={()=>void run('delete',{id:skill.id})}><Trash2 size={15}/></button>
+      </div>
+      <div className={s.box}><input type="datetime-local" value={date} onChange={e=>setDate(e.target.value)}/>
+        <button onClick={()=>void run('schedule',{id:skill.id,at:new Date(date).getTime()})}><Clock size={14}/>{tr('提醒','Remind')}</button></div>
+    </details>)}
+  </div>
+}

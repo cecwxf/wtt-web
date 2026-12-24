@@ -9,6 +9,7 @@ import {TaskBoard,ReviewFile} from './task-board'
 import {browserRoute} from './browser-route'
 import RemoteBrowser from './remote-browser'
 import Computer from './computer'
+import {ResidentStatus,macTask} from './resident'
 import {directoryQuery,officialSite} from './official-site'
 import { useRouter } from 'next/navigation'
 import useSWR, {mutate} from 'swr'
@@ -413,9 +414,16 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
       write('')
       return
     }
-    if(!controlling && /^\/computer(?:\s|$)/.test(draft.trim())){
+    if(!controlling && (/^\/computer(?:\s|$)/.test(draft.trim())||
+      (getDesktopBridge()?.resident&&execution==='direct'&&macTask(draft)))){
       if(!getDesktopBridge()?.computer)return warn(tr('需要 Mac 桌面版','Requires the Mac desktop app'))
-      if(attachment||live)return warn(tr('请先结束当前任务或移除附件','Finish the active task or remove attachments first'))
+      if(attachment)return warn(tr('请先移除附件','Remove attachments first'))
+      const instruction=draft.trim().replace(/^\/computer\s*/,'')
+      if(getDesktopBridge()?.resident&&id&&instruction){
+        const result=await getDesktopBridge()!.resident!<{error?:string}>(id,live?'enqueue':'start',{token,goal:instruction})
+        if(result.error)warn(result.error)
+        else{write('');drafts.current.delete(id)}
+      }
       open('computer')
       return
     }
@@ -626,6 +634,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
               </span>
             </button>
           )}
+          {id&&getDesktopBridge()?.resident&&<ResidentStatus key={id} bot={id} tr={tr} show={()=>open('computer')}/>}
           {icon(headings.tasks,<ListChecks/>,()=>open(panel==='tasks'?null:'tasks'),panel==='tasks')}
           {canBrowse &&
             icon(headings.live, <PanelsTopLeft />, () => open(panel === 'live' ? null : 'live'), panel === 'live')}
@@ -1038,7 +1047,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
             {icon(tr('关闭', 'Close'), <X />, () => open(null))}
           </header>
           <section>
-            {panel==='computer'&&<Computer key={id} api={api} tr={tr} bot={id} refresh={refresh} initial={draft.replace(/^\/computer\s*/,'')}/>}
+            {panel==='computer'&&<Computer key={id} token={token} api={api} tr={tr} bot={id} refresh={refresh} initial={draft.replace(/^\/computer\s*/,'')}/>}
             {panel==='interactive'&&<RemoteBrowser key={id+remoteURL} api={api} tr={tr} root={root} refresh={refresh} start={remoteURL}
               initial={runs.find(r=>r.action.interactive&&active(r.status))?.id}/>}
             {panel==='tasks' && <TaskBoard token={token} bots={bots} api={api} tr={tr} fail={fail} refresh={refresh}

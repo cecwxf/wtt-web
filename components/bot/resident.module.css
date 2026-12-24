@@ -1,0 +1,32 @@
+.root,.root section,.root ol{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;color:var(--ink);font-size:13px;line-height:1.5;overflow-wrap:anywhere}
+.root{padding:16px 0}
+.row,.box,.tabs,.status,.root button,.root li{display:flex;align-items:center;gap:7px}
+.row,.tabs{flex-wrap:wrap}
+.row>span,.row>strong,.box textarea,.box input{flex:1;min-width:0}
+.box{padding:8px 10px;border:1px solid var(--line);border-radius:8px}
+.box:focus-within{border-color:var(--quiet)}
+.box textarea,.box input{background:none;color:inherit;outline:0;resize:vertical}
+.root button,.status{border-radius:7px;padding:7px 10px;transition:background .18s}
+.root button:disabled{opacity:.4}
+.root button:hover,.root [aria-pressed=true],.root li[data-current=true]{background:var(--hover)}
+.root .primary,.root .primary:hover{background:var(--ink);color:var(--bg)}
+.root small,.root summary{display:block;color:var(--quiet);font-size:12px}
+.root summary{cursor:pointer;padding:5px 0;border-top:1px solid var(--line)}
+.root output,.root li svg{color:#269d76}
+.root p{color:#ce644a}
+.text,.root b{white-space:pre-wrap}
+.root ol{list-style:none;padding:0;margin:0;gap:3px}
+.root li{border-radius:6px;padding:5px 8px;animation:enter .2s ease-out}
+.root li>span,.root li svg{width:18px;text-align:center;flex:none}
+.root b{display:block;font-weight:500}
+.progress{height:3px;background:var(--line)}
+.progress i{display:block;height:100%;background:#299a7b;transition:width .35s}
+.map{position:relative;aspect-ratio:1.6;background:var(--hover);margin:5px 0;border:1px solid var(--line);border-radius:7px;overflow:hidden}
+.map button{position:absolute;justify-content:center;overflow:hidden;white-space:nowrap;font-size:10px;min-height:0;padding:0;background:var(--bg);border:1px solid var(--line);border-radius:4px}
+.map button[data-active=true]{outline:2px solid #299a7b;outline-offset:-2px}
+.status span{font-size:12px}
+.status i{background:#299a7b;border-radius:50%;width:6px;height:6px}
+.spin{animation:turn 1s linear infinite}
+@keyframes turn{to{transform:rotate(360deg)}}
+@keyframes enter{from{opacity:0;transform:translateY(3px)}}
+@media(prefers-reduced-motion:reduce){.root *{animation:none!important;transition:none!important}}
