@@ -6,6 +6,7 @@ import dynamic from 'next/dynamic'
 import { getDesktopBridge, isDesktop } from '@/lib/desktop'
 import LiveBrowser, { type Flight, type Launch } from './live-browser'
 import {browserRoute} from './browser-route'
+import {directoryQuery,officialSite} from './official-site'
 import { useRouter } from 'next/navigation'
 import useSWR, {mutate} from 'swr'
 import ReactMarkdown from 'react-markdown'
@@ -160,6 +161,11 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
   const [browserKey,setBrowserKey]=useState('')
   const [flight,setFlight]=useState<Flight>()
   const [query,setQuery]=useState<string>()
+  const [candidate,offer]=useState<Awaited<ReturnType<typeof officialSite>>>()
+  const [fallback,useFallback]=useState(false)
+  function changeQuery(value?:string){
+    setQuery(value);offer(undefined);useFallback(false)
+  }
   const running=flight && ['running','approval','paused'].includes(flight.progress.phase)?flight:undefined
   const owner=running?.bot || launch?.bot
   const [localResults, setLocalResults] = useState<Record<string,string>>({})
@@ -315,7 +321,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
     search('')
   }
   function choose(next = '') {
-    setQuery(undefined)
+    changeQuery()
     if (id && draft) drafts.current.set(id, draft)
     else if (id) drafts.current.delete(id)
     open(null)
@@ -359,9 +365,18 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
     if(route){
       if(owner) return warn(tr('已有浏览器任务，请先完成或停止','Another browser task is active'))
       if(draft.length>1200 || (attachment?.content.length||0)>8000) return warn(tr('浏览器指令最多 1200 字，参考附件最多 8000 字','Browser limit: 1200 characters, 8000 in attachments'))
-      if(!route.address && !searchTerm) return setQuery(route.query)
-      const address=route.address || 'https://html.duckduckgo.com/html/?q='+encodeURIComponent(searchTerm!)
-      setQuery(undefined)
+      if(!route.address && !searchTerm) return changeQuery(route.query)
+      if(!route.address && searchTerm && !candidate && !fallback && directoryQuery(searchTerm)){
+        lock(true)
+        try{
+          const result=await officialSite(searchTerm)
+          if(result) offer(result)
+          else useFallback(true)
+        }catch{useFallback(true)}finally{lock(false)}
+        return
+      }
+      const address=route.address || candidate?.address || 'https://html.duckduckgo.com/html/?q='+encodeURIComponent(searchTerm!)
+      changeQuery()
       setFlight(undefined)
       const key=crypto.randomUUID()
       setBrowserKey(key)
@@ -743,9 +758,10 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
           ) : (
             <div className={s.composer}>
               {query!==undefined && <div className={s.activity}>
-                <Search size={15}/><input aria-label={tr('搜索内容','Search query')} maxLength={120} value={query} onChange={e=>setQuery(e.target.value)} onKeyDown={e=>{if(e.key==='Enter' && !e.nativeEvent.isComposing && query.trim()) void send(query.trim())}}/>
-                <button disabled={!query.trim()} onClick={()=>void send(query.trim())}>{tr('搜索','Search')} · DuckDuckGo</button>
-                {icon(tr('取消','Cancel'),<X/>,()=>setQuery(undefined))}
+                <Search size={15}/><input disabled={busy} aria-label={tr('搜索内容','Search query')} maxLength={120} value={query} onChange={e=>changeQuery(e.target.value)} onKeyDown={e=>{if(e.key==='Enter' && !e.nativeEvent.isComposing && query.trim()) void send(query.trim())}}/>
+                <button disabled={!query.trim()||busy} onClick={()=>void send(query.trim())}>{candidate?tr('打开','Open')+' · '+new URL(candidate.address).hostname:tr('搜索','Search')+' · '+(directoryQuery(query)&&!fallback?'Wikidata':'DuckDuckGo')}</button>
+                {icon(tr('取消','Cancel'),<X/>,()=>changeQuery())}
+                {candidate && <div className={s.review}><span>{candidate.label} · {candidate.source}</span><button onClick={()=>{offer(undefined);useFallback(true)}}>DuckDuckGo</button></div>}
               </div>}
               {owner && <div className={s.activity} data-phase={running?.progress.phase || 'running'}>
                 <button className={s.activityTitle} onClick={()=>open(panel==='live'?null:'live')}>
@@ -820,7 +836,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                   placeholder={controlling?tr('追加指令…','Update task…'):b ? tr('发消息给 ', 'Message ') + b.name : ''}
                   value={draft}
                   disabled={!b || busy}
-                  onChange={(e) => {setQuery(undefined);write(e.target.value)}}
+                  onChange={(e) => {changeQuery();write(e.target.value)}}
                   onKeyDown={(e) => {
                     if (
                       e.key === 'Enter' &&

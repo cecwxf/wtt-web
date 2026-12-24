@@ -21,7 +21,7 @@ type Page = {
   links: string[]
   fields: { id: number; kind: string; label: string; options: string[] }[]
 }
-type View = { ticket: string; page: Page; blocked?: boolean; recovering?: boolean }
+type View = { ticket: string; page: Page; blocked?: boolean; challenge?:boolean; recovering?: boolean }
 type Decision = {
   kind:
     | 'open'
@@ -254,10 +254,12 @@ export function createPilot(
             continue
           }
           update(tr('查看当前页面', 'Reading page'))
-          const view = await command<View>('observe', { key })
+          const wanted=goal.match(/(?:前\s*|\b(?:first|top)\s+)([1-9]\d?|[一二三四五六七八九十])(?=\s*(?:本|行|条|件|款|项|个|名|\b))/i)?.[1]
+          const count = wanted && /price|价格|标价|售价/i.test(goal) ? Number(wanted)||'一二三四五六七八九十'.indexOf(wanted)+1 : 0
+          const view = await command<View>('observe', { key,count })
           if (stale()) continue
           if (view.blocked) {
-            pause(tr('登录、敏感或不可用页面，请手动操作', 'Restricted or unavailable page. Take over.'))
+            pause(view.challenge?tr('网站要求人机验证，请手动完成后继续','Complete verification before resuming'):tr('登录、敏感或不可用页面，请手动操作', 'Restricted or unavailable page. Take over.'))
             continue
           }
           if (view.recovering) {
@@ -273,6 +275,10 @@ export function createPilot(
             continue
           }
           if (searchSite) {
+            if(!view.page.links.some(label=>label.includes(' · '))){
+              pause(tr('没有可核对的搜索结果，请检查页面后继续','No verifiable search results. Review the page to continue.'))
+              continue
+            }
             view.page.fields = []
             view.page.buttons = []
             view.page.downloads = []
@@ -349,6 +355,10 @@ export function createPilot(
           requested = false
           if (stale()) continue
           const d = response.decision
+          if(d?.kind==='finish' && /未通过浏览器|无法.{0,15}(?:确认|验证|完成|获取)|could not verify|unable to verify/i.test(d.note)){
+            pause(d.note)
+            continue
+          }
           if (!d) {
             if (output)
               remember(
