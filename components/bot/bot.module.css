@@ -803,14 +803,12 @@
   display: none;
 }
 @media (max-width: 1100px) {
-  .panel {
-    position: absolute;
-    inset: 0 0 0 auto;
-    box-shadow: -8px 0 22px #00000009;
-  }
   .roster {
     width: 245px;
   }
+  .app[data-panel='true'] .roster { display: none; }
+  .app[data-panel='true'] .stream { padding-inline: 16px; }
+  .app[data-panel='true'] .chat footer { padding-inline: 14px; }
 }
 @media (max-width: 760px) {
   .roster {
@@ -839,6 +837,8 @@
     padding: 0 9px;
   }
   .panel {
+    position: absolute;
+    inset: 0;
     width: 100%;
   }
   .chat footer {

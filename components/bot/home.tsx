@@ -411,6 +411,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
     <main
       className={s.app}
       data-folded={compact}
+      data-panel={!!panel && panel !== 'search'}
       onKeyDown={(e) => {
         if (e.key === 'Escape') {
           open(null)
@@ -470,7 +471,12 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
       </aside>
       <section className={s.chat}>
         <header>
-          <span className={s.fold}>{icon(tr('切换侧栏', 'Toggle sidebar'), <PanelLeft />, () => collapse(!compact))}</span>
+          <span className={s.fold}>{icon(tr('切换侧栏', 'Toggle sidebar'), <PanelLeft />, () => {
+            if (panel && panel !== 'search' && matchMedia('(max-width: 1100px)').matches) {
+              open(null)
+              collapse(false)
+            } else collapse(!compact)
+          })}</span>
           <span className={s.mobile}>{icon(tr('Bot 名册', 'Bots'), <Menu />, () => menu(true))}</span>
           {b && (
             <button className={s.identity} onClick={() => open('settings')}>
@@ -752,10 +758,13 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                 {icon(headings.skills, <Bookmark />, () => open('skills'), panel === 'skills')}
                 {execution !== 'agent' && !goal && icon(tr('浏览网页', 'Browse page'),<Globe2/>,()=>{
                   const el = composer.current
+                  if (draft.includes('https://')) {
+                    el?.focus()
+                    return
+                  }
                   const value = draft.trim() ? draft + ' ' : tr('浏览并总结 ', 'Open and summarize ')
-                  const suffix = draft.includes('https://') ? '' : 'https://'
-                  write(value + suffix)
-                  requestAnimationFrame(()=>{ el?.focus(); el?.setSelectionRange(value.length, value.length+suffix.length) })
+                  write(value + 'https://')
+                  requestAnimationFrame(()=>{ el?.focus(); el?.setSelectionRange(value.length, value.length+8) })
                 },draft.includes('https://'))}
                 {!goal && (
                   <label className={s.mode}>
@@ -894,7 +903,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                     }
                   }}>
                     <div className={s.stepName}>
-                      {item.shot ? <Globe2 size={15}/> : i === detail.steps.length-1 && active(detail.status) ? <Clock3 size={15}/> : <Check size={15}/>}
+                      {item.shot ? <Globe2 size={15}/> : ['failed','unavailable','cancelled'].includes(item.name) ? <X size={15}/> : i === detail.steps.length-1 && active(detail.status) ? <Clock3 size={15}/> : <Check size={15}/>}
                       {labels[item.name] || item.name}
                       <time>{item.at && clock(item.at)}</time>
                     </div>
