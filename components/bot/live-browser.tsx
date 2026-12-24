@@ -24,6 +24,8 @@ import s from './bot.module.css'
 type Field = { id: number; label: string; kind: string; options: string[] }
 type Snapshot = { ticket: string; revision: number; fields: Field[] }
 type Plan = Snapshot & { actions: { id: number; value: string }[] }
+export type Launch={key:string;bot:string;goal:string;address:string;reference:string}
+export type Flight={bot:string;task:ReturnType<typeof createPilot>;progress:Progress}
 
 export default function LiveBrowser({
   id,
@@ -35,7 +37,13 @@ export default function LiveBrowser({
   last,
   onResult,
   onActivity,
+  launch,
+  onFlight,
+  onFailure,
 }: {
+  launch?:Launch
+  onFlight:(snapshot:Flight)=>void
+  onFailure:(message:string)=>void
   onActivity: (id:string,goal:string,activity:string)=>void
   last?: { id: string; status: string }
   onResult: (id: string, answer: string) => void
@@ -58,6 +66,7 @@ export default function LiveBrowser({
   const [pending, wait] = useState(false)
   const [clearing, clear] = useState(false)
   const pilot = useRef<ReturnType<typeof createPilot>>()
+  const auto = useRef(!!launch)
   const [progress, track] = useState<Progress>()
   const [expanded, expand] = useState(false)
   const [mode, switchMode] = useState<'agent' | 'form'>('agent')
@@ -90,7 +99,7 @@ export default function LiveBrowser({
       halt()
     }
   }, [])
-  function start() {
+  function start(fromChat=false) {
     if (!ready || engaged || !status) return
     if (!agent) return void review()
     const task = createPilot(
@@ -102,22 +111,26 @@ export default function LiveBrowser({
       tr,
       (p) => {
         track(p)
-        if(task.id) onActivity(task.id,goal,p.lines.at(-1) || '')
+        onFlight({bot:id,task,progress:p})
+        if(task.id) onActivity(task.id,task.goal,p.lines.at(-1) || '')
         if (p.phase === 'done') onResult(task.id, p.answer)
       },
       refresh,
+      fromChat && launch ? {reference:launch.reference}:undefined
     )
     pilot.current = task
     say('')
     expand(false)
-    track({
+    const first:Progress={
       phase: 'running',
       step: 0,
       limit: 12,
       lines: [tr('准备浏览', 'Preparing')],
       answer: '',
       proposal: '',
-    })
+    }
+    track(first)
+    onFlight({bot:id,task,progress:first})
     void task.run()
   }
   const error = tr(
@@ -125,6 +138,24 @@ export default function LiveBrowser({
     'Check the HTTPS address and computer connection.',
   )
   const changed = tr('页面已变化，请核对网页后重新分析。', 'Page changed. Review the page and try again.')
+  useEffect(()=>{
+    if (!launch) return
+    let disposed=false
+    const timer=setTimeout(()=>{
+      if(disposed)return
+      void visit(launch.address)
+      setGoal(launch.goal)
+    },0)
+    const timeout=setTimeout(()=>{if(auto.current) onFailure(error)},30000)
+    return ()=>{disposed=true;clearTimeout(timer);clearTimeout(timeout)}
+    // One launch per keyed runtime; other renders only update its view.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[])
+  useEffect(()=>{
+    if(!auto.current || !ready || !status?.revision || !agent || !tab) return
+    auto.current=false
+    start(true)
+  })
 
   useEffect(() => {
     active.current = ''
@@ -160,6 +191,7 @@ export default function LiveBrowser({
           setTab('')
           setStatus(undefined)
           say(error)
+          if(auto.current) onFailure(error)
         }
       }
     }
@@ -203,6 +235,7 @@ export default function LiveBrowser({
       }
     } catch {
       say(error)
+      if(auto.current) onFailure(error)
     }
   }
   async function forget() {

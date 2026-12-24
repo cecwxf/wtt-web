@@ -4,9 +4,10 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useSession } from 'next-auth/react'
 import dynamic from 'next/dynamic'
 import { getDesktopBridge, isDesktop } from '@/lib/desktop'
-import LiveBrowser from './live-browser'
+import LiveBrowser, { type Flight, type Launch } from './live-browser'
+import {browserRoute} from './browser-route'
 import { useRouter } from 'next/navigation'
-import useSWR from 'swr'
+import useSWR, {mutate} from 'swr'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import {
@@ -155,6 +156,12 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
   const [selected, select] = useState('')
   const [panel, show] = useState<Panel>(null)
   const [address, setAddress] = useState('')
+  const [launch,launchTask]=useState<Launch>()
+  const [browserKey,setBrowserKey]=useState('')
+  const [flight,setFlight]=useState<Flight>()
+  const [query,setQuery]=useState<string>()
+  const running=flight && ['running','approval','paused'].includes(flight.progress.phase)?flight:undefined
+  const owner=running?.bot || launch?.bot
   const [localResults, setLocalResults] = useState<Record<string,string>>({})
   const [browserState, setBrowserState] = useState<Record<string,{goal:string;activity:string}>>({})
   const [focus, inspect] = useState('')
@@ -202,6 +209,8 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
   })
   const bots = roster.data?.bots || []
   const id = selected || bots[0]?.id
+  const controlling=!!running && running.bot===id
+  const runtime=owner || id
   useEffect(() => {
     if (!selected && id) select(id)
   }, [selected, id])
@@ -295,6 +304,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
     }
   }, [draft, id])
   function open(next: Panel, run?: Run) {
+    if(next==='live' && owner && owner!==id) choose(owner)
     setAddress('')
     setJump('')
     expand(false)
@@ -305,6 +315,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
     search('')
   }
   function choose(next = '') {
+    setQuery(undefined)
     if (id && draft) drafts.current.set(id, draft)
     else if (id) drafts.current.delete(id)
     open(null)
@@ -336,8 +347,33 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
       lock(false)
     }
   }
-  async function send() {
+  async function send(searchTerm?:string) {
+    if(controlling && running && draft.trim()){
+      if(attachment || goal || !running.task.revise(draft)) return warn(tr('只能追加文字，总指令不超过 1200 字','Text updates only, 1200 characters total'))
+      write('')
+      drafts.current.delete(id)
+      return
+    }
     if (!draft.trim() || live || busy || !b || (goal && (!group || attachment)) || (execution === 'agent' && attachment)) return
+    const route=canBrowse && getDesktopBridge()?.liveBrowser?.chat && !goal && execution!=='agent' && browserRoute(draft)
+    if(route){
+      if(owner) return warn(tr('已有浏览器任务，请先完成或停止','Another browser task is active'))
+      if(draft.length>1200 || (attachment?.content.length||0)>8000) return warn(tr('浏览器指令最多 1200 字，参考附件最多 8000 字','Browser limit: 1200 characters, 8000 in attachments'))
+      if(!route.address && !searchTerm) return setQuery(route.query)
+      const address=route.address || 'https://html.duckduckgo.com/html/?q='+encodeURIComponent(searchTerm!)
+      setQuery(undefined)
+      setFlight(undefined)
+      const key=crypto.randomUUID()
+      setBrowserKey(key)
+      launchTask({key,bot:id,address,goal:draft.trim(),reference:attachment?.content||''})
+      open('live')
+      write('')
+      drafts.current.delete(id)
+      attach(undefined)
+      pin.current=true
+      return
+    }
+    if(launch?.bot===id) return
     await act(async () => {
       await api(root + '/send', 'POST', {
         prompt: draft,
@@ -611,14 +647,17 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                       </div>
                     ) : r.status === 'cancelled' ? (
                       <small>{labels.cancelled}</small>
-                    ) : r.steps[0]?.name==='browser_agent' ? (
+                    ) : r.steps[0]?.name==='browser_agent' && !r.answer ? (
                       r.status==='done' && <div className={s.localAnswer}>{localResults[r.id] || tr('浏览完成，结果仅在当次窗口显示。','Finished. Results were shown in the original window only.')}</div>
                     ) : r.artifact?.name ? (
+                      <>
+                      {r.steps[0]?.name==='browser_agent' && <div className={s.localAnswer}>{r.answer}</div>}
                       <button className={s.file} onClick={() => open('file', r)}>
                         <FileText size={20} />
                         {r.artifact.name}
                         <ChevronRight size={16} />
                       </button>
+                      </>
                     ) : (
                       r.steps[0]?.name === 'form_plan' && r.status === 'done'
                         ? <small>{tr('已完成表单分析，未自动提交。', 'Form reviewed. Nothing submitted.')}</small>
@@ -703,6 +742,26 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
             <div className={s.center}>{labels.plan}</div>
           ) : (
             <div className={s.composer}>
+              {query!==undefined && <div className={s.activity}>
+                <Search size={15}/><input aria-label={tr('搜索内容','Search query')} maxLength={120} value={query} onChange={e=>setQuery(e.target.value)} onKeyDown={e=>{if(e.key==='Enter' && !e.nativeEvent.isComposing && query.trim()) void send(query.trim())}}/>
+                <button disabled={!query.trim()} onClick={()=>void send(query.trim())}>{tr('搜索','Search')} · DuckDuckGo</button>
+                {icon(tr('取消','Cancel'),<X/>,()=>setQuery(undefined))}
+              </div>}
+              {owner && <div className={s.activity} data-phase={running?.progress.phase || 'running'}>
+                <button className={s.activityTitle} onClick={()=>open(panel==='live'?null:'live')}>
+                  <Globe2 size={16}/><span aria-live="polite">{!controlling && owner!==id?bots.find(item=>item.id===owner)?.name+' · ':''}
+                  {running?.progress.lines.at(-1)||tr('正在打开网站','Opening site')}</span>
+                  {running && <small>{running.progress.step}/{running.progress.limit}</small>}
+                </button>
+                {running && controlling && (running.progress.phase==='paused' ?
+                  icon(tr('继续浏览','Resume'),<Play/>,()=>{open('live');running.task.resume()}) :
+                  icon(tr('接管','Take over'),<Pause/>,()=>{running.task.pause();open('live')}))}
+                {icon(tr('停止任务','Stop task'),<Square/>,()=>{running?.task.stop();launchTask(undefined);setFlight(undefined);open(null)})}
+                {controlling && running?.progress.proposal && <div className={s.review}>
+                  <span>{running.progress.proposal}</span>
+                  <button onClick={()=>{open('live');running.task.accept()}}>{tr('确认','Confirm')}</button>
+                </div>}
+              </div>}
               {goal && (
                 <select
                   className={s.goal}
@@ -757,10 +816,10 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                   rows={1}
                   ref={composer}
                   maxLength={12000}
-                  placeholder={b ? tr('发消息给 ', 'Message ') + b.name : ''}
+                  placeholder={controlling?tr('追加指令…','Update task…'):b ? tr('发消息给 ', 'Message ') + b.name : ''}
                   value={draft}
                   disabled={!b || busy}
-                  onChange={(e) => write(e.target.value)}
+                  onChange={(e) => {setQuery(undefined);write(e.target.value)}}
                   onKeyDown={(e) => {
                     if (
                       e.key === 'Enter' &&
@@ -769,7 +828,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                       !matchMedia('(pointer: coarse)').matches
                     ) {
                       e.preventDefault()
-                      void send()
+                      void send(query?.trim())
                     }
                   }}
                 />
@@ -804,7 +863,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                     </select>
                   </label>
                 )}
-                {live ? (
+                {live && !controlling ? (
                   <button
                     className={s.send}
                     disabled={busy}
@@ -822,7 +881,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                     className={s.send}
                     disabled={!draft.trim() || busy || !b || (goal && (!group || !!attachment))}
                     aria-label={tr('发送', 'Send')}
-                    onClick={() => void send()}
+                    onClick={() => void send(query?.trim())}
                   >
                     <ArrowUp size={19} />
                   </button>
@@ -832,8 +891,31 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
           )}
         </footer>
       </section>
-      {panel && panel !== 'search' && (
-        <aside className={s.panel} data-large={expanded} data-live={panel === 'live'}>
+      {(owner || (panel==='live' && canBrowse)) && <aside className={s.panel} data-large={expanded} data-live="true" data-hidden={panel!=='live'}>
+        <header>
+          <strong>{headings.live}</strong>
+          {icon(tr('切换全屏','Toggle full screen'),expanded?<Minimize2/>:<Maximize2/>,()=>expand(!expanded))}
+          {icon(owner?tr('收起浏览器','Hide browser'):tr('关闭','Close'),<X/>,()=>open(null))}
+        </header>
+        <section className={s.live}>
+          <LiveBrowser key={runtime+browserKey} id={runtime} tr={tr} api={api}
+            refresh={async()=>{await Promise.all([mutate(['bot',token,runtime]),updateRoster()])}}
+            busy={id===runtime && live} address={address} last={id===runtime?last:undefined}
+            launch={launch}
+            onFailure={message=>{launchTask(undefined);open(null);warn(message);if(launch) drafts.current.set(launch.bot,launch.goal)}}
+            onFlight={snapshot=>{
+              setFlight(snapshot)
+              if(['done','failed','stopped'].includes(snapshot.progress.phase)){
+                launchTask(undefined)
+                if(snapshot.progress.phase==='failed') warn(snapshot.progress.lines.at(-1)||'')
+              }
+            }}
+            onActivity={(rid,goal,activity)=>setBrowserState(prev=>({...prev,[rid]:{goal,activity}}))}
+            onResult={(rid,answer)=>setLocalResults(prev=>({...prev,[rid]:answer}))} />
+        </section>
+      </aside>}
+      {panel && panel !== 'search' && panel!=='live' && (
+        <aside className={s.panel} data-large={expanded}>
           <header>
             <strong>{headings[panel]}</strong>
             {icon(tr('切换全屏', 'Toggle full screen'), expanded ? <Minimize2 /> : <Maximize2 />, () =>
@@ -841,10 +923,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
             )}
             {icon(tr('关闭', 'Close'), <X />, () => open(null))}
           </header>
-          <section className={panel === 'live' ? s.live : undefined}>
-            {panel === 'live' && canBrowse && <LiveBrowser key={id} id={id} tr={tr} api={api} refresh={refresh} busy={live} address={address} last={last}
-              onActivity={(rid,goal,activity)=>setBrowserState(prev=>({...prev,[rid]:{goal,activity}}))}
-              onResult={(rid,answer)=>setLocalResults(prev=>({...prev,[rid]:answer}))} />}
+          <section>
             {(panel === 'new' || (panel === 'settings' && b)) && (
               <ProfileForm
                 key={panel + id}
@@ -1058,13 +1137,19 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
               <>
                 <button
                   className={s.line}
-                  onClick={() => {
-                    const a = document.createElement('a')
-                    a.href = URL.createObjectURL(
-                      new Blob([detail.answer], { type: 'text/plain;charset=utf-8' }),
-                    )
+                  onClick={async () => {
                     const name = detail.artifact.name!
-                    a.download = /\.(txt|md|csv|json)$/i.test(name) ? name : name + '.txt'
+                    const a = document.createElement('a')
+                    let blob=new Blob([detail.artifact.content||detail.answer],{type:'text/plain;charset=utf-8'})
+                    if(/\.xlsx$/i.test(name)){
+                      try{
+                        const response=await fetch(CLIENT_WTT_API_BASE+'/bot'+root+'/runs/'+detail.id+'/workbook',{headers:{Authorization:'Bearer '+token}})
+                        if(!response.ok) throw Error(tr('下载失败','Download failed'))
+                        blob=await response.blob()
+                      }catch(e){fail(e);return}
+                    }
+                    a.href=URL.createObjectURL(blob)
+                    a.download = /\.(txt|md|csv|json|xlsx)$/i.test(name) ? name : name + '.txt'
                     a.click()
                     setTimeout(() => URL.revokeObjectURL(a.href), 3000)
                   }}
@@ -1072,7 +1157,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                   <Download size={16} />
                   {detail.artifact.name}
                 </button>
-                <Markdown text={detail.answer} />
+                <Markdown text={detail.artifact.content||detail.answer} />
               </>
             )}
           </section>
