@@ -1,0 +1,125 @@
+import { useEffect, useRef, useState } from 'react'
+import { ArrowLeft, ArrowUp, Users, Square } from 'lucide-react'
+import useSWR from 'swr'
+import ReactMarkdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
+import Face from './face'
+import { active, clock, stages, type Api, type Summary, type Tr } from './model'
+import s from './bot.module.css'
+
+export type Room = { id: string; name: string; members: string[]; updated: string }
+type Reply = { bot: string; name: string; avatar: number; run: string; status: string; answer: string }
+type Turn = { id: string; prompt: string; created: string; replies: Reply[] }
+type History = Room & { turns: Turn[]; more: boolean }
+const pending = (r: Reply) => active(r.status) || r.status === 'deferred'
+const running = (data?: History) => data?.turns.at(-1)?.replies.some(pending)
+
+export function RoomChat({ room, bots, tr, token, api, back }: {
+  room: string; bots: Summary[]; token: string; api: Api; tr: Tr; back: () => void
+}) {
+  const url = '/rooms/' + room
+  const { data, error, mutate } = useSWR<History>(['bot-room', token, room], () => api(url), {
+    refreshInterval: current => running(current) ? 1400 : 0, dedupingInterval: 800,
+  })
+  const [targets, select] = useState<string[]>([])
+  const [draft, write] = useState('')
+  const [sending, lock] = useState(false)
+  const [failure, fail] = useState('')
+  const [older, prepend] = useState<Turn[]>([])
+  const [more, setMore] = useState(true)
+  const [loading, load] = useState(false)
+  const stream = useRef<HTMLDivElement>(null)
+  const pinned = useRef(true)
+  const request = useRef({ key: '', id: '' })
+  const labels = stages(tr)
+  const members = bots.filter(b => data?.members.includes(b.id))
+  const canSend = data && members.length && !sending && !running(data) && draft.trim()
+  const turns = [...older, ...(data?.turns || [])]
+  useEffect(() => {
+    const el = stream.current
+    if (el && pinned.current) el.scrollTop = el.scrollHeight
+  }, [data])
+  async function history() {
+    const el = stream.current
+    if (!el || loading || !turns.length) return
+    load(true)
+    try {
+      const page = await api<History>(url + '?before=' + encodeURIComponent(turns[0].created))
+      const height = el.scrollHeight
+      prepend([...page.turns, ...older])
+      setMore(page.more)
+      requestAnimationFrame(() => { el.scrollTop += el.scrollHeight - height })
+    } catch (e) { fail(String(e)) } finally { load(false) }
+  }
+  async function send() {
+    if (!canSend) return
+    const recipients = targets.length ? targets : members.map(b => b.id)
+    const key = JSON.stringify([draft, recipients])
+    if (request.current.key !== key) request.current = { key, id: crypto.randomUUID() }
+    lock(true)
+    fail('')
+    try {
+      await api(url + '/send', 'POST', { prompt: draft, targets: recipients, request_id: request.current.id })
+      request.current.key = ''
+      pinned.current = true
+      write('')
+      select([])
+      await mutate()
+    } catch (e) { fail(String(e)); void mutate().catch(() => {}) } finally { lock(false) }
+  }
+  return <section className={s.chat}>
+    <header>
+      <button className={s.icon} onClick={back} aria-label={tr('返回群聊','Back to groups')}><ArrowLeft /></button>
+      <Users size={17} /><strong className="truncate">{data?.name}</strong><small>{members.length} Bot</small>
+    </header>
+    <div className={s.stream} ref={stream} onScroll={e => {
+      const el = e.currentTarget
+      pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 64
+    }}>
+      {data?.more && more && <button className={s.history} disabled={loading} onClick={history}>{tr('更早消息','Earlier messages')}</button>}
+      {!turns.length && <div className={s.welcome}>
+        <div className={s.row}>{members.slice(0, 4).map(b => <Face key={b.id} index={b.avatar} />)}</div>
+        <h1>{data?.name || (error ? '' : tr('加载中…','Loading…'))}</h1>
+        <p>{members.map(b => b.name).join(' · ')}</p>
+      </div>}
+      {turns.map(t => <article key={t.id}>
+        <time>{clock(t.created)}</time>
+        <div className={s.question}>{t.prompt}</div>
+        {t.replies.map(r => <div key={r.run} className={s.reply}>
+          <Face index={r.avatar} status={r.status} size={32} />
+          <div className={s.body}>
+            <b>{r.name}</b>{r.status !== 'done' && <small> · {r.status === 'removed' ? tr('已移除','Removed') : labels[r.status] || r.status}</small>}
+            {r.answer && <div className={s.markdown}><ReactMarkdown remarkPlugins={[remarkGfm]} components={{img: () => null}}>{r.answer}</ReactMarkdown></div>}
+          </div>
+          {pending(r) && <button className={s.icon} aria-label={tr('停止 ','Stop ') + r.name} onClick={async () => {
+            try { await api('/' + r.bot + '/runs/' + r.run + '/cancel', 'POST'); await mutate() }
+            catch (e) { fail(String(e)) }
+          }}><Square size={14}/></button>}
+        </div>)}
+      </article>)}
+    </div>
+    <footer>
+      {(failure || error) && <div role="alert">{failure || error?.message}</div>}
+      <div className={s.composer}>
+        <div className={s.audience}>
+          <button disabled={sending} aria-pressed={!targets.length} onClick={() => select([])}>@{tr('全部','All')}</button>
+          {members.map(b => <button key={b.id} aria-pressed={targets.includes(b.id)} disabled={sending}
+            onClick={() => select(targets.includes(b.id) ? targets.filter(id => id !== b.id) : [...targets, b.id])}>
+            <Face index={b.avatar} size={18} />{b.name}
+          </button>)}
+        </div>
+        <div className={s.input}>
+          <textarea value={draft} maxLength={12000} disabled={sending} rows={2} aria-label={tr('群消息','Group message')}
+            placeholder={tr('发消息给 ','Message ') + (data?.name || '')} onChange={e => write(e.target.value)}
+            onKeyDown={e => {
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !matchMedia('(pointer: coarse)').matches) {
+                e.preventDefault()
+                void send()
+              }
+            }} />
+          <button className={s.send} disabled={!canSend} aria-label={tr('发送','Send')} onClick={send}><ArrowUp size={18}/></button>
+        </div>
+      </div>
+    </footer>
+  </section>
+}

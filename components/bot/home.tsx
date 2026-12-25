@@ -60,6 +60,7 @@ import { withoutChatPassword } from './private-login'
 import { active, Api, clock, Directory, Profile, Run, stages, Summary, Timeline, Tr } from './model'
 import Face from './face'
 import { Groups } from './groups'
+import { RoomChat, type Room } from './room'
 import { ProfileForm, RoutineForm } from './forms'
 import s from './bot.module.css'
 
@@ -185,6 +186,20 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
   const labels = stages(tr)
   const [selected, select] = useState('')
   const [panel, show] = useState<Panel>(null)
+  const [room, setRoomId] = useState(() => {
+    const rid = new URLSearchParams(location.search).get('bot_room') || ''
+    return /^[a-f0-9-]{36}$/.test(rid) ? rid : ''
+  })
+  function setRoom(next: string) {
+    if (next === room) return
+    const params = new URLSearchParams(location.search)
+    if (next) {
+      params.set('bot_room', next)
+      params.delete('run_id')
+    } else params.delete('bot_room')
+    setRoomId(next)
+    router.replace(location.pathname + '?' + params, { scroll: false })
+  }
   const [address, setAddress] = useState('')
   type Slot={launch?:Launch;flight?:Flight;key?:string}
   const [slots,setSlots]=useState<Record<string,Slot>>({})
@@ -265,6 +280,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
     refreshInterval: (data) => (data?.bots.some((b) => active(b.status)) ? 5000 : 30000),
   })
   const bots = roster.data?.bots || []
+  const rooms = useSWR<Room[]>(['bot-rooms', token], () => api('/rooms'))
   const id = selected || bots[0]?.id
   const initialLink=useRef(false)
   useEffect(()=>{
@@ -292,7 +308,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
     if (!selected && id) select(current=>current||id)
   }, [selected, id])
   const root = '/' + id
-  const timeline = useSWR<Timeline>(id ? ['bot', token, id] : null, () => api(root))
+  const timeline = useSWR<Timeline>(id && !room ? ['bot', token, id] : null, () => api(root))
   const directory = useSWR<Directory>(
     panel === 'groups' || panel === 'newGroup' || panel === 'settings' || panel === 'new' || panel === 'work' || timeline.data?.profile.agent ? ['bot-directory', token] : null,
     () => api('/directory'),
@@ -338,7 +354,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
   useEffect(()=>{accessUpdate.current={refresh,accessError}},[refresh,accessError])
   useEffect(()=>{
     const bridge=getDesktopBridge()
-    if(!bridge?.onBotAccess || !id) return
+    if(!bridge?.onBotAccess || !id || room) return
     const off=bridge.onBotAccess(state=>{
       if(state.bot!==id)return
       setAccess(state.run ? state : undefined)
@@ -351,7 +367,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
       setAccess(undefined)
       void bridge.revokeBotAccess?.(id).catch(()=>{})
     }
-  },[id,token])
+  },[id,token,room])
   function changeAccess(next:boolean){
     setAsk(next)
     if(next) void getDesktopBridge()?.revokeBotAccess?.(id).catch(fail)
@@ -360,12 +376,14 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
     lastStatus = last?.status
   const sleeping=last?.steps.at(-1)?.name==='cloud_sleep'
   useEffect(() => {
+    if (room) return
     if (summary?.unread && !document.hidden)
       void api(root + '/seen', 'POST')
         .then(() => updateRoster())
         .catch(fail)
     if (summary?.latest && (summary.latest !== lastId || summary.status !== lastStatus)) void updateTimeline()
   }, [
+    room,
     summary?.latest,
     summary?.updated,
     summary?.status,
@@ -432,7 +450,14 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
     warn('')
     search('')
   }
+  function visitRoom(next: string) {
+    if (autoRun || owner) return
+    open(null)
+    setRoom(next)
+    collapse(false)
+  }
   function choose(next = '') {
+    setRoom('')
     changeQuery()
     if (id && draft) drafts.current.set(id, draft)
     else if (id) drafts.current.delete(id)
@@ -451,6 +476,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
   function exit() {
     const params = new URLSearchParams(location.search)
     params.delete('bot')
+    params.delete('bot_room')
     router.replace(location.pathname + (params.size ? '?' + params : ''))
   }
   async function act(fn: () => Promise<void>) {
@@ -714,6 +740,11 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
             <button disabled={!!autoRun || !!owner} onClick={() => open('groups')}><Users size={17}/>{headings.groups}</button>
             <button disabled={!!autoRun || !!owner} onClick={() => open('newGroup')}><Plus size={15}/>{headings.newGroup}</button>
           </div>
+          {rooms.data?.filter(g => g.name.toLowerCase().includes(filter.toLowerCase())).map(g =>
+            <button key={g.id} aria-current={g.id === room} disabled={!!autoRun || !!owner} onClick={() => visitRoom(g.id)}>
+              <span className={s.roomIcon}><Users size={19}/></span>
+              <span><b>{g.name}</b><small>{g.members.length} Bot</small></span><time>{clock(g.updated)}</time>
+            </button>)}
           {bots
             .filter((item) =>
               (item.name + item.role + item.preview).toLowerCase().includes(filter.toLowerCase()),
@@ -721,7 +752,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
             .map((item) => (
               <button
                 key={item.id}
-                aria-current={item.id === id}
+                aria-current={!room && item.id === id}
                 disabled={busy}
                 onClick={() => choose(item.id)}
               >
@@ -744,6 +775,8 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
             ))}
         </nav>
       </aside>
+      {room ? <RoomChat key={room} room={room} bots={bots} token={token} api={api} tr={tr}
+        back={() => { setRoom(''); open('groups'); void rooms.mutate() }} /> :
       <section className={s.chat}>
         <header>
           <span className={s.fold}>{icon(tr('切换侧栏', 'Toggle sidebar'), <PanelLeft />, () => {
@@ -1234,7 +1267,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
             </div>
           )}
         </footer>
-      </section>
+      </section>}
       {runtimes.map(runtime=>{
         const {key,launch}=slots[runtime]||{}
         return <aside key={runtime} className={s.panel} data-large={expanded} data-live="true" data-hidden={panel!=='live'||runtime!==id}>
@@ -1276,7 +1309,9 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
           </header>
           <section>
             {(panel === 'groups' || panel === 'newGroup') && <Groups key={panel} token={token} bot={id || ''} tr={tr}
-              creating={panel === 'newGroup'} onNew={() => open('newGroup')} directory={directory.data} error={directory.error?.message} />}
+              creating={panel === 'newGroup'} onNew={() => open('newGroup')} directory={directory.data} error={directory.error?.message}
+              bots={bots} rooms={rooms.data || []} api={api} roomError={rooms.error?.message}
+              onRoom={next => { visitRoom(next); void rooms.mutate() }} />}
             {panel==='computer'&&<Computer key={id} token={token} api={api} tr={tr} bot={id} refresh={refresh} initial={draft.replace(/^\/computer\s*/,'')}/>}
             {panel==='interactive'&&<RemoteBrowser key={id+remoteURL} api={api} tr={tr} root={root} refresh={refresh} start={remoteURL}
               initial={runs.find(r=>r.action.interactive&&active(r.status))?.id}/>}
