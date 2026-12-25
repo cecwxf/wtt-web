@@ -227,7 +227,7 @@ export default function Resident({bot,initial,token,tr,refresh}:{bot:string;init
         <strong aria-live="polite">{label(t,tr)}</strong>
         <small>Mac · {t.diagram?'draw.io':t.readOnly?tr('只读','Read only'):t.cloud?tr('已操作 ','Steps ')+t.verified.length:t.verified.length+'/'+(t.verified.length+t.pending.length)}</small>
         {t.visualSite&&<button title={tr('查看应用','Show app')} aria-label={tr('查看应用','Show app')} onClick={()=>void run('showSite')}><Monitor size={16}/></button>}
-        {!idle&&getDesktopBridge()?.canvasBoard&&(t.cloud&&t.windowPid||t.diagram&&data?.diagramCheckpoint)&&!t.uncertain&&['scheduled','paused','review'].includes(t.phase)&&
+        {!idle&&!t.visualSite&&getDesktopBridge()?.canvasBoard&&(t.cloud&&t.windowPid||t.diagram&&data?.diagramCheckpoint)&&!t.uncertain&&['scheduled','paused','review'].includes(t.phase)&&
           <button title={tr('保存断点','Save checkpoint')} aria-label={tr('保存断点','Save checkpoint')} onClick={()=>void run('shelve')}><Bookmark size={16}/></button>}
         {idle?<button onClick={()=>void run('clear')}><X size={16}/></button>:
           <button title={tr('停止','Stop')} onClick={()=>void run('stop')}><Square size={15}/></button>}
