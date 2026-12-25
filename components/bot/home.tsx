@@ -60,6 +60,7 @@ import Face from './face'
 import { ProfileForm, RoutineForm } from './forms'
 import s from './bot.module.css'
 
+const WorkspaceTools=dynamic(()=>import('@/components/desktop/managed-agent-tools').then(m=>m.ManagedAgentTools),{ssr:false})
 const Hosts = dynamic(() =>
   import('@/components/desktop/account-hosts-panel').then((module) => module.AccountHostsPanel),
 )
@@ -203,7 +204,8 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
   const [notify,setNotify]=useState('')
   const [reading,setReading]=useState(false)
   const [library,setLibrary]=useState(false)
-  const [partial,setPartial]=useState(false)
+  const [savingChannel,saveChannel]=useState('')
+  const [refs,setRefs]=useState<{name:string;content:string;source?:string;partial?:boolean}[]>([])
   const [remoteURL,setRemoteURL]=useState('')
   const [filter, search] = useState('')
   const [error, warn] = useState('')
@@ -211,7 +213,18 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
   const [draft, write] = useState('')
   const [group, team] = useState('')
   const goal = /^\/goal( |$)/.test(draft.trimStart())
-  const [attachment, attach] = useState<{ name: string; content: string }>()
+  const attachment=refs[0]
+  const localFiles=refs.filter(x=>!x.source).map(({name,content})=>({name,content}))
+  const singleLocal=refs.length===localFiles.length && refs.length<=1
+  function append(items:typeof refs){
+    const next=[...refs,...items]
+    if(next.length>5||new Set(next.map(x=>x.name)).size!==next.length){
+      warn(tr('最多五份文件，文件名不能重复','Up to five distinct filenames'))
+      return false
+    }
+    setRefs(next)
+    return true
+  }
   const [older, prepend] = useState<Run[]>([])
   const [more, hasMore] = useState(true)
   const scroll = useRef<HTMLDivElement>(null)
@@ -286,7 +299,8 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
   const info = timeline.data
   const b = info?.profile
   const canBrowse = !!(b && roster.data?.paid && getDesktopBridge()?.liveBrowser)
-  const execution = goal ? 'auto' : mode==='cloud'||draft.trimStart().startsWith('/cloud ') ? 'cloud' : mode==='team'?'team':b?.agent ? mode : 'direct'
+  const execution = goal ? 'auto' : mode==='cloud'||draft.trimStart().startsWith('/cloud ') ? 'cloud' : mode==='agent'&&!b?.agent?'direct':mode
+  const autoTeam=execution==='auto'&&/^(?:请(?:用|让)?\s*)?(?:多\s*bot\s*协作|多智能体协作|bot team|team up)(?:[\s:：,，]|$)/i.test(draft.trim())
   const pickSource=!!(library && b?.knowledge && !goal && !['agent','cloud'].includes(execution))
   const sources=useSWR<{sources:{id:string;filename:string}[]}>(pickSource?['personal-kb',token]:null,
     ()=>readSource(''),{revalidateOnFocus:false,shouldRetryOnError:false})
@@ -392,11 +406,11 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
     open(null)
     select(next)
     setMode('auto')
-    setNotify('');setMembers([]);setMonitor('0:1');setPartial(false);setLibrary(false)
+    setNotify('');setMembers([]);setMonitor('0:1');setLibrary(false)
     write(drafts.current.get(next) || '')
     setAway(false)
     team('')
-    attach(undefined)
+    setRefs([])
     prepend([])
     hasMore(true)
     pin.current = true
@@ -427,11 +441,11 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
     show(file?'file':'steps')
   }
   async function queue(){
-    if(!draft.trim()||busy||goal||browserRoute(draft)||draft.trim().startsWith('/'))return
+    if(!singleLocal||!draft.trim()||busy||goal||browserRoute(draft)||draft.trim().startsWith('/'))return
     await act(async()=>{
-      await api(root+'/send','POST',{request_id:crypto.randomUUID(),mode:'direct',prompt:draft,attachment,defer:true})
+      await api(root+'/send','POST',{request_id:crypto.randomUUID(),mode:'direct',prompt:draft,attachment:localFiles[0],defer:true})
       write('')
-      attach(undefined)
+      setRefs([])
       drafts.current.delete(id)
       open('tasks')
     })
@@ -456,7 +470,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
       return
     }
     if(!controlling && (/^\/computer(?:\s|$)/.test(draft.trim())||
-      (getDesktopBridge()?.resident&&['direct','auto'].includes(execution)&&macTask(draft)))){
+      (!goal&&!autoTeam&&getDesktopBridge()?.resident&&['direct','auto'].includes(execution)&&macTask(draft)))){
       if(!getDesktopBridge()?.computer)return warn(tr('需要 Mac 桌面版','Requires the Mac desktop app'))
       if(attachment)return warn(tr('请先移除附件','Remove attachments first'))
       const instruction=draft.trim().replace(/^\/computer\s*/,'')
@@ -478,7 +492,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
     }
     if (!draft.trim() || live || busy || !b || (goal && (!group || attachment)) || (execution === 'agent' && attachment)) return
     if(execution==='cloud' && (attachment || !draft.includes('https://')))return warn(tr('请输入公开 HTTPS 网址，不要添加附件','Include a public HTTPS URL without attachments'))
-    const route=canBrowse && getDesktopBridge()?.liveBrowser?.chat && !goal && ['auto','direct'].includes(execution) && browserRoute(draft)
+    const route=!autoTeam&&singleLocal&&canBrowse && getDesktopBridge()?.liveBrowser?.chat && !goal && ['auto','direct'].includes(execution) && browserRoute(draft)
     if(route){
       if(owner||full) return warn(tr('已有浏览器任务，请先完成或停止','Another browser task is active'))
       if(draft.length>1200 || (attachment?.content.length||0)>8000) return warn(tr('浏览器指令最多 1200 字，参考附件最多 8000 字','Browser limit: 1200 characters, 8000 in attachments'))
@@ -499,7 +513,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
       open('live')
       write('')
       drafts.current.delete(id)
-      attach(undefined)
+      setRefs([])
       pin.current=true
       return
     }
@@ -509,17 +523,17 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
         prompt: draft,
         mode: execution,
         members:execution==='team'?members:[],
-        notify:goal||['team','cloud','agent'].includes(execution)?notify:'',
+        notify,
         ...(execution==='cloud'?{interval:Number(monitor.split(':')[0]),samples:Number(monitor.split(':')[1])}:{}),
         request_id: crypto.randomUUID(),
-        attachment,
+        attachment:localFiles[0],files:localFiles.slice(1),sources:refs.flatMap(x=>x.source?[x.source]:[]),
         group: goal ? group : '',
       })
       write('')
       drafts.current.delete(id)
       team('')
       setNotify('');setMonitor('0:1')
-      attach(undefined)
+      setRefs([])
       pin.current = true
     })
     composer.current?.focus()
@@ -749,18 +763,23 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                     ? <button className={s.taskLink} onClick={()=>open('interactive')}><Cloud size={14}/> {headings.interactive}</button>
                     : <small className={s.origin}><Cloud size={13}/> {headings.interactive}</small>)
                     : r.action.cloud && <small className={s.origin}><Cloud size={13}/> {r.action.fallback ? labels.cloud_fallback : labels.cloud_browser}</small>}
+                  {!!r.action.goal_calls?.length&&<details className={s.crew} open={active(r.status)}>
+                    <summary><Users size={14}/> /goal · {r.action.goal_calls.filter(x=>x.status==='succeeded').length}/{r.action.goal_calls.length}</summary>
+                    {r.action.goal_calls.map((c,i)=><small className={s.origin} key={i}>{c.step_id||c.role} · {labels[c.status]||c.status}</small>)}
+                  </details>}
                   {r.action.crew&&<details className={s.crew} open={active(r.status)}>
-                    <summary><Users size={14}/> {tr('协作','Team')} · {r.action.tasks?.filter(x=>x.status==='done').length||0}/{r.action.tasks?.length||0} {r.action.phase==='verifying'&&labels.team_check}</summary>
+                    <summary><Users size={14}/> {tr('协作','Team')} · {tr('第 ','Round ')}{r.action.round||1}{tr(' 轮','')} · {r.action.tasks?.filter(x=>x.status==='done').length||0}/{r.action.tasks?.length||0} {r.action.phase==='verifying'&&labels.team_check}</summary>
                     {r.action.tasks?.map((t,i)=><button key={i} type="button" disabled={!t.child}
                       onClick={()=>visitJob(r.action.crew![t.member].id,t.child!)}>
                       <span>{i+1}. {r.action.crew![t.member].name} · {labels[t.status]||t.status}
                         {t.after.length?' · '+tr('依赖 ','After ')+t.after.map(n=>n+1).join(', '):''}</span>
                       {t.task}
+                      {!!t.evidence?.length&&<span>{t.evidence.map(url=>{try{return new URL(url).hostname}catch{return ''}}).join(' · ')}</span>}
                     </button>)}
                   </details>}
                   {(r.action.samples||0)>1&&<small className={s.origin}>
                     {tr('检查','Checks')} {r.action.completed}/{r.action.samples}
-                    {active(r.status)&&r.steps.at(-1)?.resume&&' · '+clock(r.steps.at(-1)!.resume!)}
+                    {r.status==='sleeping'&&r.action.resume&&' · '+tr('下次 ','Next ')+new Date(r.action.resume).toLocaleString()}
                   </small>}
                   {r.steps[0]?.name === 'routine' && (
                     <small>
@@ -912,6 +931,16 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
             <div className={s.center}>{labels.plan}</div>
           ) : (
             <div className={s.composer}>
+              {live&&last?.action.crew&&<button type="button" className={s.crewProgress} onClick={()=>{
+                const pending=last.action.tasks?.find(t=>t.status==='approval'&&t.child)
+                if(pending)visitJob(last.action.crew![pending.member].id,pending.child!)
+                else open('steps',last)
+              }}>
+                <Users size={14}/><span>{last.action.tasks?.some(t=>t.status==='approval')?labels.approval:stateLabel(last,labels)}</span>
+                <progress max={last.action.tasks?.length||1} value={last.action.tasks?.filter(t=>t.status==='done').length||0}/>
+                {last.tokens+(last.action.tasks||[]).reduce((sum,t)=>sum+(t.tokens||0)+(t.spent||0),0)} tokens
+                <ChevronRight size={14}/>
+              </button>}
               {query!==undefined && <div className={s.activity}>
                 <Search size={15}/><input disabled={busy} aria-label={tr('搜索内容','Search query')} maxLength={120} value={query} onChange={e=>changeQuery(e.target.value)} onKeyDown={e=>{if(e.key==='Enter' && !e.nativeEvent.isComposing && query.trim()) void send(query.trim())}}/>
                 <button disabled={!query.trim()||busy} onClick={()=>void send(query.trim())}>{candidate?tr('打开','Open')+' · '+new URL(candidate.address).hostname:tr('搜索','Search')+' · '+(directoryQuery(query)&&!fallback?'Wikidata':'DuckDuckGo')}</button>
@@ -968,44 +997,42 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                   <option value="15:5">{tr('每 15 分钟 · 1 小时','Every 15 min · 1 h')}</option>
                   <option value="30:9">{tr('每 30 分钟 · 4 小时','Every 30 min · 4 h')}</option>
                   <option value="60:9">{tr('每小时 · 8 小时','Hourly · 8 h')}</option>
+                  <option value="60:25">{tr('每小时 · 24 小时','Hourly · 24 h')}</option>
+                  <option value="120:13">{tr('每两小时 · 24 小时','Every 2 h · 24 h')}</option>
                 </select></label>}
               {pickSource&&<div className={s.schedule}>
                 <select value="" disabled={reading} aria-label={tr('选择知识库文件','Knowledge source')} onChange={async e=>{
                   const key=e.target.value
                   if(!key)return
-                  setReading(true)
-                  try{
-                    const doc=await readSource('/'+encodeURIComponent(key))
-                    if(file.current?.dataset.bot!==id)return
-                    if(!doc.content_markdown?.trim())throw Error(tr('该文件还没有可用的文本','Text is not available yet'))
-                    attach({name:doc.filename.slice(0,160),content:doc.content_markdown.slice(0,32000)})
-                    setPartial(doc.content_markdown.length>32000);setLibrary(false)
-                  }catch(e){fail(e)}finally{setReading(false)}
+                  const doc=sources.data?.sources.find(x=>x.id===key)
+                  if(doc&&append([{source:key,name:doc.filename.slice(0,160),content:''}]))setLibrary(false)
                 }}>
                   <option value="">{sources.error?tr('读取失败','Unavailable'):sources.isLoading?tr('读取中','Loading'):sources.data?.sources.length?tr('选择知识库文件','Knowledge source'):tr('暂无文件','No files')}</option>
                   {sources.data?.sources.map(doc=><option key={doc.id} value={doc.id}>{doc.filename}</option>)}
                 </select>
               </div>}
               {reading&&<small role="status">{tr('正在读取文件','Reading file')}</small>}
-              {attachment && (
-                <div className={s.row}>
-                  {attachment.name}
-                  {partial&&tr(' · 仅前 32,000 字',' · First 32k characters')}
-                  {icon(tr('移除', 'Remove'), <X />, () => attach(undefined))}
-                </div>
-              )}
+              {!!refs.length&&<div className={s.refList}>{refs.map(item=>
+                <button type="button" key={item.name} title={tr('移除 ','Remove ')+item.name} disabled={reading||busy}
+                  onClick={()=>setRefs(refs.filter(x=>x!==item))}>
+                  {item.source?<FileText size={14}/>:<Paperclip size={14}/>}<span>{item.name}</span>
+                  {item.partial&&tr(' · 节选',' · Excerpt')}<X size={13}/>
+                </button>)}</div>}
               <div className={s.input}>
                 <input
-                  type="file"
+                  type="file" multiple
                   hidden
                   accept=".txt,.md,.json,.csv,.log,.ts,.py,.pdf,.docx,.pptx,.xlsx,.jpg,.jpeg,.png,.webp"
                   data-bot={id}
                   ref={file}
                   onChange={async (e) => {
-                    const item = e.target.files?.[0]
+                    const batch = Array.from(e.target.files||[])
                     e.target.value = ''
-                    if (!item) return
+                    if (!batch.length) return
+                    if(batch.length+refs.length>5)return warn(tr('最多五份文件','Maximum five files'))
+                    const items:typeof refs=[]
                     try {
+                      for(const item of batch){
                       if(item.size>16*1024*1024)throw new Error(tr('超过 16 MB，请使用知识库','Use the knowledge base for files over 16 MB'))
                       setReading(true)
                       let content:string,truncated:boolean
@@ -1020,10 +1047,11 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                         ;({content,truncated}=await response.json())
                       }
                       if(!file.current||file.current.dataset.bot!==id)return
-                      setPartial(truncated)
                       if (!content.trim() || content.includes('\0'))
                         throw new Error(tr('需要非空文本', 'Expected text'))
-                      attach({ name: item.name.slice(0, 160), content })
+                      items.push({ name: item.name.slice(0, 160), content,partial:truncated })
+                      }
+                      append(items)
                     } catch (err) {
                       fail(err)
                     }finally{setReading(false)}
@@ -1054,7 +1082,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
               <div className={s.toolbar}>
                 {execution !== 'agent' && execution!=='cloud' && icon(tr('添加附件', 'Attach file'), <Paperclip />, () => file.current?.click(),reading)}
                 {b?.knowledge&&!goal&&!['agent','cloud'].includes(execution)&&icon(tr('个人知识库','Knowledge base'),<FileText/>,()=>setLibrary(!library),pickSource)}
-                {!live&&(goal||['team','cloud','agent'].includes(execution))&&<label className={s.mode} title={tr('本次任务通知','Task notification')}>
+                {!live&&<label className={s.mode} title={tr('本次任务通知','Task notification')}>
                   <Bell size={15}/>{notify==='wechat'?tr('微信','WeChat'):notify==='feishu'?tr('飞书','Feishu'):null}
                   <select aria-label={tr('本次任务通知','Task notification')} value={notify} onChange={e=>setNotify(e.target.value)}>
                     <option value="">{tr('不通知','No alerts')}</option><option value="wechat">{tr('微信私聊','WeChat DM')}</option>
@@ -1083,7 +1111,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                         else if(e.target.value==='interactive'||e.target.value==='computer')open(e.target.value)
                         else {setMode(e.target.value);setNotify('')}
                       }}>
-                      {b?.agent && <option value="auto">{tr('自动选择', 'Auto')}</option>}
+                      <option value="auto">{tr('自动选择', 'Auto')}</option>
                       <option value="direct">DeepSeek · {labels.direct}</option>
                       {bots.length>1&&<option value="team">{tr('多 Bot 协作','Bot team')}</option>}
                       <option value="cloud" disabled={!!attachment}>{labels.cloud_browser} · {tr('公开网页，只读','Public pages, read only')}</option>
@@ -1094,7 +1122,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                     </select>
                   </label>
                 )}
-                {live && !['agent','cloud','team'].includes(execution) && draft.trim() && !goal && !browserRoute(draft) && !draft.trim().startsWith('/') &&
+                {live && singleLocal && !autoTeam && !['agent','cloud','team'].includes(execution) && draft.trim() && !goal && !browserRoute(draft) && !draft.trim().startsWith('/') &&
                   icon(tr('加入队列 · 独立执行','Queue Bot task'),<ListPlus/>,()=>void queue())}
                 {live && !controlling ? (
                   <button
@@ -1173,6 +1201,18 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                   choose(job.bot_id);open('interactive')
                 }else visitJob(job.bot_id,job.id,!!job.file)
               }}/>}
+            {panel==='settings'&&b&&<fieldset className={s.remoteSettings} disabled={busy}>
+              <legend>{tr('允许私聊下发和停止任务','Private chat · run and stop tasks')}</legend>
+              {(['wechat','feishu'] as const).map(channel=><label className={s.check} key={channel}>
+                <input type="checkbox" checked={!!info?.remote?.includes(channel)} onChange={e=>{
+                  const enabled=e.target.checked
+                  saveChannel(channel)
+                  void act(async()=>{await api(root+'/remote','PUT',{channel,enabled})}).finally(()=>saveChannel(''))
+                }}/>
+                {channel==='wechat'?tr('微信','WeChat'):tr('飞书','Feishu')}
+                {savingChannel===channel&&<small role="status">{tr('保存中','Saving')}</small>}
+              </label>)}
+            </fieldset>}
             {(panel === 'new' || (panel === 'settings' && b)) && (
               <ProfileForm
                 key={panel + id}
@@ -1358,6 +1398,11 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
             )}
             {panel === 'work' && (
               <>
+                {b?.agent&&<WorkspaceTools agentId={b.agent} token={token||undefined} workspaceId={b.workspace} agentName={agent?.name}
+                  onAttach={!reading&&!busy&&!goal&&!['agent','cloud'].includes(execution)?(name,text,partial)=>{
+                    if(append([{name:name.slice(0,160),content:text.slice(0,32000),partial:partial||text.length>32000}]))open(null)
+                  }:undefined}/>}
+
                 {isDesktop() && (
                   <button
                     className={s.line}
@@ -1421,11 +1466,14 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                   <Download size={16} />
                   {detail.artifact.name}
                 </button>
+                {b?.agent&&b.workspace&&detail.artifact.content&&<WorkspaceTools key={detail.id} agentId={b.agent}
+                  token={token||undefined} workspaceId={b.workspace} agentName={agent?.name}
+                  report={{name:'WTT-'+detail.id.slice(0,12)+'.md',text:detail.artifact.content,
+                    workspace:directory.data?.projects.find(p=>p.id===b.workspace)?.name||b.workspace}}/>}
                 <ReviewFile key={detail.id} api={api} bot={id} bots={bots} run={detail} tr={tr} fail={fail} sent={()=>{open('tasks');void refresh()}}/>
                 {!!detail.artifact.content&&<button className={s.line} onClick={()=>{
                   const content=detail.artifact.content!
-                  attach({name:detail.artifact.name!,content:content.slice(0,32000)})
-                  setPartial(content.length>32000);setMode('direct');open(null)
+                  if(append([{name:detail.artifact.name!,content:content.slice(0,32000),partial:content.length>32000}])){setMode('direct');open(null)}
                 }}><Paperclip size={15}/>{tr('作为下一条消息的附件','Attach to next message')}</button>}
                 {detail.action.cloud || detail.steps[0]?.name==='browser_agent' ?
                   <div className={s.localAnswer}>{detail.artifact.content}</div>:

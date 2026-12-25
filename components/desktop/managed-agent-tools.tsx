@@ -19,6 +19,8 @@ type Tab = 'files' | 'terminal' | 'preview'
 type ManagedAgentToolsProps = {
   agentId: string; agentName?: string; token?: string
   workspaceId?: string
+  onAttach?: (name:string,text:string,partial:boolean)=>void
+  report?: {name:string;text:string;workspace:string}
   layout?: 'dialog' | 'docked'
   children?: (toolbar: ReactNode, managed: boolean) => ReactNode
 }
@@ -27,7 +29,7 @@ export function ManagedAgentTools(props: ManagedAgentToolsProps) {
   return <ManagedAgentToolsInner key={`${props.workspaceId || props.agentId}:${props.token || ''}`} {...props} />
 }
 
-function ManagedAgentToolsInner({ agentId, agentName, token, workspaceId, layout = 'dialog', children }: ManagedAgentToolsProps) {
+function ManagedAgentToolsInner({ agentId, agentName, token, workspaceId, onAttach, report, layout = 'dialog', children }: ManagedAgentToolsProps) {
   const { locale } = useI18n()
   const en = locale === 'en'
   const [tab, setTab] = useState<Tab | null>(null)
@@ -39,6 +41,7 @@ function ManagedAgentToolsInner({ agentId, agentName, token, workspaceId, layout
   const [panelWidth, setPanelWidth] = useState(440)
   const resize = useRef<{ x: number; width: number } | null>(null)
   const transfer = useRef<AbortController | null>(null)
+  const [saved,setSaved]=useState(false)
   const uploadInput = useRef<HTMLInputElement>(null)
   const live = useRef(true)
   const [progress, setProgress] = useState<number | null>(null)
@@ -178,6 +181,7 @@ function ManagedAgentToolsInner({ agentId, agentName, token, workspaceId, layout
       }
       await send({ operation: 'upload_commit', upload_id: uploadId })
       uploadId = ''
+      if(report&&live.current)setSaved(true)
       if (live.current) setRefreshEpoch(value => value + 1)
     } catch {
       if (!controller.signal.aborted && live.current) setDownloadError(en ? 'Upload failed. Existing files are not overwritten.' : '上传失败。已有同名文件不会被覆盖。')
@@ -187,6 +191,15 @@ function ManagedAgentToolsInner({ agentId, agentName, token, workspaceId, layout
       if (live.current) setProgress(null)
     }
   }
+
+  if(report)return data?.files==='workspace-write'?<div className="my-2 text-xs">
+    <button type="button" className="flex items-center gap-2 p-2" disabled={saved||progress!==null}
+      onClick={()=>void upload(new File([report.text],report.name,{type:'text/markdown'}))}>
+      <Upload size={14}/>{saved?(en?'Saved':'已保存'):(en?'Save to':'保存到')} · {report.workspace}
+      {progress!==null&&' '+progress+'%'}
+    </button>
+    {downloadError&&<p role="alert">{downloadError}</p>}
+  </div>:null
 
   const tabs: Array<{ key: Tab; label: string; icon: typeof FolderOpen; enabled: boolean }> = [
     { key: 'files', label: layout === 'docked' ? (en ? 'Workspace files' : '工作区文件') : (en ? 'Files' : '文件'), icon: FolderOpen, enabled: Boolean(data && data.files !== 'off') },
@@ -212,7 +225,7 @@ function ManagedAgentToolsInner({ agentId, agentName, token, workspaceId, layout
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-3">
           {tab === 'preview' && data.preview_ports.length > 0 && data.files !== 'off' && <div role="tablist" className="mb-3 flex shrink-0 gap-1 border-b border-zinc-200 dark:border-zinc-800">{(['live', 'file'] as const).map(mode => <button key={mode} role="tab" aria-selected={previewMode === mode} onClick={() => setPreviewMode(mode)} className={`px-3 py-2 text-xs ${previewMode === mode ? 'border-b-2 border-emerald-600 text-emerald-700 dark:text-emerald-400' : 'text-zinc-500'}`}>{mode === 'live' ? (en ? 'Development server' : '开发服务') : (en ? 'HTML file' : 'HTML 文件')}</button>)}</div>}
           {tab && data.terminal && (tab === 'terminal' || terminalStarted) && <div hidden={tab !== 'terminal'} className={tab === 'terminal' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}><TerminalPane agentId={workspaceId ? data.terminal_agent_id! : agentId} workspaceId={workspaceId} agentName={workspaceId ? data.host_name || 'Workspace' : agentName || agentId} token={token} className="min-h-0 flex-1" compact /></div>}
-          {tab === 'preview' && data.preview_ports.length > 0 && (previewMode === 'live' || data.files === 'off') ? <ManagedLivePreview key={`${data.preview_agent_id || agentId}:${data.preview_ports.join(',')}`} agentId={workspaceId ? data.preview_agent_id! : agentId} workspaceId={workspaceId} token={token} ports={data.preview_ports} en={en} /> : tab && tab !== 'terminal' && <CliWorkspaceExplorer key={refreshEpoch} sessionId={agentId} workspaceRoot="Workspace" workspaceApiBase={apiBase} online accessToken={token} workspaceAccess={data.files === 'workspace-write' ? 'workspace-write' : 'read-only'} zh={!en} previewMode={tab === 'preview'} onDownload={(path, name) => void download(path, name)} />}
+          {tab === 'preview' && data.preview_ports.length > 0 && (previewMode === 'live' || data.files === 'off') ? <ManagedLivePreview key={`${data.preview_agent_id || agentId}:${data.preview_ports.join(',')}`} agentId={workspaceId ? data.preview_agent_id! : agentId} workspaceId={workspaceId} token={token} ports={data.preview_ports} en={en} /> : tab && tab !== 'terminal' && <CliWorkspaceExplorer onAttach={onAttach} key={refreshEpoch} sessionId={agentId} workspaceRoot="Workspace" workspaceApiBase={apiBase} online accessToken={token} workspaceAccess={data.files === 'workspace-write' ? 'workspace-write' : 'read-only'} zh={!en} previewMode={tab === 'preview'} onDownload={(path, name) => void download(path, name)} />}
         </div>
       </div>
 

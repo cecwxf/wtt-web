@@ -31,8 +31,11 @@ export type Run = {
   artifact: { name?: string; content?: string }
   action: {
     cloud?:boolean
+    round?:number
+    resume?:string
+    goal_calls?:{step_id:string|null;role:string;status:string}[]
     crew?:{id:string;name:string}[]
-    tasks?:{member:number;task:string;after:number[];status:string;tokens?:number;spent?:number;child?:string}[]
+    tasks?:{member:number;task:string;after:number[];status:string;tokens?:number;spent?:number;child?:string;evidence?:string[]}[]
     phase?:string
     samples?:number
     completed?:number
@@ -55,6 +58,7 @@ export type Run = {
   }
 }
 export type Timeline = {
+  remote?:string[]
   profile: Profile
   runs: Run[]
   more: boolean
@@ -71,6 +75,9 @@ export const stages = (tr: Tr): Record<string, string> => ({
   team_retry:tr('重新分配','Reassigned'),team_summary:tr('汇总成果','Combining'),team_check:tr('复核成果','Reviewing'),
   team_failed:tr('协作未完成','Team incomplete'),budget:tr('已达到用量限制','Usage limit reached'),
   cloud_sleep:tr('等待下次检查','Scheduled'),cloud_checkpoint:tr('等待续跑','Resuming soon'),
+  sleeping:tr('休眠中','Sleeping'),cloud_resume:tr('恢复检查','Resumed'),
+  references:tr('参考资料','References'),excerpt:tr('按需补读','Read excerpt'),
+  team_revision:tr('复核后返工','Revision requested'),
   sampled:tr('已检查','Checked'),unchanged:tr('页面无变化','No change'),notify:tr('已开启通知','Notifications enabled'),
   cloud_browser: tr('云浏览器','Cloud browser'),
   cloud_live: tr('云端接管','Cloud control'),

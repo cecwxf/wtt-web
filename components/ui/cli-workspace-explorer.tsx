@@ -7,6 +7,7 @@ import {
   ChevronDown,
   ChevronRight,
   Download,
+  Paperclip,
   File,
   Folder,
   ImageIcon,
@@ -72,6 +73,7 @@ interface CliWorkspaceExplorerProps {
   sessionId: string
   workspaceApiBase?: string
   previewMode?: boolean
+  onAttach?: (name:string,text:string,partial:boolean)=>void
   onDownload?: (path: string, name: string) => void
   workspaceRoot: string
   online: boolean
@@ -146,7 +148,7 @@ async function readApi<T>(url: string, accessToken?: string): Promise<T> {
   throw new Error(typeof detail === 'string' ? detail : body?.message || `Request failed (${response.status})`)
 }
 
-export function CliWorkspaceExplorer({ sessionId, workspaceApiBase, previewMode = false, onDownload, workspaceRoot, online, accessToken, workspaceAccess, zh }: CliWorkspaceExplorerProps) {
+export function CliWorkspaceExplorer({ sessionId, workspaceApiBase, previewMode = false, onAttach, onDownload, workspaceRoot, online, accessToken, workspaceAccess, zh }: CliWorkspaceExplorerProps) {
   const apiBase = workspaceApiBase || `${CLIENT_WTT_API_BASE}/cli-sessions/${encodeURIComponent(sessionId)}/workspace`
   const [directories, setDirectories] = useState<Record<string, WorkspaceEntry[]>>({})
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
@@ -491,6 +493,9 @@ export function CliWorkspaceExplorer({ sessionId, workspaceApiBase, previewMode 
               <span className="shrink-0 font-mono">{formatBytes(selected.size)}</span>
             </div>
             <div className="flex max-w-full flex-wrap items-center gap-1">
+              {onAttach&&selected.content?.trim()&&!selected.content.includes('\0')&&
+                <button type="button" onClick={()=>onAttach(selected.name,selected.content!,!!selected.truncated)}
+                  title={zh?'附加到 Bot':'Attach to Bot'} aria-label={zh?'附加到 Bot':'Attach to Bot'} className="grid h-7 w-7 place-items-center rounded-md border border-slate-200 dark:border-zinc-800"><Paperclip size={14}/></button>}
               {onDownload && <button type="button" onClick={() => onDownload(selected.path, selected.name)} aria-label={zh ? '下载文件' : 'Download file'} title={zh ? '下载文件' : 'Download file'} className="grid h-7 w-7 place-items-center rounded-md border border-slate-200 dark:border-zinc-800"><Download className="h-3.5 w-3.5" /></button>}
               {(selected.preview_kind === 'text' || selected.preview_kind === 'docx') ? <>
                 <button type="button" onClick={() => changeFontSize(-1)} className="grid h-7 w-7 place-items-center rounded-md border border-slate-200 hover:border-sky-300 hover:bg-sky-50 hover:text-sky-700 dark:border-zinc-800 dark:hover:border-sky-800 dark:hover:bg-sky-950/40" title={zh ? '缩小字体' : 'Decrease font size'}><Minus className="h-3 w-3" /></button>

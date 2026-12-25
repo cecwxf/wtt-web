@@ -710,6 +710,17 @@
 .crew button{display:grid;text-align:left;font-size:13px;line-height:1.5;padding:6px 8px;overflow-wrap:anywhere;width:100%;animation:enter .2s ease-out}
 .crew button span{font-size:12px;color:var(--quiet)}
 .crew button:enabled:hover{background:var(--hover)}
+.refList,.remoteSettings,.refList button,.crewProgress{display:flex;align-items:center;gap:8px;min-width:0;font-size:12px}
+.refList,.remoteSettings{flex-wrap:wrap;padding:6px 8px}
+.remoteSettings{margin:12px 0;gap:16px}
+.remoteSettings legend{color:var(--quiet)}
+.remoteSettings input,.crewProgress progress{accent-color:var(--accent)}
+.refList button{max-width:100%;background:var(--side);border:1px solid var(--line);border-radius:6px;padding:4px 8px}
+.refList button:hover,.crewProgress:hover{background:var(--hover)}
+.refList span,.crewProgress span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.crewProgress{width:100%;padding:8px;color:var(--quiet);white-space:nowrap}
+.crewProgress svg:first-child{color:var(--accent)}
+.crewProgress progress{flex:1;height:5px;min-width:32px;width:auto}
 .mode span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mode select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
 .mode:focus-within { outline: 2px solid var(--accent); }

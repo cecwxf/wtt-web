@@ -8,14 +8,14 @@ type Job = Pick<Run,'id'|'status'|'prompt'|'tokens'|'created'|'updated'> & {
   cloud?:boolean
   bot_id:string; stage?:string; file?:string; progress?:string; source?:string; steps?:number
 }
-const pending=(job:Job)=>active(job.status)||job.status==='deferred'
+const pending=(job:Job)=>active(job.status)||['deferred','sleeping'].includes(job.status)
 type Common={api:Api; bots:Summary[]; tr:Tr; fail:(e:unknown)=>void}
 export function TaskBoard({api,bots,tr,fail,token,visit,refresh}:Common & {
  token:string;visit:(job:Job)=>void;refresh:()=>Promise<void>
 }){
   const previous=useRef('')
   const {data,mutate,error}=useSWR<Job[]>(['bot-tasks',token],()=>api<Job[]>('/tasks'),{
-    refreshInterval:items=>items?.some(pending)?2500:15000,
+    refreshInterval:items=>items?.some(job=>active(job.status))?2500:15000,
     onSuccess(items){
       const state=items.map(item=>item.id+':'+item.status).join(',')
       if(previous.current && previous.current!==state)void refresh().catch(fail)
