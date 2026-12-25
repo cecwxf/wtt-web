@@ -1,6 +1,6 @@
 import {useEffect,useState} from 'react'
 import useSWR from 'swr'
-import {ScanText,RefreshCw,Timer,ScanLine,Layers,MousePointer2,Move,Focus} from 'lucide-react'
+import {ScanText,RefreshCw,Timer,ScanLine,Layers,MousePointer2,Move,Focus,Bookmark,RotateCcw,PenTool} from 'lucide-react'
 import {ArrowUp,Check,ChevronRight,Clock,FileText,Hand,LoaderCircle,Monitor,Play,Plus,Square,Trash2,X} from 'lucide-react'
 import {getDesktopBridge,type NativeControl} from '@/lib/desktop'
 import type {Tr} from './model'
@@ -16,22 +16,26 @@ type Task={goal:string;phase:string;rid:string;verified:Control[];pending:Contro
 type App={name:string;pid:number}
 type Item={app:string;kind:string;label:string;checked?:boolean;value:string}
 type State={task?:Task;apps?:App[];error?:string;busy:boolean;vision?:Frame;skills:{name:string;id:string;steps:Item[];at?:number}[];
-  queue:{id:string;goal:string}[];checkpoint?:{count:number;phase:string;remaining:Item[];completed?:Item[]}}
+  queue:{id:string;goal:string}[];checkpoint?:{count:number;phase:string;remaining:Item[];completed?:Item[];recoverable?:boolean;goal?:string;uncertain?:boolean;at?:number}}
 
 export function visualRequest(value:string){
   const enhanced=getDesktopBridge()?.sceneVision
-  const gestures=getDesktopBridge()?.visualGestures&&/窗口|画布|window|canvas/i.test(value)&&/拖拽|拖动|拖选|拖到|点击|单击|坐标|等待|等到|drag|click|wait for/i.test(value)
+  const gestures=getDesktopBridge()?.visualGestures&&/窗口|画布|window|canvas|excalidraw|photoshop|figma|illustrator|sketch|预览|keynote/i.test(value)&&/拖拽|拖动|拖选|拖到|点击|单击|坐标|等待|等到|绘制|画一个|画出|移到|移动|拉伸|缩放|drag|click|wait for|draw|move|resize/i.test(value)
   const scene=gestures||enhanced&&/(?:分析|描述|观察|监测|看懂|解读|查看|看一下|根据).{0,16}(?:窗口|图片|截图)|(?:describe|analy[sz]e|inspect|watch|monitor).{0,24}(?:window|image|screenshot)/i.test(value)
   const image=getDesktopBridge()?.localVision&&(/识别图片|图片文字|图片中的文字|图片识别|\bocr\b/i.test(value)||
     (scene&&!/窗口|画布|window|canvas/i.test(value)))
   return {scene,image}
 }
 export function macTask(value:string){
-  if(getDesktopBridge()?.sceneVision&&!value.trim().startsWith('/')&&!/不要|禁止|如何|怎么|don't|how to/i.test(value)&&
-    (visualRequest(value).scene||/(文本编辑|textedit).*(替换|改为|replace)/i.test(value)))return true
-  return !value.trim().startsWith('/')&&/(计算器|文本编辑|calculator|textedit|本机应用|mac app|pages|numbers|备忘录|访达|finder)/i.test(value)
-    &&/(打开|输入|写入|填入|写到|按下|点击|选中|选择|算出|计算|insert|select|press|click|write|type|calculate|open)/i.test(value)
-    &&!/(不要|禁止|如何|怎么|don't|how to)/i.test(value.replace(/不要重复(?:点击|输入|执行)/g,''))
+  if(value.trim().startsWith('/'))return false
+  // Route affirmative requests, never promote a prohibition or a quoted example to a command.
+  const plain=value.replace(/“[^”]*”|"[^"]*"|「[^」]*」|\x60[^\x60]*\x60/g,' ')
+  if(/如何|怎么|请问|能否|是否可以|举例|解释|how (?:to|do|can)|\?$|？$/i.test(plain.trim()))return false
+  const positive=plain.split(/[,，。;；\n]|(?:\s+but\s+)|(?:\s+and\s+)(?=do not|don't|never)/i)
+    .filter(part=>!/不要|禁止|别再|请勿|无需|不许|不得|不需要|不执行|do not|don't|never|without/i.test(part)).join(' ')
+  if(getDesktopBridge()?.sceneVision&&(visualRequest(positive).scene||/(文本编辑|textedit).*(替换|改为|replace)/i.test(positive)))return true
+  return /(计算器|文本编辑|calculator|textedit|本机应用|mac app|pages|numbers|备忘录|访达|finder)/i.test(positive)
+    &&/(打开|输入|写入|填入|写到|按下|点击|选中|选择|算出|计算|插入|追加|insert|select|press|click|write|type|calculate|open)/i.test(positive)
 }
 const ended=(task?:Task)=>!task||['done','failed','cancelled'].includes(task.phase)
 function label(t:Task,tr:Tr){
@@ -71,7 +75,7 @@ export function ResidentStatus({bot,show,tr}:{bot:string;show:()=>void;tr:Tr}){
   return <>
     <button className={s.status} title={tr('操作本机','Computer use')} onClick={show}>
       <Monitor size={17}/>{t&&!ended(t)?<span>{label(t,tr)} · {t.verified.length}</span>:
-      (data?.queue.length||data?.skills.some(x=>x.at===0))?<i/>:null}
+      data?.checkpoint?.recoverable?<span>{tr('可恢复','Resume')}</span>:(data?.queue.length||data?.skills.some(x=>x.at===0))?<i/>:null}
     </button>
     {t&&['running','planning','checking'].includes(t.phase)&&<button title={tr('接管','Take over')} onClick={()=>void run('pause')}><Hand size={16}/></button>}
   </>
@@ -183,16 +187,25 @@ export default function Resident({bot,initial,token,tr,refresh}:{bot:string;init
   }
   return <div className={s.root}>
     {error&&<p role="alert">{error}</p>}
-    {data?.checkpoint&&<details open><summary>{tr('上次中断，已验证','Interrupted · verified')} {data.checkpoint.count}</summary>
+    {data?.checkpoint&&<details open className={s.checkpoint}><summary><Bookmark size={14}/> {tr('任务断点 · 已验证','Checkpoint · verified')} {data.checkpoint.count}</summary>
+      {data.checkpoint.goal&&<div className={s.text}>{data.checkpoint.goal}</div>}
       {data.checkpoint.completed?.map((a,i)=><div key={i}><Check size={13}/> {a.app} · {a.label}</div>)}
-      <small>{tr('请核对中断时的应用状态，再下发剩余任务。','Check interrupted actions before continuing.')}</small>
+      {data.checkpoint.uncertain?<p>{tr('上次操作结果未知，已禁止自动重放。','Outcome unknown. Replay disabled.')}</p>:
+        data.checkpoint.recoverable&&!data.checkpoint.goal?<small>{tr('请输入原指令以核对断点。','Enter the original request to verify this checkpoint.')}</small>:null}
       {data.checkpoint.remaining.map((a,i)=><div key={i}>{a.app} · {a.label}</div>)}
-      <button onClick={()=>void run('clear')}>{tr('关闭记录','Dismiss')}</button></details>}
+      <div className={s.row}>
+        {data.checkpoint.recoverable&&<button className={s.primary} disabled={data.busy||!(data.checkpoint.goal||goal.trim())}
+          onClick={()=>void run('restore',{token,goal:data.checkpoint?.goal||goal}).then(r=>{if(r)edit('')})}>
+          <RotateCcw size={14}/>{tr('从断点继续','Resume checkpoint')}</button>}
+        <button onClick={()=>void run('clear',{token})}>{tr('丢弃断点','Discard')}</button>
+      </div></details>}
     {t&&<section>
       <div className={s.row}>
         {!idle&&t.working?<span className={s.signal}><LoaderCircle className={s.spin} size={17}/></span>:t.phase==='done'?<Check size={17}/>:<Monitor size={17}/>}
         <strong aria-live="polite">{label(t,tr)}</strong>
         <small>Mac · {t.readOnly?tr('只读','Read only'):t.verified.length+'/'+(t.verified.length+t.pending.length)}</small>
+        {!idle&&getDesktopBridge()?.canvasBoard&&t.cloud&&t.windowPid&&!t.uncertain&&['scheduled','paused','review'].includes(t.phase)&&
+          <button title={tr('保存断点','Save checkpoint')} aria-label={tr('保存断点','Save checkpoint')} onClick={()=>void run('shelve')}><Bookmark size={16}/></button>}
         {idle?<button onClick={()=>void run('clear')}><X size={16}/></button>:
           <button title={tr('停止','Stop')} onClick={()=>void run('stop')}><Square size={15}/></button>}
       </div>
@@ -243,7 +256,7 @@ export default function Resident({bot,initial,token,tr,refresh}:{bot:string;init
       </div>}
       <ol>{[...t.verified,...t.pending].map((a,i)=><li key={i} data-current={i===t.verified.length&&!idle}>
         {i<t.verified.length?<Check size={15}/>:<span>{i+1}</span>}
-        <div>{a.name} · {a.visual||a.label}{a.value&&<b>{a.value.replaceAll('{{result}}',t.result||'{{result}}').replaceAll('{{title}}',t.title||'{{title}}').replaceAll('{{vision}}',tr('本机识别文字','Local OCR text'))}</b>}</div>
+        <div>{a.name} · {a.kind==='drag'?tr('拖拽','Drag'):a.kind==='click'?tr('点击','Click'):a.kind==='inspect'?tr('切换窗口','Inspect window'):a.visual||a.label}{a.value&&<b>{a.value.replaceAll('{{result}}',t.result||'{{result}}').replaceAll('{{title}}',t.title||'{{title}}').replaceAll('{{vision}}',tr('本机识别文字','Local OCR text'))}</b>}</div>
       </li>)}</ol>
       {t.result&&<output>{tr('计算结果','Result')} · {t.result}</output>}
       <details><summary>{tr('操作轨迹','Activity')} · {t.log.length}</summary>{t.log.map((l,i)=><small key={i}>{l}</small>)}</details>
@@ -262,6 +275,7 @@ export default function Resident({bot,initial,token,tr,refresh}:{bot:string;init
     </div>
     {idle&&<div className={s.row}>
       <button onClick={()=>void run('apps').then(r=>{list(r?.apps||[]);choose([]);windowSource(0)})}><Plus size={14}/>{tr('应用','Apps')}</button>
+      {getDesktopBridge()?.canvasBoard&&<button onClick={()=>void run('canvas')}><PenTool size={14}/>{tr('画布','Canvas')}</button>}
       {enhanced&&<button aria-pressed={image} onClick={()=>{scan(!image);windowSource(0)}}><ScanText size={15}/>{tr('识别图片','Image')}</button>}
       <button aria-pressed={file} title="{{input}}" onClick={()=>pick(!file)}><FileText size={15}/>{tr('本机文本','Local text')}</button>
       {file&&<small>{'{{input}}'}</small>}
