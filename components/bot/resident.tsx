@@ -9,6 +9,7 @@ import s from './resident.module.css'
 type Control=NativeControl&{rect?:number[];visual?:string;replaceWith?:string}
 type Frame={image:string;lines:{text:string;rect:number[];confidence:number}[];canvas?:{tool:string;shapes:number}}
 type Task={goal:string;phase:string;rid:string;verified:Control[];pending:Control[];controls:Control[];
+  route?:{app:string;kind:string;label:string}[];stage?:number;turns?:number;switches?:number;recovered?:string;
   visualSite?:string;rechecks?:number;recoveries?:number;feedback?:string;
   diagram?:{nodes:number;edges:number;start:number;due:number};
   window?:string;condition?:string;triggered?:boolean;
@@ -82,7 +83,7 @@ export function ResidentStatus({bot,show,tr}:{bot:string;show:()=>void;tr:Tr}){
   },[t?.rid,t?.phase,bot])
   return <>
     <button className={s.status} title={tr('操作本机','Computer use')} onClick={show}>
-      {t?.diagram?<Workflow size={17}/>:t?.cloud?<ScanLine size={17}/>:<Monitor size={17}/>}{t&&(!ended(t)||t.diagram||t.visualSite)?<span>{label(t,tr)}{t.diagram?'': ' · '+t.verified.length}</span>:
+      {t?.diagram?<Workflow size={17}/>:t?.cloud?<ScanLine size={17}/>:<Monitor size={17}/>}{t&&(!ended(t)||t.diagram||t.visualSite||t.route)?<span>{label(t,tr)}{t.diagram?'': ' · '+(t.route?String(t.stage||0)+'/'+t.route.length:t.verified.length)}</span>:
       data?.checkpoint?.recoverable?<span>{tr('可恢复','Resume')}</span>:(data?.queue.length||data?.skills.some(x=>x.at===0))?<i/>:null}
     </button>
     {t?.diagram&&!ended(t)?<button title={tr('停止','Stop')} onClick={()=>void run('stop')}><Square size={15}/></button>:
@@ -236,7 +237,16 @@ export default function Resident({bot,initial,token,tr,refresh}:{bot:string;init
       {t.condition&&<div className={s.route}>{t.triggered?<Check size={14}/>:<Timer size={14}/>}{t.condition}</div>}
       {!idle&&t.until&&<div className={s.meta}><span>{t.readOnly?tr('只读观察','Read only'):t.autonomous?tr('本次自主执行','Task autonomy'):tr('分批确认','Review batches')}</span>
         <small>{t.due?t.readOnly||t.condition?tr('下次检查 ','Next check '):tr('开始 ','Starts '):tr('授权至 ','Until ')}{new Date(t.due||t.until).toLocaleTimeString()}</small></div>}
-      <div className={s.progress} data-moving={t.working&&!t.pending.length&&t.phase!=='scheduled'}><i style={{width:t.phase==='done'?'100%':t.diagram&&t.phase==='scheduled'?Math.max(0,Math.min(100,100*(Date.now()-t.diagram.start)/Math.max(1,t.diagram.due-t.diagram.start)))+'%':100*t.verified.length/Math.max(1,t.pending.length+t.verified.length)+'%'}}/></div>
+      {t.route?.length?<div className={s.journey}>
+        <div aria-live="polite"><Monitor size={14}/><strong>{t.window}</strong>
+          <small>{tr('已核验','Verified')} {t.stage||0}/{t.route.length}</small>
+        </div>
+        <ol>{t.route.map((step,i)=><li key={i} data-current={!idle&&i===t.stage} data-done={i<(t.stage||0)}>
+          {i<(t.stage||0)?<Check size={14}/>:<span>{i+1}</span>}
+          <div>{step.label}</div><small>{step.app}</small>
+        </li>)}</ol>
+        {t.recovered&&<small>{tr('已重新定位原窗口','Original window restored')} · {t.recovered}</small>}
+      </div>:<div className={s.progress} data-moving={t.working&&!t.pending.length&&t.phase!=='scheduled'}><i style={{width:t.phase==='done'?'100%':t.diagram&&t.phase==='scheduled'?Math.max(0,Math.min(100,100*(Date.now()-t.diagram.start)/Math.max(1,t.diagram.due-t.diagram.start)))+'%':100*t.verified.length/Math.max(1,t.pending.length+t.verified.length)+'%'}}/></div>}
       {t.diagram&&<div className={s.row}>
         <Workflow size={16}/><span>{t.diagram.nodes} {tr('个节点','nodes')} · {t.diagram.edges} {tr('条连线','links')}</span>
         {t.phase==='done'&&<button className={s.primary} onClick={()=>void run('diagram')}>{tr('打开图表','Open diagram')}<ChevronRight size={14}/></button>}
@@ -244,16 +254,19 @@ export default function Resident({bot,initial,token,tr,refresh}:{bot:string;init
       {t.cloud&&!t.readOnly&&t.feedback&&<div className={s.cycle} aria-live="polite">
         {[tr('观察','Observe'),tr('操作','Act'),tr('核验','Verify')].map((v,i)=>
           <span key={i} data-active={i===(t.phase==='done'||t.phase==='checking'?2:['running','review'].includes(t.phase)?1:0)}>{v}</span>)}
-        {!!t.recoveries&&<small><RefreshCw size={12}/> {t.recoveries}</small>}
+        {!!t.switches&&<small title={tr('切换窗口','Window switches')}><Layers size={12}/> {t.switches}</small>}
+        {!!t.recoveries&&<small title={tr('自动纠错','Automatic recovery')}><RefreshCw size={12}/> {t.recoveries}</small>}
       </div>}
       {(t.scene||t.cloud)&&<div className={s.answer} key={t.updates?.length}>
-        <small>{t.cloud?'DeepSeek Flash':tr('本机分析','Local vision')} · {t.frames} {tr('帧','frames')}{t.cloud?' · '+(t.tokens||0).toLocaleString()+' tokens':''}</small>
+        <small>{t.cloud?'DeepSeek Flash':tr('本机分析','Local vision')} · {t.frames} {tr('帧','frames')}{t.turns?' · '+t.turns+'/24 '+tr('轮','turns'):''}{t.cloud?' · '+(t.tokens||0).toLocaleString()+' tokens':''}</small>
         <div>{t.scene}</div>
         {!!t.updates&&t.updates.length>1&&<details><summary>{tr('观察记录','Observations')} · {t.updates.length}</summary>
           {t.updates.slice().reverse().map(u=><div key={u.at}><small>{new Date(u.at).toLocaleTimeString()}</small>{u.answer}</div>)}
         </details>}
       </div>}
       {t.error&&<p>{({
+        'Window changed':tr('原窗口不再可用。请返回原窗口后重新检查。','Return to the original window and recheck.'),
+        'Show exactly one application window':tr('请只保留一个可见的目标窗口。','Show exactly one target window.'),
         'Visual site unavailable':tr('未能打开指定的 HTTPS 应用。','Unable to open the HTTPS app.'),
         'Visual site changed':tr('目标网页已改变，操作已停止。','The target page changed. Stopped.'),
         'Visual site closed':tr('应用窗口已关闭。','App window closed.'),
@@ -296,7 +309,7 @@ export default function Resident({bot,initial,token,tr,refresh}:{bot:string;init
         {control.kind!=='button'&&<input value={value} onChange={e=>fill(e.target.value)}/>}
         <button onClick={()=>{teach([...demo,{app:control.name,kind:control.kind,label:control.label,checked:control.checked,value}]);point(undefined)}}><Plus size={15}/>{tr('加入示范','Teach')}</button>
       </div>}
-      <ol>{[...t.verified,...t.pending].map((a,i)=><li key={i} data-current={i===t.verified.length&&!idle}>
+      <ol>{[...t.verified,...t.pending].map((a,i)=>t.route&&i<t.verified.length?null:<li key={i} data-current={i===t.verified.length&&!idle}>
         {i<t.verified.length?<Check size={15}/>:<span>{i+1}</span>}
         <div>{a.name} · {a.kind==='drag'?tr('拖拽','Drag'):a.kind==='click'?tr('点击','Click'):a.kind==='inspect'?tr('切换窗口','Inspect window'):a.visual||a.label}{a.value&&<b>{a.value.replaceAll('{{result}}',t.result||'{{result}}').replaceAll('{{title}}',t.title||'{{title}}').replaceAll('{{vision}}',tr('本机识别文字','Local OCR text'))}</b>}</div>
       </li>)}</ol>

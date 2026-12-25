@@ -45,7 +45,17 @@
 .shot{position:relative;background:var(--hover);border-radius:6px;overflow:hidden}
 .shot img{display:block;width:100%;height:auto}
 .focusBox{position:absolute;pointer-events:none;outline:2px solid #159876;background:#15987622;border-radius:4px;animation:enter .2s ease-out}
-.cycle{display:flex;align-items:center;gap:10px;color:var(--quiet);font-size:12px}
+.cycle{display:flex;flex-wrap:wrap;align-items:center;gap:10px;color:var(--quiet);font-size:12px}
+.journey{border-block:1px solid var(--line);padding:10px 0;font-variant-numeric:tabular-nums}
+.journey>div{display:flex;align-items:center;gap:8px;padding:0 6px 8px}
+.journey strong,.journey li div{min-width:0;flex:1}
+.journey ol{max-height:205px;overflow:auto}
+.journey li{color:var(--quiet);transition:background .24s,color .24s}
+.journey li small{max-width:42%;overflow-wrap:anywhere}
+.journey li[data-current=true]{color:var(--ink);font-weight:500}
+.journey li[data-current=true]>span{animation:breath 1.3s ease-in-out infinite alternate}
+.journey li[data-done=true] svg{animation:enter .25s ease-out}
+@keyframes breath{from{opacity:.48}to{opacity:1}}
 .cycle span{display:flex;align-items:center;gap:8px;transition:color .2s}
 .cycle span+span:before{content:'';width:16px;border-top:1px solid var(--line)}
 .cycle span[data-active=true]{color:var(--ink);font-weight:600}
