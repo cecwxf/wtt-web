@@ -207,6 +207,7 @@ interface WttDesktopBridge {
   visualGestures?:boolean
   canvasBoard?:boolean
   diagramEditor?:boolean
+  goalPlanner?:boolean
   visualWorkspace?:boolean
   resident?: <T>(bot:string,op:string,args?:unknown)=>Promise<T>
   computer?: (bot:string,op:string,args?:unknown)=>Promise<{

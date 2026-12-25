@@ -10,6 +10,7 @@ import s from './resident.module.css'
 type Control=NativeControl&{rect?:number[];visual?:string;replaceWith?:string}
 type Frame={image:string;lines:{text:string;rect:number[];confidence:number}[];canvas?:{tool:string;shapes:number}}
 type Task={goal:string;phase:string;rid:string;verified:Control[];pending:Control[];controls:Control[];
+  mode?:'economy'|'background';objectives?:string[];localSteps?:number;budget?:number;turnLimit?:number;
   route?:{app:string;kind:string;label:string}[];stage?:number;turns?:number;switches?:number;recovered?:string;
   visualSite?:string;rechecks?:number;recoveries?:number;feedback?:string;
   diagram?:{nodes:number;edges:number;start:number;due:number};
@@ -23,6 +24,7 @@ type State={task?:Task;apps?:App[];error?:string;busy:boolean;vision?:Frame;rece
   queue:{id:string;goal:string}[];checkpoint?:{count:number;phase:string;remaining:Item[];completed?:Item[];recoverable?:boolean;goal?:string;uncertain?:boolean;at?:number}}
 
 export function visualRequest(value:string){
+  if(getDesktopBridge()?.goalPlanner&&/^(?:请)?(?:自主任务|后台任务|本机目标|mac goal|background task)[:：\s]/i.test(value.trim()))return {scene:true,image:false}
   const enhanced=getDesktopBridge()?.sceneVision
   if(getDesktopBridge()?.visualWorkspace&&(/^(?:请)?(?:视觉操作|视觉观察|visual (?:task|inspect))\s*[:： ]/i.test(value.trim())||
     /(?:窗口|window).*(?:切换|选择|勾选|滚动|放大|缩小|设置|调整|select|toggle|scroll|zoom)/i.test(value)))return {scene:true,image:false}
@@ -242,6 +244,15 @@ export default function Resident({bot,initial,token,tr,refresh}:{bot:string;init
       {t.condition&&<div className={s.route}>{t.triggered?<Check size={14}/>:<Timer size={14}/>}{t.condition}</div>}
       {!idle&&t.until&&<div className={s.meta}><span>{t.readOnly?tr('只读观察','Read only'):t.autonomous?tr('本次自主执行','Task autonomy'):tr('分批确认','Review batches')}</span>
         <small>{t.due?t.readOnly||t.condition?tr('下次检查 ','Next check '):tr('开始 ','Starts '):tr('授权至 ','Until ')}{new Date(t.due||t.until).toLocaleTimeString()}</small></div>}
+      {t.mode&&<div className={s.meter}>
+        <span>{t.mode==='background'?tr('后台执行','Background'):tr('按需规划','Adaptive')}{!!t.localSteps&&' · '+tr('本机执行 ','On device ')+t.localSteps}</span>
+        <small>{(t.tokens||0).toLocaleString()} / {(t.budget||0).toLocaleString()} tokens</small>
+        <progress aria-label={tr('用量','Usage')} value={t.tokens||0} max={t.budget||1}/>
+      </div>}
+      {!t.route?.length&&!!t.objectives?.length&&<details className={s.journey} open={!idle}>
+        <summary>{tr('当前计划','Current plan')} · {t.objectives.length}</summary>
+        <ol>{t.objectives.map((step,i)=><li key={i}><span>{i+1}</span><div>{step}</div></li>)}</ol>
+      </details>}
       {t.route?.length?<div className={s.journey}>
         <div aria-live="polite"><Monitor size={14}/><strong>{t.window}</strong>
           <small>{tr('已核验','Verified')} {t.stage||0}/{t.route.length}</small>
@@ -263,7 +274,7 @@ export default function Resident({bot,initial,token,tr,refresh}:{bot:string;init
         {!!t.recoveries&&<small title={tr('自动纠错','Automatic recovery')}><RefreshCw size={12}/> {t.recoveries}</small>}
       </div>}
       {(t.scene||t.cloud)&&<div className={s.answer} key={t.updates?.length}>
-        <small>{t.cloud?'DeepSeek Flash':tr('本机分析','Local vision')} · {t.frames} {tr('帧','frames')}{t.turns?' · '+t.turns+'/24 '+tr('轮','turns'):''}{t.cloud?' · '+(t.tokens||0).toLocaleString()+' tokens':''}</small>
+        <small>{t.cloud?'DeepSeek Flash':tr('本机分析','Local vision')} · {t.frames} {tr('帧','frames')}{t.turns?' · '+t.turns+'/'+(t.turnLimit||24)+' '+tr('轮','turns'):''}{t.cloud&&!t.mode?' · '+(t.tokens||0).toLocaleString()+' tokens':''}</small>
         <div>{t.scene}</div>
         {!!t.updates&&t.updates.length>1&&<details><summary>{tr('观察记录','Observations')} · {t.updates.length}</summary>
           {t.updates.slice().reverse().map(u=><div key={u.at}><small>{new Date(u.at).toLocaleTimeString()}</small>{u.answer}</div>)}
@@ -283,6 +294,8 @@ export default function Resident({bot,initial,token,tr,refresh}:{bot:string;init
         'Reopen the original window':tr('窗口与断点不符，未执行操作。','The original window has changed. No action taken.'),
         'Checkpoint no longer current':tr('任务已结束或进度不一致，未重放。','Task ended or progress differs. Nothing replayed.'),
         'No safe remaining plan':tr('无法确认目标已全部完成，请检查已验证的步骤。','Check verified steps before continuing.'),
+        'Budget reached':tr('本次任务已达到用量或轮次上限，已停止。','Token or turn limit reached. Task stopped.'),
+        'Page changed':tr('页面已变化或不适合继续操作，已停止。','Page changed or unavailable. Task stopped.'),
         'Choose 1–3 open apps':tr('请选择一到三个已打开的应用。','Select one to three open apps.'),
         'Effect not confirmed':tr('没有确认操作结果。','Effect not confirmed.'),
         'Outside window content':tr('落点在窗口正文以外。','Outside the window content.'),
