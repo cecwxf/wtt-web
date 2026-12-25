@@ -27,10 +27,15 @@ export type Run = {
   created: string
   updated: string
   model: string
-  steps: { name: string; at?: string; files?: string[]; url?: string; title?: string; shot?: string; chat?:boolean; child?:string; bot?:string; recipient?:string }[]
+  steps: { name: string; at?: string; files?: string[]; url?: string; title?: string; shot?: string; chat?:boolean; child?:string; bot?:string; recipient?:string;resume?:string;summary?:string }[]
   artifact: { name?: string; content?: string }
   action: {
     cloud?:boolean
+    crew?:{id:string;name:string}[]
+    tasks?:{member:number;task:string;after:number[];status:string;tokens?:number;spent?:number;child?:string}[]
+    phase?:string
+    samples?:number
+    completed?:number
     interactive?:boolean
     computer?:boolean
     fallback?:boolean
@@ -62,6 +67,11 @@ export type Tr = (zh: string, en: string) => string
 export const active = (status?: string) =>
   ['queued', 'thinking', 'waiting', 'approval'].includes(status || '')
 export const stages = (tr: Tr): Record<string, string> => ({
+  team_plan:tr('拆分任务','Planning'),team_work:tr('执行分工','Working'),team_assigned:tr('已分派','Assigned'),
+  team_retry:tr('重新分配','Reassigned'),team_summary:tr('汇总成果','Combining'),team_check:tr('复核成果','Reviewing'),
+  team_failed:tr('协作未完成','Team incomplete'),budget:tr('已达到用量限制','Usage limit reached'),
+  cloud_sleep:tr('等待下次检查','Scheduled'),cloud_checkpoint:tr('等待续跑','Resuming soon'),
+  sampled:tr('已检查','Checked'),unchanged:tr('页面无变化','No change'),notify:tr('已开启通知','Notifications enabled'),
   cloud_browser: tr('云浏览器','Cloud browser'),
   cloud_live: tr('云端接管','Cloud control'),
   cloud_form: tr('拟定表单','Review form'),

@@ -88,6 +88,28 @@ async function verify() {
     await button(/创建例行任务|Create routine/).click()
     await page.getByText('Morning report').last().waitFor()
     await shot('timer')
+    const lead = list.bots.find(b=>b.name==='WTT')
+    const link = url + '/mobile/feed?bot=1&bot_id='+lead.id
+    await page.goto(link,{waitUntil:'domcontentloaded'})
+    const mode=page.getByLabel(/执行方式|Run with/)
+    await mode.selectOption('team')
+    await page.getByLabel('Alpha',{exact:true}).check()
+    await page.getByLabel('Beta',{exact:true}).check()
+    await shot('crew')
+    await send('Review costs')
+    await page.locator('article').last().getByText('report.md',{exact:true}).waitFor({timeout:80000})
+    await page.locator('article').last().locator('summary').filter({hasText:'3/3'}).click()
+    await shot('report')
+    await mode.selectOption('cloud')
+    await page.getByLabel(/检查频率|Frequency/).selectOption('30:9')
+    await shot('watch')
+    const pending = await page.request.post(base+'/'+lead.id+'/send',{headers,data:{
+      request_id:require('node:crypto').randomUUID(),prompt:'Confirm test',mode:'agent'}})
+    assert(pending.ok())
+    await page.goto(link+'&run_id='+(await pending.json()).id,{waitUntil:'domcontentloaded'})
+    await page.getByRole('complementary').getByRole('button',{name:/拒绝|Decline/}).click()
+    await expect(page.getByText(/已停止|Stopped/).last()).toBeVisible()
+    console.log('PASS mobile team, monitoring controls, task deep link and manual rejection')
     console.log(
       'PASS desktop, mobile workspaces and feed, creation, messages, artifact, memory, reload, switching, refusal, routine',
     )

@@ -700,6 +700,16 @@
   border-radius: 14px;
 }
 .mode { position: relative; max-width: 52%; color: var(--ink); }
+.members,.schedule,.crew summary{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 8px;font-size:13px;color:var(--quiet)}
+.members{max-height:102px;overflow:auto}
+.members label{display:flex;align-items:center;max-width:100%;overflow-wrap:anywhere;gap:6px;cursor:pointer}
+.members input{accent-color:var(--accent)}
+.schedule select{color:var(--ink);background:var(--side);padding:5px;max-width:90%}
+.crew{margin:8px 0;border-left:2px solid var(--line);padding-left:5px}
+.crew summary{cursor:pointer;color:var(--ink)}
+.crew button{display:grid;text-align:left;font-size:13px;line-height:1.5;padding:6px 8px;overflow-wrap:anywhere;width:100%;animation:enter .2s ease-out}
+.crew button span{font-size:12px;color:var(--quiet)}
+.crew button:enabled:hover{background:var(--hover)}
 .mode span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mode select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
 .mode:focus-within { outline: 2px solid var(--accent); }
@@ -743,9 +753,9 @@
 @keyframes rise { from { opacity: 0; translate: 0 6px; } }
 @media(max-width:760px) {
   .fold { display: none; }
-  .toolbar {gap: 2px;}
+  .toolbar {gap: 2px;flex-wrap:wrap}
   .toolbar .mode {max-width: calc(100% - 148px);}
-  .toolbar .mode svg:first-child { display: none; }
+  .toolbar .mode:has(span) svg:first-child { display: none; }
   .toolbar .mode {gap: 2px; padding-inline: 4px;}
 }
 .app .send:disabled {

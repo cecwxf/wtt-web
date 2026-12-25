@@ -215,6 +215,7 @@ interface WttDesktopBridge {
     apps?:{pid:number;name:string}[];fields?:{id:number;label:string;kind:string}[];revision?:string;error?:string;ok?:boolean
   }>
   liveBrowser?: {
+    parallel?:boolean
     chat?: boolean
     open(botId: string, url: string): Promise<string>;
     command<T = void>(id: string, operation: string, data?: unknown): Promise<T>;
