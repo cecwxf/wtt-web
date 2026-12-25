@@ -44,6 +44,13 @@
 .answer details>div{padding:6px 0}
 .shot{position:relative;background:var(--hover);border-radius:6px;overflow:hidden}
 .shot img{display:block;width:100%;height:auto}
+.focusBox{position:absolute;pointer-events:none;outline:2px solid #159876;background:#15987622;border-radius:4px;animation:enter .2s ease-out}
+.cycle{display:flex;align-items:center;gap:10px;color:var(--quiet);font-size:12px}
+.cycle span{display:flex;align-items:center;gap:8px;transition:color .2s}
+.cycle span+span:before{content:'';width:16px;border-top:1px solid var(--line)}
+.cycle span[data-active=true]{color:var(--ink);font-weight:600}
+.cycle span[data-active=true]:after{content:'';width:5px;height:5px;border-radius:50%;background:#259579}
+.cycle small{margin-left:auto;display:flex;align-items:center;gap:4px}
 .path,.shot button.aim{position:absolute;inset:0;width:100%;height:100%;padding:0}
 .shot button.aim,.shot button.aim:hover{background:transparent;cursor:crosshair;border:0;touch-action:none}
 .path line{stroke:#028a77;stroke-width:2.5;stroke-dasharray:6 4;animation:trace 1s linear infinite}

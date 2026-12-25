@@ -9,6 +9,7 @@ import s from './resident.module.css'
 type Control=NativeControl&{rect?:number[];visual?:string;replaceWith?:string}
 type Frame={image:string;lines:{text:string;rect:number[];confidence:number}[];canvas?:{tool:string;shapes:number}}
 type Task={goal:string;phase:string;rid:string;verified:Control[];pending:Control[];controls:Control[];
+  visualSite?:string;rechecks?:number;recoveries?:number;feedback?:string;
   diagram?:{nodes:number;edges:number;start:number;due:number};
   window?:string;condition?:string;triggered?:boolean;
   autonomous?:boolean;until?:number;due?:number;visionCount?:number;windowPid?:number;
@@ -21,6 +22,8 @@ type State={task?:Task;apps?:App[];error?:string;busy:boolean;vision?:Frame;rece
 
 export function visualRequest(value:string){
   const enhanced=getDesktopBridge()?.sceneVision
+  if(getDesktopBridge()?.visualWorkspace&&(/^(?:请)?(?:视觉操作|视觉观察|visual (?:task|inspect))\s*[:： ]/i.test(value.trim())||
+    /(?:窗口|window).*(?:切换|选择|勾选|滚动|放大|缩小|设置|调整|select|toggle|scroll|zoom)/i.test(value)))return {scene:true,image:false}
   const gestures=getDesktopBridge()?.visualGestures&&/窗口|画布|window|canvas|excalidraw|photoshop|figma|illustrator|sketch|预览|keynote/i.test(value)&&/拖拽|拖动|拖选|拖到|点击|单击|坐标|等待|等到|绘制|画一个|画出|移到|移动|拉伸|缩放|drag|click|wait for|draw|move|resize/i.test(value)
   const scene=gestures||enhanced&&/(?:分析|描述|观察|监测|看懂|解读|查看|看一下|根据).{0,16}(?:窗口|图片|截图)|(?:describe|analy[sz]e|inspect|watch|monitor).{0,24}(?:window|image|screenshot)/i.test(value)
   const image=getDesktopBridge()?.localVision&&(/识别图片|图片文字|图片中的文字|图片识别|\bocr\b/i.test(value)||
@@ -41,6 +44,7 @@ export function macTask(value:string){
 }
 const ended=(task?:Task)=>!task||['done','failed','cancelled'].includes(task.phase)
 function label(t:Task,tr:Tr){
+  if(t.rechecks&&t.phase==='checking')return tr('重新观察','Looking again')
   if(t.diagram&&t.phase==='checking')return tr('核对图形','Verifying diagram')
   if(t.diagram&&t.phase==='running')return tr('正在绘图','Drawing')
   if(t.condition&&!t.triggered&&t.phase==='scheduled')return tr('等待条件','Waiting for match')
@@ -78,7 +82,7 @@ export function ResidentStatus({bot,show,tr}:{bot:string;show:()=>void;tr:Tr}){
   },[t?.rid,t?.phase,bot])
   return <>
     <button className={s.status} title={tr('操作本机','Computer use')} onClick={show}>
-      {t?.diagram?<Workflow size={17}/>:<Monitor size={17}/>}{t&&(!ended(t)||t.diagram)?<span>{label(t,tr)}{t.diagram?'': ' · '+t.verified.length}</span>:
+      {t?.diagram?<Workflow size={17}/>:t?.cloud?<ScanLine size={17}/>:<Monitor size={17}/>}{t&&(!ended(t)||t.diagram||t.visualSite)?<span>{label(t,tr)}{t.diagram?'': ' · '+t.verified.length}</span>:
       data?.checkpoint?.recoverable?<span>{tr('可恢复','Resume')}</span>:(data?.queue.length||data?.skills.some(x=>x.at===0))?<i/>:null}
     </button>
     {t?.diagram&&!ended(t)?<button title={tr('停止','Stop')} onClick={()=>void run('stop')}><Square size={15}/></button>:
@@ -123,7 +127,8 @@ function Vision({bot,t,tr,run}:{bot:string;t:Task;tr:Tr;run:ReturnType<typeof us
     return ()=>{mounted=false}
   },[bot,t.visionCount,t.rid,t.frames])
   if(!frame)return null
-  const gesture=t.phase==='review'&&['click','drag'].includes(t.pending[0]?.kind)?t.pending[0]:undefined
+  const gesture=['review','running'].includes(t.phase)&&['click','drag'].includes(t.pending[0]?.kind)?t.pending[0]:undefined
+  const box=t.pending[0]?.rect
   const toggle=(i:number)=>{confirm(false);select(indices.includes(i)?indices.filter(j=>j!==i):[...indices,i])}
   const count=frame.lines.filter((_,i)=>indices.includes(i)).map(l=>l.text).join('\n').length
   return <div className={s.vision}>
@@ -134,7 +139,8 @@ function Vision({bot,t,tr,run}:{bot:string;t:Task;tr:Tr;run:ReturnType<typeof us
     <div className={s.shot}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img alt={tr('本地画面','Local capture')} src={'data:image/jpeg;base64,'+frame.image}/>
-      {gesture&&!t.working&&<Target step={gesture} tr={tr} adjust={points=>void run('adjust',{points})}/>}
+      {box&&!gesture&&t.pending[0]?.pid===t.windowPid&&<i className={s.focusBox} style={{left:box[0]*100+'%',top:box[1]*100+'%',width:box[2]*100+'%',height:box[3]*100+'%'}}/>}
+      {gesture&&!t.working&&t.phase==='review'&&<Target step={gesture} tr={tr} adjust={points=>void run('adjust',{points})}/>}
       {!t.readOnly&&!t.cloud&&frame.lines.map((line,i)=>{
         const [x,y,w,h]=line.rect
         return <button key={i} title={line.text} aria-label={line.text} aria-pressed={indices.includes(i)} onClick={()=>toggle(i)}
@@ -219,7 +225,8 @@ export default function Resident({bot,initial,token,tr,refresh}:{bot:string;init
       <div className={s.row}>
         {!idle&&t.working?<span className={s.signal}><LoaderCircle className={s.spin} size={17}/></span>:t.phase==='done'?<Check size={17}/>:<Monitor size={17}/>}
         <strong aria-live="polite">{label(t,tr)}</strong>
-        <small>Mac · {t.diagram?'draw.io':t.readOnly?tr('只读','Read only'):t.verified.length+'/'+(t.verified.length+t.pending.length)}</small>
+        <small>Mac · {t.diagram?'draw.io':t.readOnly?tr('只读','Read only'):t.cloud?tr('已操作 ','Steps ')+t.verified.length:t.verified.length+'/'+(t.verified.length+t.pending.length)}</small>
+        {t.visualSite&&<button title={tr('查看应用','Show app')} aria-label={tr('查看应用','Show app')} onClick={()=>void run('showSite')}><Monitor size={16}/></button>}
         {!idle&&getDesktopBridge()?.canvasBoard&&(t.cloud&&t.windowPid||t.diagram&&data?.diagramCheckpoint)&&!t.uncertain&&['scheduled','paused','review'].includes(t.phase)&&
           <button title={tr('保存断点','Save checkpoint')} aria-label={tr('保存断点','Save checkpoint')} onClick={()=>void run('shelve')}><Bookmark size={16}/></button>}
         {idle?<button onClick={()=>void run('clear')}><X size={16}/></button>:
@@ -234,6 +241,11 @@ export default function Resident({bot,initial,token,tr,refresh}:{bot:string;init
         <Workflow size={16}/><span>{t.diagram.nodes} {tr('个节点','nodes')} · {t.diagram.edges} {tr('条连线','links')}</span>
         {t.phase==='done'&&<button className={s.primary} onClick={()=>void run('diagram')}>{tr('打开图表','Open diagram')}<ChevronRight size={14}/></button>}
       </div>}
+      {t.cloud&&!t.readOnly&&t.feedback&&<div className={s.cycle} aria-live="polite">
+        {[tr('观察','Observe'),tr('操作','Act'),tr('核验','Verify')].map((v,i)=>
+          <span key={i} data-active={i===(t.phase==='done'||t.phase==='checking'?2:['running','review'].includes(t.phase)?1:0)}>{v}</span>)}
+        {!!t.recoveries&&<small><RefreshCw size={12}/> {t.recoveries}</small>}
+      </div>}
       {(t.scene||t.cloud)&&<div className={s.answer} key={t.updates?.length}>
         <small>{t.cloud?'DeepSeek Flash':tr('本机分析','Local vision')} · {t.frames} {tr('帧','frames')}{t.cloud?' · '+(t.tokens||0).toLocaleString()+' tokens':''}</small>
         <div>{t.scene}</div>
@@ -242,6 +254,10 @@ export default function Resident({bot,initial,token,tr,refresh}:{bot:string;init
         </details>}
       </div>}
       {t.error&&<p>{({
+        'Visual site unavailable':tr('未能打开指定的 HTTPS 应用。','Unable to open the HTTPS app.'),
+        'Visual site changed':tr('目标网页已改变，操作已停止。','The target page changed. Stopped.'),
+        'Visual site closed':tr('应用窗口已关闭。','App window closed.'),
+        'Visual task format':tr('请输入「视觉操作 https://网址 任务」，或指定一个已打开的应用窗口。','Enter “Visual task https://site task” or name an open app window.'),
         'Diagram format':tr('请使用「用 draw.io 绘制流程图：开始 → 处理 → 完成」，多条路径用分号分隔。','Use draw.io flowchart: Start → Work → Done. Separate paths with semicolons.'),
         'Diagram unavailable':tr('未能从 draw.io 核实图表，请检查网络后重试。','Could not verify the diagram with draw.io. Check the connection.'),
         'Canvas geometry unchanged':tr('画布中的图形没有变化，请检查当前工具。','No change to shapes. Check the active tool.'),
@@ -266,7 +282,7 @@ export default function Resident({bot,initial,token,tr,refresh}:{bot:string;init
       {t.uncertain&&<p>{tr('未确认操作结果。请检查应用，任务不会自动重做。','Check the app. Unverified actions will not be repeated.')}</p>}
       {!idle&&t.visionCount!==undefined&&<Vision key={t.rid} bot={bot} tr={tr} t={t} run={run}/>}
       {!idle&&!t.diagram&&!t.readOnly&&!['scheduled','recognizing'].includes(t.phase)&&<div className={s.row}>
-        {t.phase==='review'?<button className={s.primary} disabled={t.working} onClick={()=>void run('run')}><Play size={14}/>{tr('确认执行','Run plan')}</button>:
+        {t.phase==='review'?<button className={s.primary} disabled={t.working} onClick={()=>void run('run')}><Play size={14}/>{tr('查看并执行','Review and run')}</button>:
         t.phase==='paused'?<button className={s.primary} disabled={t.working||t.uncertain} onClick={()=>void run('resume')}><Play size={14}/>{tr('重新检查','Resume')}</button>:
         <button disabled={t.phase==='connecting'} className={s.primary} onClick={()=>void run('pause')}><Hand size={15}/>{tr('接管','Take over')}</button>}
         {t.hotkey&&<small>⌘ ⇧ .</small>}
