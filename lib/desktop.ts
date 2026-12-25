@@ -206,6 +206,7 @@ interface WttDesktopBridge {
   deepSeekVision?:boolean
   visualGestures?:boolean
   canvasBoard?:boolean
+  diagramEditor?:boolean
   resident?: <T>(bot:string,op:string,args?:unknown)=>Promise<T>
   computer?: (bot:string,op:string,args?:unknown)=>Promise<{
     controls?:NativeControl[];key?:string;hotkey?:boolean;paused?:boolean;verified?:boolean;retry?:boolean;result?:string

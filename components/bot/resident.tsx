@@ -1,6 +1,6 @@
 import {useEffect,useState} from 'react'
 import useSWR from 'swr'
-import {ScanText,RefreshCw,Timer,ScanLine,Layers,MousePointer2,Move,Focus,Bookmark,RotateCcw,PenTool} from 'lucide-react'
+import {Workflow,ScanText,RefreshCw,Timer,ScanLine,Layers,MousePointer2,Move,Focus,Bookmark,RotateCcw,PenTool} from 'lucide-react'
 import {ArrowUp,Check,ChevronRight,Clock,FileText,Hand,LoaderCircle,Monitor,Play,Plus,Square,Trash2,X} from 'lucide-react'
 import {getDesktopBridge,type NativeControl} from '@/lib/desktop'
 import type {Tr} from './model'
@@ -9,6 +9,7 @@ import s from './resident.module.css'
 type Control=NativeControl&{rect?:number[];visual?:string;replaceWith?:string}
 type Frame={image:string;lines:{text:string;rect:number[];confidence:number}[];canvas?:{tool:string;shapes:number}}
 type Task={goal:string;phase:string;rid:string;verified:Control[];pending:Control[];controls:Control[];
+  diagram?:{nodes:number;edges:number;start:number;due:number};
   window?:string;condition?:string;triggered?:boolean;
   autonomous?:boolean;until?:number;due?:number;visionCount?:number;windowPid?:number;
   scene?:string;frames?:number;readOnly?:boolean;cloud?:boolean;tokens?:number;updates?:{at:number;answer:string}[];
@@ -23,7 +24,7 @@ export function visualRequest(value:string){
   const gestures=getDesktopBridge()?.visualGestures&&/窗口|画布|window|canvas|excalidraw|photoshop|figma|illustrator|sketch|预览|keynote/i.test(value)&&/拖拽|拖动|拖选|拖到|点击|单击|坐标|等待|等到|绘制|画一个|画出|移到|移动|拉伸|缩放|drag|click|wait for|draw|move|resize/i.test(value)
   const scene=gestures||enhanced&&/(?:分析|描述|观察|监测|看懂|解读|查看|看一下|根据).{0,16}(?:窗口|图片|截图)|(?:describe|analy[sz]e|inspect|watch|monitor).{0,24}(?:window|image|screenshot)/i.test(value)
   const image=getDesktopBridge()?.localVision&&(/识别图片|图片文字|图片中的文字|图片识别|\bocr\b/i.test(value)||
-    (scene&&!/窗口|画布|window|canvas/i.test(value)))
+    (scene&&!/窗口|画布|window|canvas|excalidraw|photoshop|figma|illustrator|sketch|预览|keynote/i.test(value)))
   return {scene,image}
 }
 export function macTask(value:string){
@@ -33,12 +34,15 @@ export function macTask(value:string){
   if(/如何|怎么|请问|能否|是否可以|举例|解释|how (?:to|do|can)|\?$|？$/i.test(plain.trim()))return false
   const positive=plain.split(/[,，。;；\n]|(?:\s+but\s+)|(?:\s+and\s+)(?=do not|don't|never)/i)
     .filter(part=>!/不要|禁止|别再|请勿|无需|不许|不得|不需要|不执行|do not|don't|never|without/i.test(part)).join(' ')
+  if(getDesktopBridge()?.diagramEditor&&/draw\.io\s*(?:中)?\s*(?:(?:新建|绘制|创建|生成|画出|画个|画|create|draw)\s*)?(?:一个|一张|a )?\s*(?:流程图|flowchart)\s*[:：]/i.test(positive))return true
   if(getDesktopBridge()?.sceneVision&&(visualRequest(positive).scene||/(文本编辑|textedit).*(替换|改为|replace)/i.test(positive)))return true
   return /(计算器|文本编辑|calculator|textedit|本机应用|mac app|pages|numbers|备忘录|访达|finder)/i.test(positive)
     &&/(打开|输入|写入|填入|写到|按下|点击|选中|选择|算出|计算|插入|追加|insert|select|press|click|write|type|calculate|open)/i.test(positive)
 }
 const ended=(task?:Task)=>!task||['done','failed','cancelled'].includes(task.phase)
 function label(t:Task,tr:Tr){
+  if(t.diagram&&t.phase==='checking')return tr('核对图形','Verifying diagram')
+  if(t.diagram&&t.phase==='running')return tr('正在绘图','Drawing')
   if(t.condition&&!t.triggered&&t.phase==='scheduled')return tr('等待条件','Waiting for match')
   if(t.cloud&&t.phase==='recognizing')return tr('分析画面','Reading frame')
   return ({recognizing:tr('本机识别中','Reading image'),scheduled:tr('后台等待','Waiting'),connecting:tr('连接应用','Connecting'),planning:tr('正在规划','Planning'),review:tr('请确认','Review'),
@@ -74,10 +78,11 @@ export function ResidentStatus({bot,show,tr}:{bot:string;show:()=>void;tr:Tr}){
   },[t?.rid,t?.phase,bot])
   return <>
     <button className={s.status} title={tr('操作本机','Computer use')} onClick={show}>
-      <Monitor size={17}/>{t&&!ended(t)?<span>{label(t,tr)} · {t.verified.length}</span>:
+      {t?.diagram?<Workflow size={17}/>:<Monitor size={17}/>}{t&&(!ended(t)||t.diagram)?<span>{label(t,tr)}{t.diagram?'': ' · '+t.verified.length}</span>:
       data?.checkpoint?.recoverable?<span>{tr('可恢复','Resume')}</span>:(data?.queue.length||data?.skills.some(x=>x.at===0))?<i/>:null}
     </button>
-    {t&&['running','planning','checking'].includes(t.phase)&&<button title={tr('接管','Take over')} onClick={()=>void run('pause')}><Hand size={16}/></button>}
+    {t?.diagram&&!ended(t)?<button title={tr('停止','Stop')} onClick={()=>void run('stop')}><Square size={15}/></button>:
+    t&&['running','planning','checking'].includes(t.phase)&&<button title={tr('接管','Take over')} onClick={()=>void run('pause')}><Hand size={16}/></button>}
   </>
 }
 function Target({step,tr,adjust}:{step:Control;tr:Tr;adjust:(points:number[])=>void}){
@@ -214,7 +219,7 @@ export default function Resident({bot,initial,token,tr,refresh}:{bot:string;init
       <div className={s.row}>
         {!idle&&t.working?<span className={s.signal}><LoaderCircle className={s.spin} size={17}/></span>:t.phase==='done'?<Check size={17}/>:<Monitor size={17}/>}
         <strong aria-live="polite">{label(t,tr)}</strong>
-        <small>Mac · {t.readOnly?tr('只读','Read only'):t.verified.length+'/'+(t.verified.length+t.pending.length)}</small>
+        <small>Mac · {t.diagram?'draw.io':t.readOnly?tr('只读','Read only'):t.verified.length+'/'+(t.verified.length+t.pending.length)}</small>
         {!idle&&getDesktopBridge()?.canvasBoard&&t.cloud&&t.windowPid&&!t.uncertain&&['scheduled','paused','review'].includes(t.phase)&&
           <button title={tr('保存断点','Save checkpoint')} aria-label={tr('保存断点','Save checkpoint')} onClick={()=>void run('shelve')}><Bookmark size={16}/></button>}
         {idle?<button onClick={()=>void run('clear')}><X size={16}/></button>:
@@ -224,7 +229,11 @@ export default function Resident({bot,initial,token,tr,refresh}:{bot:string;init
       {t.condition&&<div className={s.route}>{t.triggered?<Check size={14}/>:<Timer size={14}/>}{t.condition}</div>}
       {!idle&&t.until&&<div className={s.meta}><span>{t.readOnly?tr('只读观察','Read only'):t.autonomous?tr('本次自主执行','Task autonomy'):tr('分批确认','Review batches')}</span>
         <small>{t.due?t.readOnly||t.condition?tr('下次检查 ','Next check '):tr('开始 ','Starts '):tr('授权至 ','Until ')}{new Date(t.due||t.until).toLocaleTimeString()}</small></div>}
-      <div className={s.progress} data-moving={t.working&&!t.pending.length&&t.phase!=='scheduled'}><i style={{width:t.phase==='done'?'100%':100*t.verified.length/Math.max(1,t.pending.length+t.verified.length)+'%'}}/></div>
+      <div className={s.progress} data-moving={t.working&&!t.pending.length&&t.phase!=='scheduled'}><i style={{width:t.phase==='done'?'100%':t.diagram&&t.phase==='scheduled'?Math.max(0,Math.min(100,100*(Date.now()-t.diagram.start)/Math.max(1,t.diagram.due-t.diagram.start)))+'%':100*t.verified.length/Math.max(1,t.pending.length+t.verified.length)+'%'}}/></div>
+      {t.diagram&&<div className={s.row}>
+        <Workflow size={16}/><span>{t.diagram.nodes} {tr('个节点','nodes')} · {t.diagram.edges} {tr('条连线','links')}</span>
+        {t.phase==='done'&&<button className={s.primary} onClick={()=>void run('diagram')}>{tr('打开图表','Open diagram')}<ChevronRight size={14}/></button>}
+      </div>}
       {(t.scene||t.cloud)&&<div className={s.answer} key={t.updates?.length}>
         <small>{t.cloud?'DeepSeek Flash':tr('本机分析','Local vision')} · {t.frames} {tr('帧','frames')}{t.cloud?' · '+(t.tokens||0).toLocaleString()+' tokens':''}</small>
         <div>{t.scene}</div>
@@ -233,6 +242,8 @@ export default function Resident({bot,initial,token,tr,refresh}:{bot:string;init
         </details>}
       </div>}
       {t.error&&<p>{({
+        'Diagram format':tr('请使用「用 draw.io 绘制流程图：开始 → 处理 → 完成」，多条路径用分号分隔。','Use draw.io flowchart: Start → Work → Done. Separate paths with semicolons.'),
+        'Diagram unavailable':tr('未能从 draw.io 核实图表，请检查网络后重试。','Could not verify the diagram with draw.io. Check the connection.'),
         'Canvas geometry unchanged':tr('画布中的图形没有变化，请检查当前工具。','No change to shapes. Check the active tool.'),
         'Reopen original apps':tr('请重新打开原来的应用。','Reopen the original apps.'),
         'Reopen the original window':tr('窗口与断点不符，未执行操作。','The original window has changed. No action taken.'),
@@ -254,7 +265,7 @@ export default function Resident({bot,initial,token,tr,refresh}:{bot:string;init
       } as Record<string,string>)[t.error]||t.error}</p>}
       {t.uncertain&&<p>{tr('未确认操作结果。请检查应用，任务不会自动重做。','Check the app. Unverified actions will not be repeated.')}</p>}
       {!idle&&t.visionCount!==undefined&&<Vision key={t.rid} bot={bot} tr={tr} t={t} run={run}/>}
-      {!idle&&!t.readOnly&&!['scheduled','recognizing'].includes(t.phase)&&<div className={s.row}>
+      {!idle&&!t.diagram&&!t.readOnly&&!['scheduled','recognizing'].includes(t.phase)&&<div className={s.row}>
         {t.phase==='review'?<button className={s.primary} disabled={t.working} onClick={()=>void run('run')}><Play size={14}/>{tr('确认执行','Run plan')}</button>:
         t.phase==='paused'?<button className={s.primary} disabled={t.working||t.uncertain} onClick={()=>void run('resume')}><Play size={14}/>{tr('重新检查','Resume')}</button>:
         <button disabled={t.phase==='connecting'} className={s.primary} onClick={()=>void run('pause')}><Hand size={15}/>{tr('接管','Take over')}</button>}
