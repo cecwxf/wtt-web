@@ -191,32 +191,27 @@
   padding: 10px 9px;
   border-radius: 8px;
 }
-.groupType, .audience {
+.audience {
   display: flex;
   gap: 4px;
   padding: 4px;
-  border-radius: 8px;
-  background: var(--side);
+  overflow-x: auto;
+  scrollbar-width: thin;
 }
-.app .groupType button, .app .audience button {
-  flex: 1;
-  border-radius: 6px;
-  padding: 6px;
-  color: var(--quiet);
-  font-size: 13px;
-}
-.app .groupType button[aria-pressed=true], .app .audience button[aria-pressed=true] {
-  background: var(--select);
-  color: var(--accent);
-}
-.audience { overflow-x: auto; background: transparent; scrollbar-width: thin; }
 .app .audience button {
   flex: none;
   display: flex;
   align-items: center;
   gap: 5px;
-  padding-inline: 9px;
+  border-radius: 6px;
+  padding: 6px 9px;
   white-space: nowrap;
+  color: var(--quiet);
+  font-size: 13px;
+}
+.app .audience button[aria-pressed=true] {
+  background: var(--select);
+  color: var(--accent);
 }
 .roomIcon {
   display: grid;

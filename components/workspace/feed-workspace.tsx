@@ -5,7 +5,7 @@ import { signOut } from '@/lib/sign-out'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import dynamic from 'next/dynamic'
-import { ArrowLeft, Users } from 'lucide-react'
+import { Users } from 'lucide-react'
 import useSWR from 'swr'
 import { CLIENT_WTT_API_BASE, WS_BASE_URL, resolveWttUploadUrl } from '@/lib/api/base-url'
 import { wttApi } from '@/lib/api/wtt-client'
@@ -16,7 +16,6 @@ import { AgentItem } from '@/components/ui/agent-column'
 import { AgentRuntimeInfo, TopicItem, type AgentOperationType, type CloudAgentCreateOptions, type RecentTopicItem } from '@/components/ui/topic-column'
 import { delay, newClientOperationId, responseErrorMessage, runAgentOperation } from '@/lib/api/agent-operation'
 import type { AgentOperationJob } from '@/components/ui/topic-column'
-import type { WttShellV2Props } from '@/components/ui/wtt-shell-v2'
 import { KeyboardShortcuts } from '@/components/ui/keyboard-shortcuts'
 import type { ContentFormat } from '@/components/ui/content-editor'
 import type { EditorTopic } from '@/components/ui/markdown-editor'
@@ -624,31 +623,10 @@ export default function FeedWorkspace({ desktopMode = false, workspaceBasePath =
 
 const BotHome = dynamic(() => import('@/components/bot/home'), { ssr: false })
 
-function BotGroupShell({ children, groupTopics, selectedTopicId }: WttShellV2Props) {
-  const { locale } = useI18n()
-  const router = useRouter()
-  const params = useSearchParams()
-  return (
-    <section className="flex h-dvh flex-col bg-white dark:bg-zinc-950">
-      <header className="flex h-12 shrink-0 items-center gap-3 border-b border-zinc-200 px-3 dark:border-zinc-800 dark:text-zinc-100">
-        <button className="flex items-center gap-2 rounded-md p-2 text-sm hover:bg-zinc-100 dark:hover:bg-zinc-800"
-          aria-label={locale === 'en' ? 'Back to WTT Bot' : '返回 WTT Bot'}
-          onClick={() => router.replace('/desktop?bot=1&bot_id=' + encodeURIComponent(params.get('bot_id') || ''))}>
-          <ArrowLeft size={16} />WTT Bot
-        </button>
-        <Users size={16} className="shrink-0 text-zinc-500" />
-        <strong className="min-w-0 truncate text-sm">{groupTopics?.find(g => g.topic_id === selectedTopicId)?.name}</strong>
-      </header>
-      <div className="min-h-0 flex-1">{children}</div>
-    </section>
-  )
-}
 
 function WorkspaceRoute(props: Required<WorkspacePageProps>) {
   const query = useSearchParams()
   const enabled = process.env.NEXT_PUBLIC_WTT_BOT_ENABLED !== '0' && query.get('bot') === '1'
-  if (enabled && props.desktopMode && query.get('room') === 'group' && query.get('topic'))
-    return <FeedPageInner key={query.get('topic')} {...props} />
   return enabled ? <BotHome /> : <FeedPageInner {...props} />
 }
 
@@ -684,8 +662,6 @@ function FeedPageInner({ desktopMode, workspaceBasePath }: { desktopMode: boolea
   const { t } = useI18n()
   const router = useRouter()
   const searchParams = useSearchParams()
-  const botGroup = process.env.NEXT_PUBLIC_WTT_BOT_ENABLED !== '0' && desktopMode && searchParams.get('bot') === '1' &&
-    searchParams.get('room') === 'group' ? searchParams.get('topic') : null
   const workspaceFirst = desktopMode && (workspaceBasePath === '/mobile/workspaces' || searchParams.get('legacy') !== '1')
   const [agents, setAgents] = useState<Agent[]>([])
   const [agentsLoaded, setAgentsLoaded] = useState(false)
@@ -699,7 +675,6 @@ function FeedPageInner({ desktopMode, workspaceBasePath }: { desktopMode: boolea
   const [agentRoleMap, setAgentRoleMap] = useState<Record<string, string>>({})
   const [agentRoleTemplateMap, setAgentRoleTemplateMap] = useState<Record<string, AgentRoleTemplate>>({})
   const [selectedTopicId, _setSelectedTopicId] = useState<string | null>(() => {
-    if (botGroup) return null
     if (typeof window !== 'undefined') {
       return localStorage.getItem('wtt_selected_topic_id') || null
     }
@@ -1576,7 +1551,7 @@ function FeedPageInner({ desktopMode, workspaceBasePath }: { desktopMode: boolea
     }
   )
 
-  const { data: groupTopicsRaw, error: groupTopicsError, mutate: mutateGroupTopics } = useSWR(
+  const { data: groupTopicsRaw, mutate: mutateGroupTopics } = useSWR(
     session?.accessToken ? ['my-group-topics', session.accessToken] : null,
     async () => {
       const response = await fetch(`${CLIENT_WTT_API_BASE}/topics/my-groups`, {
@@ -2439,14 +2414,10 @@ function FeedPageInner({ desktopMode, workspaceBasePath }: { desktopMode: boolea
   useEffect(() => {
     const topicFromUrl = searchParams.get('topicId') || searchParams.get('topic')
     if (!topicFromUrl) return
-    if (botGroup) {
-      if (groupTopics.some(t => t.topic_id === botGroup && t.member_agent_ids?.includes(selectedAgentId)))
-        _setSelectedTopicId(botGroup)
-      else _setSelectedTopicId(null)
-    } else if ([...topics, ...groupTopics].some((t) => t.topic_id === topicFromUrl)) {
+    if ([...topics, ...groupTopics].some((t) => t.topic_id === topicFromUrl)) {
       setSelectedTopicId(topicFromUrl)
     }
-  }, [botGroup, selectedAgentId, topics, groupTopics, searchParams, setSelectedTopicId])
+  }, [topics, groupTopics, searchParams, setSelectedTopicId])
 
   useEffect(() => {
     if (!pendingComposerFocusTopicId) return
@@ -3088,7 +3059,7 @@ function FeedPageInner({ desktopMode, workspaceBasePath }: { desktopMode: boolea
 
   if (status === 'unauthenticated') return null
 
-  const WorkspaceShell = botGroup ? BotGroupShell : desktopMode ? DesktopProjectShell : WttShellV2
+  const WorkspaceShell = desktopMode ? DesktopProjectShell : WttShellV2
 
   return (
     <>
@@ -3178,11 +3149,7 @@ function FeedPageInner({ desktopMode, workspaceBasePath }: { desktopMode: boolea
                 </div>
               </div>
             )}
-            {botGroup && (!selectedTopicId || !selectedTopic) ? (
-              <div role="status" className="m-auto text-sm text-zinc-500">
-                {groupTopicsError || groupTopicsRaw ? '群聊不可用 / Group unavailable' : '加载中 / Loading…'}
-              </div>
-            ) : !agentsLoaded ? (
+            {!agentsLoaded ? (
               <div className="flex h-full flex-col items-center justify-center px-4 text-sm font-semibold text-slate-400 dark:text-zinc-500">
                 正在加载 Agent...
               </div>

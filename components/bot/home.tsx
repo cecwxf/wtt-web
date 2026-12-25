@@ -310,7 +310,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
   const root = '/' + id
   const timeline = useSWR<Timeline>(id && !room ? ['bot', token, id] : null, () => api(root))
   const directory = useSWR<Directory>(
-    panel === 'groups' || panel === 'newGroup' || panel === 'settings' || panel === 'new' || panel === 'work' || timeline.data?.profile.agent ? ['bot-directory', token] : null,
+    panel === 'settings' || panel === 'new' || panel === 'work' || timeline.data?.profile.agent ? ['bot-directory', token] : null,
     () => api('/directory'),
   )
   const teams = useSWR<{ id: string; name: string }[]>(goal ? ['bot-teams', token] : null, () =>
@@ -1308,8 +1308,8 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
             {icon(tr('关闭', 'Close'), <X />, () => open(null))}
           </header>
           <section>
-            {(panel === 'groups' || panel === 'newGroup') && <Groups key={panel} token={token} bot={id || ''} tr={tr}
-              creating={panel === 'newGroup'} onNew={() => open('newGroup')} directory={directory.data} error={directory.error?.message}
+            {(panel === 'groups' || panel === 'newGroup') && <Groups key={panel} tr={tr}
+              creating={panel === 'newGroup'} onNew={() => open('newGroup')} onNewBot={() => open('new')}
               bots={bots} rooms={rooms.data || []} api={api} roomError={rooms.error?.message}
               onRoom={next => { visitRoom(next); void rooms.mutate() }} />}
             {panel==='computer'&&<Computer key={id} token={token} api={api} tr={tr} bot={id} refresh={refresh} initial={draft.replace(/^\/computer\s*/,'')}/>}
