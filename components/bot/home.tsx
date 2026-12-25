@@ -46,6 +46,7 @@ import {
   Plus,
   Search,
   Settings2,
+  ShieldCheck,
   Square,
   Trash2,
   X,
@@ -211,6 +212,8 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
   const [error, warn] = useState('')
   const [busy, lock] = useState(false)
   const [reviewId,reviewing]=useState('')
+  const [access,setAccess]=useState<{bot:string;run:string}>()
+  const [ask,setAsk]=useState(false)
   const [draft, write] = useState('')
   const [group, team] = useState('')
   const goal = /^\/goal( |$)/.test(draft.trimStart())
@@ -324,6 +327,31 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
   const refresh = useCallback(async () => {
     await Promise.all([updateTimeline(), updateRoster()])
   }, [updateTimeline, updateRoster])
+  const autoRun=access && access.bot===id ? access.run : ''
+  const automatic=(r:Run)=>r.id===autoRun && r.action.kind==='desktop_tool'
+  const accessError=tr('完全授权已停止，请检查任务结果。','Full access stopped. Check the task result.')
+  const accessUpdate=useRef({refresh,accessError})
+  useEffect(()=>{accessUpdate.current={refresh,accessError}},[refresh,accessError])
+  useEffect(()=>{
+    const bridge=getDesktopBridge()
+    if(!bridge?.onBotAccess || !id) return
+    const off=bridge.onBotAccess(state=>{
+      if(state.bot!==id)return
+      setAccess(state.run ? state : undefined)
+      if(state.ask || state.error)setAsk(true)
+      if(state.error)warn(accessUpdate.current.accessError)
+      void accessUpdate.current.refresh().catch(()=>{})
+    })
+    return ()=>{
+      off()
+      setAccess(undefined)
+      void bridge.revokeBotAccess?.(id).catch(()=>{})
+    }
+  },[id,token])
+  function changeAccess(next:boolean){
+    setAsk(next)
+    if(next) void getDesktopBridge()?.revokeBotAccess?.(id).catch(fail)
+  }
   const lastId = last?.id,
     lastStatus = last?.status
   const sleeping=last?.steps.at(-1)?.name==='cloud_sleep'
@@ -347,7 +375,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
     updateTimeline,
   ])
   useEffect(() => {
-    if (!lastId || !live || lastStatus === 'approval') return
+    if (!lastId || !live || lastId===autoRun || lastStatus === 'approval') return
     let disposed = false
     let timer: ReturnType<typeof setTimeout>
     async function poll() {
@@ -375,7 +403,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
       disposed = true
       clearTimeout(timer)
     }
-  }, [root, lastId, lastStatus, live, api, fail, refresh, updateTimeline,sleeping])
+  }, [root, lastId, lastStatus, live, api, fail, refresh, updateTimeline,sleeping,autoRun])
   useEffect(() => {
     const el = scroll.current
     if (pin.current && el) el.scrollTop = el.scrollHeight
@@ -522,7 +550,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
     await act(async () => {
       const desktop=!goal&&!autoTeam&&['auto','direct'].includes(execution)
         ? await getDesktopBridge()?.botDevice?.():null
-      await api(root + '/send', 'POST', {
+      const body={
         ...(desktop?{desktop,platform:getDesktopBridge()?.platform}:{}),
         prompt: draft,
         mode: execution,
@@ -532,7 +560,12 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
         request_id: crypto.randomUUID(),
         attachment:localFiles[0],files:localFiles.slice(1),sources:refs.flatMap(x=>x.source?[x.source]:[]),
         group: goal ? group : '',
-      })
+      }
+      if(!ask && desktop && getDesktopBridge()?.sendBotFull && !draft.trimStart().startsWith('/')){
+        const bridge=getDesktopBridge()
+        if(!bridge?.sendBotFull)throw Error(accessError)
+        await bridge.sendBotFull(id,token,body)
+      }else await api(root + '/send','POST',body)
       write('')
       drafts.current.delete(id)
       team('')
@@ -558,7 +591,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
       })().catch(fail).finally(()=>{reviewing('');void refresh()})
       return
     }
-    if(op==='cancel'&&run.action.kind==='desktop_tool')
+    if(op==='cancel'&&(run.id===autoRun||run.action.kind==='desktop_tool'))
       void getDesktopBridge()?.stopBotTool?.(run.id).catch(fail)
     if(op==='cancel' && (run.action.computer||run.steps[0]?.name==='browser_agent'))
       window.dispatchEvent(new CustomEvent('bot-stop',{detail:run.id}))
@@ -833,7 +866,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                         disabled={panel==='live' && active(r.status) && r.steps[0]?.name==='browser_agent'}
                         onClick={() => open('steps', r)}>
                         {active(r.status) && r.status !== 'approval' && <span className={s.pulse} aria-hidden><i/><i/><i/></span>}
-                        {active(r.status) && browserState[r.id]?.activity || stateLabel(r,labels)}
+                        {automatic(r) ? tr('本机执行中','Running locally') : active(r.status) && browserState[r.id]?.activity || stateLabel(r,labels)}
                         <ChevronRight size={13} />
                       </button>
                     )}
@@ -909,7 +942,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                         )}
                         {r.action.kind==='desktop_tool'?<pre className={s.writePreview}>{r.action.text}</pre>:<p>{r.action.text || r.action.data?.prompt}</p>}
                         {r.action.kind==='desktop_tool'&&r.action.args?.content!==undefined&&<pre className={s.writePreview}>{r.action.args.content}</pre>}
-                        {r.status === 'approval' ? (
+                        {r.status === 'approval' && !automatic(r) ? (
                           <div className={s.row}>
                             <button disabled={busy} onClick={() => decision(r, 'cancel')}>
                               {tr('拒绝', 'Decline')}
@@ -1079,7 +1112,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                     }finally{setReading(false)}
                   }}
                 />
-                <textarea
+                <textarea data-bot-input
                   key={id+String(controlling)}
                   rows={1}
                   ref={composer}
@@ -1102,6 +1135,14 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                 />
               </div>
               <div className={s.toolbar}>
+                {getDesktopBridge()?.sendBotFull && b && (autoRun||['direct','auto'].includes(execution)) &&
+                  <label className={s.mode} data-access={ask?'ask':'allow'} title={tr('本机 Shell、目录与 SSH','Local shell, files and SSH')}>
+                    <ShieldCheck size={15}/><span>{ask?tr('需要授权','Ask each time'):tr('允许','Allow')}</span><ChevronDown size={13}/>
+                    <select aria-label={tr('本机权限','Local permissions')} value={ask?'ask':'allow'} onChange={e=>changeAccess(e.target.value==='ask')}>
+                      <option value="allow">{tr('允许','Allow')}</option>
+                      <option value="ask">{tr('需要授权','Ask each time')}</option>
+                    </select>
+                  </label>}
                 {execution !== 'agent' && execution!=='cloud' && icon(tr('添加附件', 'Attach file'), <Paperclip />, () => file.current?.click(),reading)}
                 {b?.knowledge&&!goal&&!['agent','cloud'].includes(execution)&&icon(tr('个人知识库','Knowledge base'),<FileText/>,()=>setLibrary(!library),pickSource)}
                 {!live&&<label className={s.mode} title={tr('本次任务通知','Task notification')}>
@@ -1163,7 +1204,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                   <button
                     className={s.send}
                     disabled={!draft.trim() || busy || !b || reading || (execution==='team'&&!members.length) || (goal && (!group || !!attachment))}
-                    aria-label={tr('发送', 'Send')}
+                    data-bot-send aria-label={tr('发送', 'Send')}
                     onClick={() => void send(query?.trim())}
                   >
                     <ArrowUp size={19} />
@@ -1311,7 +1352,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
               <>
                 <div className={s.summary}><strong>{detail.prompt}</strong><small>{stateLabel(detail,labels)} · {detail.tokens+(detail.action.tasks||[]).reduce((sum,t)=>sum+(t.tokens||0)+(t.spent||0),0)} tokens</small>
                 {detail.status==='done' && detail.answer && !detail.artifact.name && <p>{detail.answer}</p>}
-                {detail.status==='approval' && detail.action.kind && <>
+                {detail.status==='approval' && detail.action.kind && !automatic(detail) && <>
                   <strong>{labels[detail.action.kind]} · {detail.action.team?.name||detail.action.target?.name}</strong>
                   {detail.action.kind==='desktop_tool'?<pre className={s.writePreview}>{detail.action.text}</pre>:<p>{detail.action.text||detail.action.data?.prompt}</p>}
                   {detail.action.kind==='desktop_tool'&&detail.action.args?.content!==undefined&&<pre className={s.writePreview}>{detail.action.args.content}</pre>}

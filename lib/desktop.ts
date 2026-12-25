@@ -211,6 +211,9 @@ interface WttDesktopBridge {
   visualWorkspace?:boolean
   resident?: <T>(bot:string,op:string,args?:unknown)=>Promise<T>
   botDevice?:()=>Promise<string|null>
+  revokeBotAccess?:(bot:string)=>Promise<void>
+  sendBotFull?:(bot:string,token:string,body:object)=>Promise<string>
+  onBotAccess?:(cb:(state:{bot:string;allowed:boolean;run:string;error:boolean;ask:boolean})=>void)=>()=>void
   stopBotTool?:(run:string)=>Promise<void>
   reviewBotTool?:(bot:string,run:string,call:string,token:string)=>Promise<{ok?:boolean;declined?:boolean;error?:string}>
   computer?: (bot:string,op:string,args?:unknown)=>Promise<{

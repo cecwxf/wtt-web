@@ -564,6 +564,8 @@
   padding: 10px 22px max(22px, env(safe-area-inset-bottom));
   flex: none;
 }
+.mode[data-access='allow'] > svg:first-child {color:var(--accent)}
+.toolbar:has([data-access]) {flex-wrap:wrap}
 .composer {
   max-width: 740px;
   margin: auto;
