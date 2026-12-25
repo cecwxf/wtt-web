@@ -31,7 +31,8 @@ function model({nodes,edges}:Graph){
       }
     }
   }
-  const across=Math.max(...Array.from(layer.values()))<5
+  const across=Math.max(...Array.from(layer.values()))<3
+  const positions:{x:number;y:number}[]=[]
   nodes.forEach((value,i)=>{
     const depth=layer.get(i)!
     const peers=nodes.map((_,j)=>j).filter(j=>layer.get(j)===depth)
@@ -40,12 +41,22 @@ function model({nodes,edges}:Graph){
     const style='rounded=1;whiteSpace=wrap;html=0;spacing=6;fontSize=14;strokeWidth=1.5;'+
       (end?'fillColor=#146C61;strokeColor=#146C61;fontColor=#FFFFFF;':'fillColor=#F3F6FB;strokeColor=#77869B;fontColor=#142238;')
     const el=add(root,'mxCell',{id:'n'+i,parent:1,vertex:1,value,style})
-    add(el,'mxGeometry',{as:'geometry',x:across?depth*220+40:900+row*210,y:across?650+row*118:40+depth*132,width:160,height:76})
+    const pos={x:across?depth*220+40:900+row*210,y:across?650+row*118:40+depth*132}
+    positions.push(pos)
+    add(el,'mxGeometry',{as:'geometry',...pos,width:160,height:76})
   })
   edges.forEach(([a,b],i)=>{
+    const back=layer.get(a)!>=layer.get(b)!
+    const route=back?(across?'exitX=0.5;exitY=1;entryX=0.5;entryY=1;':'exitX=1;exitY=0.5;entryX=1;entryY=0.5;'):
+      across?'exitX=1;exitY=0.5;entryX=0;entryY=0.5;':'exitX=0.5;exitY=1;entryX=0.5;entryY=0;'
     const el=add(root,'mxCell',{id:'e'+i,parent:1,edge:1,source:'n'+a,target:'n'+b,
-      style:'edgeStyle=orthogonalEdgeStyle;rounded=1;endArrow=block;strokeWidth=2;strokeColor=#64748B;'})
-    add(el,'mxGeometry',{as:'geometry',relative:1})
+      style:route+'edgeStyle=orthogonalEdgeStyle;rounded=1;endArrow=block;strokeWidth=2;strokeColor='+(back?'#168272;':'#64748B;')})
+    const geom=add(el,'mxGeometry',{as:'geometry',relative:1})
+    if(back){
+      const points=add(geom,'Array',{as:'points'})
+      const far=Math.max(...positions.map(p=>across?p.y+76:p.x+160))+36
+      for(const n of [a,b])add(points,'mxPoint',across?{x:positions[n].x+80,y:far}:{x:far,y:positions[n].y+38})
+    }
   })
   return new XMLSerializer().serializeToString(doc)
 }
@@ -92,7 +103,7 @@ export default function Diagram(){
       if(e.origin!==origin||e.source!==frame.current?.contentWindow||typeof e.data!=='string')return
       try{
         const msg=JSON.parse(e.data)
-        if(msg.event==='init')post({action:'load',xml,autosave:1,title:'WTT.drawio',fit:1,maxFitScale:1})
+        if(msg.event==='init')post({action:'load',xml,autosave:1,title:'WTT.drawio',fit:1,maxFitScale:1,border:26})
         if(msg.event==='load'&&!ready){
           set('checking')
           post({action:'export',format:'svg'})
@@ -110,7 +121,7 @@ export default function Diagram(){
       }catch{set('invalid')}
     }
     window.addEventListener('message',receive)
-    frame.current!.src=origin+'/?embed=1&proto=json&spin=1&ui=min&libraries=1&noExitBtn=1&lang=zh'
+    frame.current!.src=origin+'/?embed=1&proto=json&spin=1&ui=kennedy&libraries=1&noExitBtn=1&lang=zh'
     return ()=>window.removeEventListener('message',receive)
   },[])
   function download(){
