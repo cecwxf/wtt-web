@@ -6,6 +6,20 @@ import { runInNewContext } from 'node:vm'
 import { webcrypto } from 'node:crypto'
 
 const exports = {}
+runInNewContext(ts.transpileModule(readFileSync(new URL('../components/bot/follow-stage.ts', import.meta.url), 'utf8'), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+}).outputText, {exports})
+
+test('long native routes follow the current step inside their own scroll area',()=>{
+  const rect=(top,bottom)=>({getBoundingClientRect:()=>({top,bottom})})
+  const list={...rect(30,130),children:[rect(10,30),rect(50,70),rect(120,150)],scrollTop:20}
+  exports.followStage(list,1)
+  assert.equal(list.scrollTop,20)
+  exports.followStage(list,2)
+  assert.equal(list.scrollTop,40)
+  exports.followStage(list,0)
+  assert.equal(list.scrollTop,20)
+})
 runInNewContext(ts.transpileModule(readFileSync(new URL('../components/bot/pilot.ts', import.meta.url), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText, {exports, crypto:webcrypto, setTimeout, clearTimeout})

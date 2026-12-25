@@ -1,4 +1,5 @@
-import {useEffect,useState} from 'react'
+import {useEffect,useRef,useState} from 'react'
+import {followStage} from './follow-stage'
 import useSWR from 'swr'
 import {Workflow,ScanText,RefreshCw,Timer,ScanLine,Layers,MousePointer2,Move,Focus,Bookmark,RotateCcw,PenTool} from 'lucide-react'
 import {ArrowUp,Check,ChevronRight,Clock,FileText,Hand,LoaderCircle,Monitor,Play,Plus,Square,Trash2,X} from 'lucide-react'
@@ -187,6 +188,10 @@ function MapView({t,tr,add}:{t:Task;tr:Tr;add:(c:Control)=>void}){
 export default function Resident({bot,initial,token,tr,refresh}:{bot:string;initial:string;token:string;tr:Tr;refresh:()=>Promise<unknown>}){
   const {data,run,error}=useNative(bot)
   const t=data?.task, idle=ended(t)
+  const stages=useRef<HTMLOListElement>(null)
+  useEffect(()=>{
+    if(stages.current&&t?.stage!==undefined)followStage(stages.current,t.stage)
+  },[t?.stage,t?.rid])
   const [goal,edit]=useState(initial),[apps,list]=useState<App[]>([]),[pids,choose]=useState<number[]>([])
   const [name,setName]=useState(''),[file,pick]=useState(false),[date,setDate]=useState('')
   const [demo,teach]=useState<Item[]>([]),[control,point]=useState<Control>(),[value,fill]=useState('')
@@ -241,7 +246,7 @@ export default function Resident({bot,initial,token,tr,refresh}:{bot:string;init
         <div aria-live="polite"><Monitor size={14}/><strong>{t.window}</strong>
           <small>{tr('已核验','Verified')} {t.stage||0}/{t.route.length}</small>
         </div>
-        <ol>{t.route.map((step,i)=><li key={i} data-current={!idle&&i===t.stage} data-done={i<(t.stage||0)}>
+        <ol ref={stages}>{t.route.map((step,i)=><li key={i} aria-current={!idle&&i===t.stage?'step':undefined} data-current={!idle&&i===t.stage} data-done={i<(t.stage||0)}>
           {i<(t.stage||0)?<Check size={14}/>:<span>{i+1}</span>}
           <div>{step.label}</div><small>{step.app}</small>
         </li>)}</ol>
