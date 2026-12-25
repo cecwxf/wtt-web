@@ -469,7 +469,14 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
     inspect(rid)
     show(file?'file':'steps')
   }
+  function includesSshPassword(){
+    if(!/(?:\bssh(?:pass)?\b|登录|登陆|远程|(?:\d{1,3}\.){3}\d{1,3})/i.test(draft) ||
+      !/(?:sshpass\s+-p|ssh:\/\/[^/\s:]+:[^/\s]+@|(?:密码|口令|\bpassword\b|\bpasswd\b)\s*(?:是|为|[:：=]|\s)\s*\S+)/i.test(draft))return false
+    warn(tr('请先移除聊天里的密码。Mac 新版会在本机弹窗登录。','Remove the password from chat. Use the local login prompt on the latest Mac app.'))
+    return true
+  }
   async function queue(){
+    if(includesSshPassword())return
     if(!singleLocal||!draft.trim()||busy||goal||browserRoute(draft)||draft.trim().startsWith('/'))return
     await act(async()=>{
       await api(root+'/send','POST',{request_id:crypto.randomUUID(),mode:'direct',prompt:draft,attachment:localFiles[0],defer:true})
@@ -489,7 +496,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
     })
   }
   async function send(searchTerm?:string) {
-    if(reading)return
+    if(reading||includesSshPassword())return
     if(execution==='team'&&!members.length)return warn(tr('请选择协作 Bot','Choose collaborators'))
     if(!controlling && /^\/live(?:\s|$)/.test(draft.trim())){
       if(attachment||live)return warn(tr('请先结束当前任务或移除附件','Finish the active task or remove attachments first'))
@@ -551,7 +558,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
       const desktop=!goal&&!autoTeam&&['auto','direct'].includes(execution)
         ? await getDesktopBridge()?.botDevice?.():null
       const body={
-        ...(desktop?{desktop,platform:getDesktopBridge()?.platform}:{}),
+        ...(desktop?{desktop,platform:getDesktopBridge()?.platform,ssh_commands:getDesktopBridge()?.sshCommands}:{}),
         prompt: draft,
         mode: execution,
         members:execution==='team'?members:[],
