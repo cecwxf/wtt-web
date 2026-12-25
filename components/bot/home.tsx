@@ -59,6 +59,7 @@ import { useI18n } from '@/lib/i18n-provider'
 import { withoutChatPassword } from './private-login'
 import { active, Api, clock, Directory, Profile, Run, stages, Summary, Timeline, Tr } from './model'
 import Face from './face'
+import { Groups } from './groups'
 import { ProfileForm, RoutineForm } from './forms'
 import s from './bot.module.css'
 
@@ -72,6 +73,8 @@ type Panel =
   | 'interactive'
   | 'computer'
   | 'new'
+  | 'groups'
+  | 'newGroup'
   | 'settings'
   | 'routines'
   | 'schedule'
@@ -291,7 +294,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
   const root = '/' + id
   const timeline = useSWR<Timeline>(id ? ['bot', token, id] : null, () => api(root))
   const directory = useSWR<Directory>(
-    panel === 'settings' || panel === 'new' || panel === 'work' || timeline.data?.profile.agent ? ['bot-directory', token] : null,
+    panel === 'groups' || panel === 'newGroup' || panel === 'settings' || panel === 'new' || panel === 'work' || timeline.data?.profile.agent ? ['bot-directory', token] : null,
     () => api('/directory'),
   )
   const teams = useSWR<{ id: string; name: string }[]>(goal ? ['bot-teams', token] : null, () =>
@@ -632,6 +635,8 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
     skills: tr('常用指令', 'Skills'),
     hosts: tr('本机与 Agent', 'Computer & Agents'),
     new: tr('新建 Bot', 'New Bot'),
+    groups: tr('群聊', 'Group chats'),
+    newGroup: tr('新建群聊', 'New group chat'),
     settings: tr('Bot 设置', 'Bot settings'),
     routines: tr('例行任务', 'Routines'),
     schedule: tr('新建例行任务', 'New routine'),
@@ -705,6 +710,10 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
           />
         )}
         <nav>
+          <div className={s.groupActions}>
+            <button disabled={!!autoRun || !!owner} onClick={() => open('groups')}><Users size={17}/>{headings.groups}</button>
+            <button disabled={!!autoRun || !!owner} onClick={() => open('newGroup')}><Plus size={15}/>{headings.newGroup}</button>
+          </div>
           {bots
             .filter((item) =>
               (item.name + item.role + item.preview).toLowerCase().includes(filter.toLowerCase()),
@@ -1258,6 +1267,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
       {panel && panel !== 'search' && panel!=='live' && (
         <aside className={s.panel} data-large={expanded} data-live={panel==='interactive'||undefined}>
           <header>
+            {panel === 'newGroup' && icon(headings.groups, <ArrowLeft/>, () => open('groups'))}
             <strong>{headings[panel]}</strong>
             {icon(tr('切换全屏', 'Toggle full screen'), expanded ? <Minimize2 /> : <Maximize2 />, () =>
               expand(!expanded),
@@ -1265,6 +1275,8 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
             {icon(tr('关闭', 'Close'), <X />, () => open(null))}
           </header>
           <section>
+            {(panel === 'groups' || panel === 'newGroup') && <Groups key={panel} token={token} bot={id || ''} tr={tr}
+              creating={panel === 'newGroup'} onNew={() => open('newGroup')} directory={directory.data} error={directory.error?.message} />}
             {panel==='computer'&&<Computer key={id} token={token} api={api} tr={tr} bot={id} refresh={refresh} initial={draft.replace(/^\/computer\s*/,'')}/>}
             {panel==='interactive'&&<RemoteBrowser key={id+remoteURL} api={api} tr={tr} root={root} refresh={refresh} start={remoteURL}
               initial={runs.find(r=>r.action.interactive&&active(r.status))?.id}/>}

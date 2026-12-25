@@ -191,6 +191,32 @@
   padding: 10px 9px;
   border-radius: 8px;
 }
+.groupActions {
+  display: flex;
+  align-items: center;
+  padding-bottom: 6px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+}
+.roster nav .groupActions button:first-child { flex: 1; font-size: 14px; }
+.roster nav .groupActions button:last-child { width: auto; padding: 9px 5px; gap: 3px; font-size: 12px; color: var(--quiet); }
+.groupItems > label, .app .groupItems button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  cursor: pointer;
+  text-align: left;
+  border-radius: 8px;
+  padding: 10px;
+  font-size: 14px;
+}
+.groupItems > label:hover, .groupItems button:hover { background: var(--hover); }
+.groupItems > label:has(:checked) { background: var(--select); }
+.groupItems input { accent-color: var(--accent); }
+.groupItems span { flex: 1; overflow-wrap: anywhere; }
+.groupItems small { display: block; color: var(--quiet); font-size: 12px; }
+.groupItems b { color: var(--accent); font-size: 12px; }
 .roster nav button[aria-current='true'] {
   background: var(--select);
 }

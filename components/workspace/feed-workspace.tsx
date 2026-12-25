@@ -5,7 +5,7 @@ import { signOut } from '@/lib/sign-out'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import dynamic from 'next/dynamic'
-import { Users } from 'lucide-react'
+import { ArrowLeft, Users } from 'lucide-react'
 import useSWR from 'swr'
 import { CLIENT_WTT_API_BASE, WS_BASE_URL, resolveWttUploadUrl } from '@/lib/api/base-url'
 import { wttApi } from '@/lib/api/wtt-client'
@@ -14,6 +14,9 @@ import { WttShellV2 } from '@/components/ui/wtt-shell-v2'
 import { ChatView, ChatMessage, ChatSendOptions, ChatRunStatus, isProgressMessage } from '@/components/ui/chat-view'
 import { AgentItem } from '@/components/ui/agent-column'
 import { AgentRuntimeInfo, TopicItem, type AgentOperationType, type CloudAgentCreateOptions, type RecentTopicItem } from '@/components/ui/topic-column'
+import { delay, newClientOperationId, responseErrorMessage, runAgentOperation } from '@/lib/api/agent-operation'
+import type { AgentOperationJob } from '@/components/ui/topic-column'
+import type { WttShellV2Props } from '@/components/ui/wtt-shell-v2'
 import { KeyboardShortcuts } from '@/components/ui/keyboard-shortcuts'
 import type { ContentFormat } from '@/components/ui/content-editor'
 import type { EditorTopic } from '@/components/ui/markdown-editor'
@@ -143,14 +146,6 @@ function formatProTrialText(endsAt?: string | null): string {
 
 type WttConnectAdapter = 'codex' | 'claude-code' | 'gemini'
 
-type AgentOperationJob = {
-  job_id?: string
-  operation_type?: string
-  status?: string
-  phase?: string
-  result?: Record<string, unknown>
-  error_message?: string
-}
 
 function cloudSandboxExpectedAgentIds(state: CloudAgentState | Record<string, unknown> | null | undefined, hostAgentId: string) {
   const ids = new Set<string>()
@@ -220,76 +215,6 @@ function adapterDisplayName(raw: unknown): string {
   return 'Agent'
 }
 
-function responseErrorMessage(data: unknown, fallback: string): string {
-  if (data && typeof data === 'object') {
-    const detail = (data as { detail?: unknown; message?: unknown }).detail ?? (data as { message?: unknown }).message
-    if (detail) return formatErrorDetail(detail, fallback)
-  }
-  return fallback
-}
-
-function formatErrorDetail(value: unknown, fallback = 'Unknown error'): string {
-  if (value == null || value === '') return fallback
-  if (typeof value === 'string') return value
-  if (value instanceof Error) return value.message || fallback
-  if (typeof value === 'number' || typeof value === 'boolean') return String(value)
-  if (Array.isArray(value)) {
-    const parts = value.map((item) => formatErrorDetail(item, '')).filter(Boolean)
-    return parts.join('\n') || fallback
-  }
-  if (typeof value === 'object') {
-    const record = value as Record<string, unknown>
-    const nested = record.message ?? record.detail ?? record.error ?? record.reason
-    if (nested) return formatErrorDetail(nested, fallback)
-    try {
-      return JSON.stringify(value)
-    } catch {
-      return fallback
-    }
-  }
-  return fallback
-}
-
-function delay(ms: number) {
-  return new Promise((resolve) => window.setTimeout(resolve, ms))
-}
-
-async function fetchJsonWithTimeout(input: string, init: RequestInit, timeoutMs = 25_000): Promise<{ response: Response; data: unknown }> {
-  const controller = new AbortController()
-  const timer = window.setTimeout(() => controller.abort(), timeoutMs)
-  try {
-    const response = await fetch(input, { ...init, signal: controller.signal })
-    const data = await response.json().catch(() => ({}))
-    return { response, data }
-  } catch (error) {
-    if (error instanceof DOMException && error.name === 'AbortError') {
-      throw new Error(`Request timed out after ${Math.round(timeoutMs / 1000)}s`)
-    }
-    throw error
-  } finally {
-    window.clearTimeout(timer)
-  }
-}
-
-function isRetryableOperationStatus(status: number): boolean {
-  return status === 408 || status === 429 || status === 500 || status === 502 || status === 503 || status === 504
-}
-
-function isRetryableOperationError(error: unknown): boolean {
-  if (error instanceof Error) {
-    const message = error.message.toLowerCase()
-    return message.includes('timed out') || message.includes('failed to fetch') || message.includes('network')
-  }
-  return false
-}
-
-function newClientOperationId(): string {
-  try {
-    return crypto.randomUUID()
-  } catch {
-    return `${Date.now()}-${Math.random().toString(16).slice(2)}`
-  }
-}
 
 function getHumanSender(session: unknown): string {
   const s = session as { userId?: string; user?: { name?: string | null; email?: string | null } } | null | undefined
@@ -699,10 +624,32 @@ export default function FeedWorkspace({ desktopMode = false, workspaceBasePath =
 
 const BotHome = dynamic(() => import('@/components/bot/home'), { ssr: false })
 
+function BotGroupShell({ children, groupTopics, selectedTopicId }: WttShellV2Props) {
+  const { locale } = useI18n()
+  const router = useRouter()
+  const params = useSearchParams()
+  return (
+    <section className="flex h-dvh flex-col bg-white dark:bg-zinc-950">
+      <header className="flex h-12 shrink-0 items-center gap-3 border-b border-zinc-200 px-3 dark:border-zinc-800 dark:text-zinc-100">
+        <button className="flex items-center gap-2 rounded-md p-2 text-sm hover:bg-zinc-100 dark:hover:bg-zinc-800"
+          aria-label={locale === 'en' ? 'Back to WTT Bot' : '返回 WTT Bot'}
+          onClick={() => router.replace('/desktop?bot=1&bot_id=' + encodeURIComponent(params.get('bot_id') || ''))}>
+          <ArrowLeft size={16} />WTT Bot
+        </button>
+        <Users size={16} className="shrink-0 text-zinc-500" />
+        <strong className="min-w-0 truncate text-sm">{groupTopics?.find(g => g.topic_id === selectedTopicId)?.name}</strong>
+      </header>
+      <div className="min-h-0 flex-1">{children}</div>
+    </section>
+  )
+}
+
 function WorkspaceRoute(props: Required<WorkspacePageProps>) {
   const query = useSearchParams()
-  return process.env.NEXT_PUBLIC_WTT_BOT_ENABLED !== '0' && query.get('bot') === '1'
-    ? <BotHome /> : <FeedPageInner {...props} />
+  const enabled = process.env.NEXT_PUBLIC_WTT_BOT_ENABLED !== '0' && query.get('bot') === '1'
+  if (enabled && props.desktopMode && query.get('room') === 'group' && query.get('topic'))
+    return <FeedPageInner key={query.get('topic')} {...props} />
+  return enabled ? <BotHome /> : <FeedPageInner {...props} />
 }
 
 // Inline member row
@@ -737,6 +684,8 @@ function FeedPageInner({ desktopMode, workspaceBasePath }: { desktopMode: boolea
   const { t } = useI18n()
   const router = useRouter()
   const searchParams = useSearchParams()
+  const botGroup = process.env.NEXT_PUBLIC_WTT_BOT_ENABLED !== '0' && desktopMode && searchParams.get('bot') === '1' &&
+    searchParams.get('room') === 'group' ? searchParams.get('topic') : null
   const workspaceFirst = desktopMode && (workspaceBasePath === '/mobile/workspaces' || searchParams.get('legacy') !== '1')
   const [agents, setAgents] = useState<Agent[]>([])
   const [agentsLoaded, setAgentsLoaded] = useState(false)
@@ -750,6 +699,7 @@ function FeedPageInner({ desktopMode, workspaceBasePath }: { desktopMode: boolea
   const [agentRoleMap, setAgentRoleMap] = useState<Record<string, string>>({})
   const [agentRoleTemplateMap, setAgentRoleTemplateMap] = useState<Record<string, AgentRoleTemplate>>({})
   const [selectedTopicId, _setSelectedTopicId] = useState<string | null>(() => {
+    if (botGroup) return null
     if (typeof window !== 'undefined') {
       return localStorage.getItem('wtt_selected_topic_id') || null
     }
@@ -1626,7 +1576,7 @@ function FeedPageInner({ desktopMode, workspaceBasePath }: { desktopMode: boolea
     }
   )
 
-  const { data: groupTopicsRaw, mutate: mutateGroupTopics } = useSWR(
+  const { data: groupTopicsRaw, error: groupTopicsError, mutate: mutateGroupTopics } = useSWR(
     session?.accessToken ? ['my-group-topics', session.accessToken] : null,
     async () => {
       const response = await fetch(`${CLIENT_WTT_API_BASE}/topics/my-groups`, {
@@ -2172,67 +2122,7 @@ function FeedPageInner({ desktopMode, workspaceBasePath }: { desktopMode: boolea
   ): Promise<AgentOperationJob> => {
     const token = session?.accessToken as string | undefined
     if (!token) throw new Error(t('settings.sessionExpired'))
-
-    let createRes: Response | null = null
-    let createData: unknown = null
-    let lastCreateError: unknown = null
-    const operationBody = JSON.stringify({
-      operation_type: operationType,
-      idempotency_key: idempotencyKey,
-      payload,
-    })
-
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      try {
-        const result = await fetchJsonWithTimeout(`${CLIENT_WTT_API_BASE}/agent-operations`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-          body: operationBody,
-        })
-        createRes = result.response
-        createData = result.data
-        if (createRes.ok || !isRetryableOperationStatus(createRes.status) || attempt === 2) {
-          break
-        }
-      } catch (error) {
-        lastCreateError = error
-        if (!isRetryableOperationError(error) || attempt === 2) {
-          throw error
-        }
-      }
-      await delay(650 * (attempt + 1))
-    }
-
-    if (!createRes) {
-      if (lastCreateError instanceof Error) throw lastCreateError
-      throw new Error('Agent operation request failed')
-    }
-    if (!createRes.ok) {
-      throw new Error(responseErrorMessage(createData, `Agent operation failed (${createRes.status})`))
-    }
-    const jobId = String((createData as AgentOperationJob).job_id || '').trim()
-    if (!jobId) throw new Error('Agent operation did not return a job id')
-    let job = createData as AgentOperationJob
-    onProgress?.(job)
-    const startedAt = Date.now()
-    while (Date.now() - startedAt < 240_000) {
-      const status = String(job.status || '').toLowerCase()
-      if (status === 'succeeded') return job
-      if (status === 'failed' || status === 'timeout' || status === 'cancelled') {
-        throw new Error(job.error_message || `Agent operation ${status}`)
-      }
-      await delay(1500)
-      const { response: pollRes, data: pollData } = await fetchJsonWithTimeout(`${CLIENT_WTT_API_BASE}/agent-operations/${encodeURIComponent(jobId)}`, {
-        headers: { Authorization: `Bearer ${token}` },
-        cache: 'no-store',
-      })
-      if (!pollRes.ok) {
-        throw new Error(responseErrorMessage(pollData, `Agent operation polling failed (${pollRes.status})`))
-      }
-      job = pollData as AgentOperationJob
-      onProgress?.(job)
-    }
-    throw new Error('Agent operation is still running; refresh the Agent list to check progress.')
+    return runAgentOperation(token, operationType, payload, idempotencyKey, onProgress)
   }, [session?.accessToken, t])
 
   const handleNewAgentFromHost = useCallback(async (
@@ -2549,10 +2439,14 @@ function FeedPageInner({ desktopMode, workspaceBasePath }: { desktopMode: boolea
   useEffect(() => {
     const topicFromUrl = searchParams.get('topicId') || searchParams.get('topic')
     if (!topicFromUrl) return
-    if ([...topics, ...groupTopics].some((t) => t.topic_id === topicFromUrl)) {
+    if (botGroup) {
+      if (groupTopics.some(t => t.topic_id === botGroup && t.member_agent_ids?.includes(selectedAgentId)))
+        _setSelectedTopicId(botGroup)
+      else _setSelectedTopicId(null)
+    } else if ([...topics, ...groupTopics].some((t) => t.topic_id === topicFromUrl)) {
       setSelectedTopicId(topicFromUrl)
     }
-  }, [topics, groupTopics, searchParams, setSelectedTopicId])
+  }, [botGroup, selectedAgentId, topics, groupTopics, searchParams, setSelectedTopicId])
 
   useEffect(() => {
     if (!pendingComposerFocusTopicId) return
@@ -3194,7 +3088,7 @@ function FeedPageInner({ desktopMode, workspaceBasePath }: { desktopMode: boolea
 
   if (status === 'unauthenticated') return null
 
-  const WorkspaceShell = desktopMode ? DesktopProjectShell : WttShellV2
+  const WorkspaceShell = botGroup ? BotGroupShell : desktopMode ? DesktopProjectShell : WttShellV2
 
   return (
     <>
@@ -3284,7 +3178,11 @@ function FeedPageInner({ desktopMode, workspaceBasePath }: { desktopMode: boolea
                 </div>
               </div>
             )}
-            {!agentsLoaded ? (
+            {botGroup && (!selectedTopicId || !selectedTopic) ? (
+              <div role="status" className="m-auto text-sm text-zinc-500">
+                {groupTopicsError || groupTopicsRaw ? '群聊不可用 / Group unavailable' : '加载中 / Loading…'}
+              </div>
+            ) : !agentsLoaded ? (
               <div className="flex h-full flex-col items-center justify-center px-4 text-sm font-semibold text-slate-400 dark:text-zinc-500">
                 正在加载 Agent...
               </div>
