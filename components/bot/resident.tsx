@@ -16,7 +16,7 @@ type Task={goal:string;phase:string;rid:string;verified:Control[];pending:Contro
   log:string[];result?:string;title?:string;error?:string;uncertain:boolean;working:boolean;hotkey?:boolean}
 type App={name:string;pid:number}
 type Item={app:string;kind:string;label:string;checked?:boolean;value:string}
-type State={task?:Task;apps?:App[];error?:string;busy:boolean;vision?:Frame;skills:{name:string;id:string;steps:Item[];at?:number}[];
+type State={task?:Task;apps?:App[];error?:string;busy:boolean;vision?:Frame;recentDiagram?:boolean;diagramCheckpoint?:boolean;skills:{name:string;id:string;steps:Item[];at?:number}[];
   queue:{id:string;goal:string}[];checkpoint?:{count:number;phase:string;remaining:Item[];completed?:Item[];recoverable?:boolean;goal?:string;uncertain?:boolean;at?:number}}
 
 export function visualRequest(value:string){
@@ -220,7 +220,7 @@ export default function Resident({bot,initial,token,tr,refresh}:{bot:string;init
         {!idle&&t.working?<span className={s.signal}><LoaderCircle className={s.spin} size={17}/></span>:t.phase==='done'?<Check size={17}/>:<Monitor size={17}/>}
         <strong aria-live="polite">{label(t,tr)}</strong>
         <small>Mac · {t.diagram?'draw.io':t.readOnly?tr('只读','Read only'):t.verified.length+'/'+(t.verified.length+t.pending.length)}</small>
-        {!idle&&getDesktopBridge()?.canvasBoard&&t.cloud&&t.windowPid&&!t.uncertain&&['scheduled','paused','review'].includes(t.phase)&&
+        {!idle&&getDesktopBridge()?.canvasBoard&&(t.cloud&&t.windowPid||t.diagram&&data?.diagramCheckpoint)&&!t.uncertain&&['scheduled','paused','review'].includes(t.phase)&&
           <button title={tr('保存断点','Save checkpoint')} aria-label={tr('保存断点','Save checkpoint')} onClick={()=>void run('shelve')}><Bookmark size={16}/></button>}
         {idle?<button onClick={()=>void run('clear')}><X size={16}/></button>:
           <button title={tr('停止','Stop')} onClick={()=>void run('stop')}><Square size={15}/></button>}
@@ -302,6 +302,7 @@ export default function Resident({bot,initial,token,tr,refresh}:{bot:string;init
     {idle&&<div className={s.row}>
       <button onClick={()=>void run('apps').then(r=>{list(r?.apps||[]);choose([]);windowSource(0)})}><Plus size={14}/>{tr('应用','Apps')}</button>
       {getDesktopBridge()?.canvasBoard&&<button onClick={()=>void run('canvas')}><PenTool size={14}/>{tr('画布','Canvas')}</button>}
+      {data?.recentDiagram&&!(t?.diagram&&t.phase==='done')&&<button onClick={()=>void run('diagram')}><Workflow size={14}/>{tr('最近图表','Last diagram')}</button>}
       {enhanced&&<button aria-pressed={image} onClick={()=>{scan(!image);windowSource(0)}}><ScanText size={15}/>{tr('识别图片','Image')}</button>}
       <button aria-pressed={file} title="{{input}}" onClick={()=>pick(!file)}><FileText size={15}/>{tr('本机文本','Local text')}</button>
       {file&&<small>{'{{input}}'}</small>}

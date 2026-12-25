@@ -91,6 +91,7 @@ export default function Diagram(){
     }catch{set('invalid');return}
     const key='wtt:diagram:'+graph.id
     const previous=localStorage.getItem(key)
+    if(!previous&&!graph.nodes.length){set('invalid');return}
     const xml=previous||model(graph)
     const post=(payload:object)=>frame.current?.contentWindow?.postMessage(JSON.stringify(payload),origin)
     let ready=false
@@ -116,7 +117,7 @@ export default function Diagram(){
         }
         if(ready&&(msg.event==='save'||msg.event==='autosave')&&typeof msg.xml==='string'){
           persist(msg.xml)
-          post({action:'status',message:'',modified:false})
+          if(localStorage.getItem(key)===msg.xml)post({action:'status',message:'',modified:false})
         }
       }catch{set('invalid')}
     }
