@@ -56,6 +56,7 @@ import {
 } from 'lucide-react'
 import { CLIENT_WTT_API_BASE } from '@/lib/api/base-url'
 import { useI18n } from '@/lib/i18n-provider'
+import { withoutChatPassword } from './private-login'
 import { active, Api, clock, Directory, Profile, Run, stages, Summary, Timeline, Tr } from './model'
 import Face from './face'
 import { ProfileForm, RoutineForm } from './forms'
@@ -470,9 +471,12 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
     show(file?'file':'steps')
   }
   function includesSshPassword(){
-    if(!/(?:\bssh(?:pass)?\b|登录|登陆|远程|(?:\d{1,3}\.){3}\d{1,3})/i.test(draft) ||
-      !/(?:sshpass\s+-p|ssh:\/\/[^/\s:]+:[^/\s]+@|(?:密码|口令|\bpassword\b|\bpasswd\b)\s*(?:是|为|[:：=]|\s)\s*\S+)/i.test(draft))return false
-    warn(tr('请先移除聊天里的密码。Mac 新版会在本机弹窗登录。','Remove the password from chat. Use the local login prompt on the latest Mac app.'))
+    const cleaned = withoutChatPassword(draft)
+    if (cleaned === undefined) return false
+    write(cleaned)
+    drafts.current.delete(id)
+    composer.current?.focus()
+    warn(tr('已移除疑似密码，尚未发送。请核对任务，SSH 密码在 Mac 本机输入。','Possible password removed. Review before sending. Enter SSH passwords locally on Mac.'))
     return true
   }
   async function queue(){
@@ -1402,7 +1406,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                   </div>
                 ))}
                 <small>
-                  DeepSeek {detail.model} · {detail.tokens} tokens
+                  {detail.steps.some(step=>step.name==='dsh') && 'DSH · '}DeepSeek {detail.model} · {detail.tokens} tokens
                 </small>
                 {detail.action.topic && (
                   <button className={s.line} onClick={() => workspace(detail)}>
@@ -1420,6 +1424,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                     disabled={busy}
                     onClick={() =>
                       void act(async () => {
+                        if (includesSshPassword()) return
                         await api('/skills', 'POST', { prompt: draft })
                         await skills.mutate()
                       })

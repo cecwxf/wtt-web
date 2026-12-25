@@ -107,6 +107,7 @@ export const stages = (tr: Tr): Record<string, string> => ({
   resumed: tr('从检查点恢复','Resumed'),
   resumed_in: tr('已另行恢复','Resumed in new task'),
   paused: tr('已暂停','Paused'),
+  dsh: 'DSH Agent Runtime',
   thinking: tr('思考中', 'Thinking'),
   approval: tr('等你确认', 'Needs your OK'),
   desktop:tr('已连接本机','Desktop connected'),
