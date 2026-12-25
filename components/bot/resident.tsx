@@ -7,7 +7,7 @@ import type {Tr} from './model'
 import s from './resident.module.css'
 
 type Control=NativeControl&{rect?:number[];visual?:string;replaceWith?:string}
-type Frame={image:string;lines:{text:string;rect:number[];confidence:number}[]}
+type Frame={image:string;lines:{text:string;rect:number[];confidence:number}[];canvas?:{tool:string;shapes:number}}
 type Task={goal:string;phase:string;rid:string;verified:Control[];pending:Control[];controls:Control[];
   window?:string;condition?:string;triggered?:boolean;
   autonomous?:boolean;until?:number;due?:number;visionCount?:number;windowPid?:number;
@@ -83,7 +83,8 @@ export function ResidentStatus({bot,show,tr}:{bot:string;show:()=>void;tr:Tr}){
 function Target({step,tr,adjust}:{step:Control;tr:Tr;adjust:(points:number[])=>void}){
   const [start,set]=useState<number[]>()
   const p=step.value.split(',').map(Number),drag=step.kind==='drag'
-  const [x,y,a,b]=p
+  const [cursor,move]=useState<number[]>()
+  const [x,y,a,b]=drag&&start&&cursor?[...start,...cursor]:p
   return <>
     <svg className={s.path} viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden>
       {drag&&<line x1={x} y1={y} x2={a} y2={b} vectorEffect="non-scaling-stroke"/>}
@@ -95,11 +96,16 @@ function Target({step,tr,adjust}:{step:Control;tr:Tr;adjust:(points:number[])=>v
         const r=e.currentTarget.getBoundingClientRect()
         e.currentTarget.setPointerCapture(e.pointerId)
         set([Math.floor(1000*(e.clientX-r.left)/r.width),Math.floor(1000*(e.clientY-r.top)/r.height)])
-      }} onPointerCancel={()=>set(undefined)} onPointerUp={e=>{
+      }} onPointerMove={e=>{
+        if(!drag||!start)return
+        const r=e.currentTarget.getBoundingClientRect()
+        move([Math.floor(1000*(e.clientX-r.left)/r.width),Math.floor(1000*(e.clientY-r.top)/r.height)]
+          .map(n=>Math.min(999,Math.max(0,n))))
+      }} onPointerCancel={()=>{set(undefined);move(undefined)}} onPointerUp={e=>{
         const r=e.currentTarget.getBoundingClientRect()
         const end=[Math.floor(1000*(e.clientX-r.left)/r.width),Math.floor(1000*(e.clientY-r.top)/r.height)]
         if(start&&end.every(n=>n>=0&&n<1000)&&(!drag||Math.hypot(end[0]-start[0],end[1]-start[1])>5))adjust(drag?[...start,...end]:end)
-        set(undefined)
+        set(undefined);move(undefined)
       }}/>
   </>
 }
@@ -116,7 +122,8 @@ function Vision({bot,t,tr,run}:{bot:string;t:Task;tr:Tr;run:ReturnType<typeof us
   const toggle=(i:number)=>{confirm(false);select(indices.includes(i)?indices.filter(j=>j!==i):[...indices,i])}
   const count=frame.lines.filter((_,i)=>indices.includes(i)).map(l=>l.text).join('\n').length
   return <div className={s.vision}>
-    <div className={s.row}><Focus size={16}/><strong>{t.window||tr('本机识别','On-device OCR')}</strong><small>{frame.lines.length} {tr('行','lines')}</small>
+    <div className={s.row}><Focus size={16}/><strong>{t.window||tr('本机识别','On-device OCR')}</strong>
+      <small>{frame.canvas?frame.canvas.shapes+tr(' 个图形',' shapes')+' · '+frame.canvas.tool:frame.lines.length+tr(' 行',' lines')}</small>
       {t.windowPid&&!t.cloud&&!t.scene&&!t.readOnly&&<button title={tr('刷新','Refresh')} disabled={t.working} onClick={()=>void run('preview',{windowPid:t.windowPid}).then(r=>{if(r?.vision){change(r.vision);select([]);confirm(false)}})}><RefreshCw size={14}/></button>}
     </div>
     <div className={s.shot}>
@@ -186,7 +193,11 @@ export default function Resident({bot,initial,token,tr,refresh}:{bot:string;init
     return r
   }
   return <div className={s.root}>
-    {error&&<p role="alert">{error}</p>}
+    {error&&<p role="alert">{({
+      'Original task required':tr('指令与保存时不一致。','The original task does not match.'),
+      'Resume or discard the checkpoint first':tr('请先恢复或丢弃此断点。','Resume or discard the checkpoint first.'),
+      'Check the last action before continuing':tr('上一步包含未确认的内容，不能保存断点。','Cannot checkpoint an unconfirmed step.')
+    } as Record<string,string>)[error]||error}</p>}
     {data?.checkpoint&&<details open className={s.checkpoint}><summary><Bookmark size={14}/> {tr('任务断点 · 已验证','Checkpoint · verified')} {data.checkpoint.count}</summary>
       {data.checkpoint.goal&&<div className={s.text}>{data.checkpoint.goal}</div>}
       {data.checkpoint.completed?.map((a,i)=><div key={i}><Check size={13}/> {a.app} · {a.label}</div>)}
@@ -222,6 +233,10 @@ export default function Resident({bot,initial,token,tr,refresh}:{bot:string;init
         </details>}
       </div>}
       {t.error&&<p>{({
+        'Canvas geometry unchanged':tr('画布中的图形没有变化，请检查当前工具。','No change to shapes. Check the active tool.'),
+        'Reopen original apps':tr('请重新打开原来的应用。','Reopen the original apps.'),
+        'Reopen the original window':tr('窗口与断点不符，未执行操作。','The original window has changed. No action taken.'),
+        'Checkpoint no longer current':tr('任务已结束或进度不一致，未重放。','Task ended or progress differs. Nothing replayed.'),
         'No safe remaining plan':tr('无法确认目标已全部完成，请检查已验证的步骤。','Check verified steps before continuing.'),
         'Choose 1–3 open apps':tr('请选择一到三个已打开的应用。','Select one to three open apps.'),
         'Effect not confirmed':tr('没有确认操作结果。','Effect not confirmed.'),
