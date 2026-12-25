@@ -210,6 +210,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
   const [filter, search] = useState('')
   const [error, warn] = useState('')
   const [busy, lock] = useState(false)
+  const [reviewId,reviewing]=useState('')
   const [draft, write] = useState('')
   const [group, team] = useState('')
   const goal = /^\/goal( |$)/.test(draft.trimStart())
@@ -519,7 +520,10 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
     }
     if(launch?.bot===id) return
     await act(async () => {
+      const desktop=!goal&&!autoTeam&&['auto','direct'].includes(execution)
+        ? await getDesktopBridge()?.botDevice?.():null
       await api(root + '/send', 'POST', {
+        ...(desktop?{desktop,platform:getDesktopBridge()?.platform}:{}),
         prompt: draft,
         mode: execution,
         members:execution==='team'?members:[],
@@ -539,6 +543,23 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
     composer.current?.focus()
   }
   function decision(run: Run, op: string) {
+    if(op==='approve'&&run.action.kind==='desktop_tool'){
+      if(reviewId)return
+      reviewing(run.id)
+      void (async()=>{
+        const bridge=getDesktopBridge()
+        if(!token||!bridge?.reviewBotTool||!run.action.call||await bridge.botDevice?.()!==run.action.device)
+          throw Error(tr('请在发起任务的桌面端确认','Review on the originating desktop'))
+        const reply=await bridge.reviewBotTool(id,run.id,run.action.call,token)
+        if(reply.error)throw Error(reply.error)
+        if(reply.declined)return
+        if(run.id===focus)open(null)
+        pin.current=true
+      })().catch(fail).finally(()=>{reviewing('');void refresh()})
+      return
+    }
+    if(op==='cancel'&&run.action.kind==='desktop_tool')
+      void getDesktopBridge()?.stopBotTool?.(run.id).catch(fail)
     if(op==='cancel' && (run.action.computer||run.steps[0]?.name==='browser_agent'))
       window.dispatchEvent(new CustomEvent('bot-stop',{detail:run.id}))
     void act(async () => {
@@ -689,7 +710,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
               />
               <span>
                 <b>{b.name}</b>
-                <small aria-live="polite">{live ? browserState[last!.id]?.activity || stateLabel(last!,labels) : 'DeepSeek ' + (b.model === 'pro' ? 'Pro' : 'Flash')}</small>
+                <small aria-live="polite">{live ? browserState[last!.id]?.activity || stateLabel(last!,labels) : 'DeepSeek ' + (b.model === 'pro' ? 'Pro' : 'Flash')+' · High'}</small>
               </span>
             </button>
           )}
@@ -886,7 +907,8 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                             {labels[r.action.data.repeat]} · {r.action.data.time} · {r.action.data.zone}
                           </small>
                         )}
-                        <p>{r.action.text || r.action.data?.prompt}</p>
+                        {r.action.kind==='desktop_tool'?<pre className={s.writePreview}>{r.action.text}</pre>:<p>{r.action.text || r.action.data?.prompt}</p>}
+                        {r.action.kind==='desktop_tool'&&r.action.args?.content!==undefined&&<pre className={s.writePreview}>{r.action.args.content}</pre>}
                         {r.status === 'approval' ? (
                           <div className={s.row}>
                             <button disabled={busy} onClick={() => decision(r, 'cancel')}>
@@ -894,11 +916,11 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                             </button>
                             <button
                               className={s.primary}
-                              disabled={busy}
+                              disabled={busy||reviewId===r.id}
                               onClick={() => decision(r, 'approve')}
                             >
                               <Check size={15} />
-                              {tr('批准', 'Approve')}
+                              {r.action.kind==='desktop_tool'?tr('在本机确认','Review on desktop'):tr('批准', 'Approve')}
                             </button>
                           </div>
                         ) : (
@@ -1291,11 +1313,12 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                 {detail.status==='done' && detail.answer && !detail.artifact.name && <p>{detail.answer}</p>}
                 {detail.status==='approval' && detail.action.kind && <>
                   <strong>{labels[detail.action.kind]} · {detail.action.team?.name||detail.action.target?.name}</strong>
-                  <p>{detail.action.text||detail.action.data?.prompt}</p>
+                  {detail.action.kind==='desktop_tool'?<pre className={s.writePreview}>{detail.action.text}</pre>:<p>{detail.action.text||detail.action.data?.prompt}</p>}
+                  {detail.action.kind==='desktop_tool'&&detail.action.args?.content!==undefined&&<pre className={s.writePreview}>{detail.action.args.content}</pre>}
                   {detail.action.data&&<small>{labels[detail.action.data.repeat]} · {detail.action.data.time} · {detail.action.data.zone}</small>}
                   <div className={s.row}>
                     <button disabled={busy} onClick={()=>decision(detail,'cancel')}>{tr('拒绝','Decline')}</button>
-                    <button disabled={busy} className={s.primary} onClick={()=>decision(detail,'approve')}>{tr('批准','Approve')}</button>
+                    <button disabled={busy||reviewId===detail.id} className={s.primary} onClick={()=>decision(detail,'approve')}>{detail.action.kind==='desktop_tool'?tr('在本机确认','Review on desktop'):tr('批准','Approve')}</button>
                   </div>
                 </>}
                 {detail.artifact.name && <button className={s.taskLink} onClick={()=>open('file',detail)}><FileText size={15}/>{detail.artifact.name}</button>}

@@ -710,6 +710,7 @@
 .crew button{display:grid;text-align:left;font-size:13px;line-height:1.5;padding:6px 8px;overflow-wrap:anywhere;width:100%;animation:enter .2s ease-out}
 .crew button span{font-size:12px;color:var(--quiet)}
 .crew button:enabled:hover{background:var(--hover)}
+.writePreview{white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto;max-height:180px;padding:8px;background:var(--side);font-size:12px}
 .refList,.remoteSettings,.refList button,.crewProgress{display:flex;align-items:center;gap:8px;min-width:0;font-size:12px}
 .refList,.remoteSettings{flex-wrap:wrap;padding:6px 8px}
 .remoteSettings{margin:12px 0;gap:16px}

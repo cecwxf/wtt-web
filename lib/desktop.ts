@@ -210,6 +210,9 @@ interface WttDesktopBridge {
   goalPlanner?:boolean
   visualWorkspace?:boolean
   resident?: <T>(bot:string,op:string,args?:unknown)=>Promise<T>
+  botDevice?:()=>Promise<string|null>
+  stopBotTool?:(run:string)=>Promise<void>
+  reviewBotTool?:(bot:string,run:string,call:string,token:string)=>Promise<{ok?:boolean;declined?:boolean;error?:string}>
   computer?: (bot:string,op:string,args?:unknown)=>Promise<{
     controls?:NativeControl[];key?:string;hotkey?:boolean;paused?:boolean;verified?:boolean;retry?:boolean;result?:string
     apps?:{pid:number;name:string}[];fields?:{id:number;label:string;kind:string}[];revision?:string;error?:string;ok?:boolean

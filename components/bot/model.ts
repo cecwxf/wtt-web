@@ -49,6 +49,9 @@ export type Run = {
     origin?:string
     progress?:string
     kind?: string
+    device?:string
+    call?:string
+    args?:{content?:string}
     topic?: string
     target?: Agent & { project: string; workspace: string }
     text?: string
@@ -106,6 +109,13 @@ export const stages = (tr: Tr): Record<string, string> => ({
   paused: tr('已暂停','Paused'),
   thinking: tr('思考中', 'Thinking'),
   approval: tr('等你确认', 'Needs your OK'),
+  desktop:tr('已连接本机','Desktop connected'),
+  desktop_tool:tr('本机操作','Desktop tool'),
+  desktop_running:tr('正在本机执行','Running on desktop'),
+  desktop_result:tr('已收到本机结果','Desktop result received'),
+  local_list:tr('列出本机目录','List local folder'),local_read:tr('读本机文件','Read local file'),
+  local_write:tr('写入本机文件','Write local file'),local_mkdir:tr('新建本机目录','Create local folder'),
+  ssh:'SSH',shell:'Shell',
   waiting: tr('等待 Agent 回复', 'Waiting for Agent'),
   done: tr('已完成', 'Done'),
   failed: tr('未完成', 'Failed'),
