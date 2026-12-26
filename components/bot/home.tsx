@@ -710,8 +710,16 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
     }
     if(launch?.bot===id) return
     await act(async () => {
-      const desktop=(!quote || (quote.side==='prompt'?getBotBridge()?.selectBot:getBotBridge()?.openBotWindow))&&!goal&&!autoTeam&&['auto','direct'].includes(execution)
-        ? await getBotBridge()?.botDevice?.():null
+      const bridge=getBotBridge()
+      const local=(!quote || (quote.side==='prompt'?bridge?.selectBot:bridge?.openBotWindow))&&!goal&&!autoTeam&&['auto','direct'].includes(execution)
+      let desktop=local?await bridge?.botDevice?.():null
+      // A transient failure during startup must not silently move a native turn to the server.
+      if(local && bridge?.localDsh && !desktop && !draft.trimStart().startsWith('/')){
+        const host=getDesktopBridge()?.host
+        if(host?.resume && token)await host.resume(token).catch(()=>{})
+        desktop=await bridge.botDevice?.()
+        if(!desktop)throw Error(tr('本机账号校验未完成，草稿已保留，请稍后重试。','Desktop sign-in unavailable. Draft kept; please retry.'))
+      }
       const body={
         ...(desktop?{desktop,platform:getBotBridge()?.platform,ssh_commands:getBotBridge()?.sshCommands}:{}),
         prompt: draft,
@@ -725,9 +733,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
         attachment:localFiles[0],files:localFiles.slice(1),sources:refs.flatMap(x=>x.source?[x.source]:[]),
         group: goal ? group : '',
       }
-      if((!ask || getBotBridge()?.localDsh) && desktop && getBotBridge()?.sendBotFull && !draft.trimStart().startsWith('/')){
-        const bridge=getBotBridge()
-        if(!bridge?.sendBotFull)throw Error(accessError)
+      if((!ask || bridge?.localDsh) && desktop && bridge?.sendBotFull && !draft.trimStart().startsWith('/')){
         await bridge.sendBotFull(id,token,body)
       }else await api(root + '/send','POST',body)
       clearQuote()
@@ -1749,7 +1755,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                   </div>
                 ))}
                 <small>
-                  {detail.steps.some(step=>step.name==='dsh') && 'DSH · '}DeepSeek {detail.model} · {detail.tokens} tokens
+                  {detail.steps.some(step=>step.name==='dsh'||step.name==='desktop_dsh') && 'DSH · '}DeepSeek {detail.model} · {detail.tokens} tokens
                 </small>
                 {detail.action.topic && (
                   <button className={s.line} onClick={() => workspace(detail)}>
