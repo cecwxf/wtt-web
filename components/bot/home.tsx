@@ -665,12 +665,12 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
     }
     if(!longText&&!quote&&!controlling && (/^\/computer(?:\s|$)/.test(draft.trim())||
       (!goal&&!autoTeam&&getDesktopBridge()?.resident&&['direct','auto'].includes(execution)&&macTask(draft)))){
-      if(!getDesktopBridge()?.computer)return warn(tr('需要 Mac 桌面版','Requires the Mac desktop app'))
+      if(!getDesktopBridge()?.computer)return warn(tr('需要桌面版','Requires the desktop app'))
       if(attachment)return warn(tr('请先移除附件','Remove attachments first'))
       const instruction=draft.trim().replace(/^\/computer\s*/,'')
       if(getDesktopBridge()?.resident&&id&&instruction){
         const result=await getDesktopBridge()!.resident!<{error?:string}>(id,live?'enqueue':'start',{token,goal:instruction,...visualRequest(instruction)})
-          .catch(()=>({error:tr('本机连接尚未就绪，请稍后再试','Mac connection not ready. Try again shortly.')}))
+          .catch(()=>({error:tr('本机连接尚未就绪，请稍后再试','Computer connection not ready. Try again shortly.')}))
         if(result.error)warn(result.error)
         else{write('');drafts.current.delete(id);void mutate(['resident',id])}
       }
@@ -1115,7 +1115,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                     )}
                     {r.status === 'failed' ? (
                       <div className={s.row}>
-                        {r.action.computer ? tr('本机任务未完成，已验证 ','Mac task incomplete. Verified steps: ')+r.steps.filter(s=>s.name==='computer_verified').length : labels[r.answer] || labels.failed}
+                        {r.action.computer ? tr('本机任务未完成，已验证 ','Computer task incomplete. Verified steps: ')+r.steps.filter(s=>s.name==='computer_verified').length : labels[r.answer] || labels.failed}
                         {!['form_plan','browser_agent','cloud_live','computer_plan'].includes(r.steps[0]?.name) && icon(tr('重试', 'Retry'), <RotateCw />, () => {
                           if(r.action.cloud)setMode('cloud')
                           write(r.prompt)

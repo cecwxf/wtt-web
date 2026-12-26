@@ -43,7 +43,7 @@ export function macTask(value:string){
     .filter(part=>!/不要|禁止|别再|请勿|无需|不许|不得|不需要|不执行|do not|don't|never|without/i.test(part)).join(' ')
   if(getDesktopBridge()?.diagramEditor&&/draw\.io\s*(?:中)?\s*(?:(?:新建|绘制|创建|生成|画出|画个|画|create|draw)\s*)?(?:一个|一张|a )?\s*(?:流程图|flowchart)\s*[:：]/i.test(positive))return true
   if(getDesktopBridge()?.sceneVision&&(visualRequest(positive).scene||/(文本编辑|textedit).*(替换|改为|replace)/i.test(positive)))return true
-  return /(计算器|文本编辑|calculator|textedit|本机应用|mac app|pages|numbers|备忘录|访达|finder)/i.test(positive)
+  return /(计算器|文本编辑|记事本|notepad|gedit|text editor|calculator|textedit|本机应用|mac app|pages|numbers|备忘录|访达|finder)/i.test(positive)
     &&/(打开|输入|写入|填入|写到|按下|点击|选中|选择|算出|计算|插入|追加|insert|select|press|click|write|type|calculate|open)/i.test(positive)
 }
 const ended=(task?:Task)=>!task||['done','failed','cancelled'].includes(task.phase)
@@ -71,7 +71,7 @@ function useNative(bot:string){
       if(response.error){warn(response.error);return}
       if(!response.apps&&op!=='preview')await mutate(response,false)
       return response
-    }catch{warn('Mac unavailable')}
+    }catch{warn('Computer unavailable')}
   }
   return {data,run,error}
 }
@@ -233,7 +233,7 @@ export default function Resident({bot,initial,token,tr,refresh}:{bot:string;init
       <div className={s.row}>
         {!idle&&t.working?<span className={s.signal}><LoaderCircle className={s.spin} size={17}/></span>:t.phase==='done'?<Check size={17}/>:<Monitor size={17}/>}
         <strong aria-live="polite">{label(t,tr)}</strong>
-        <small>Mac · {t.diagram?'draw.io':t.readOnly?tr('只读','Read only'):t.cloud?tr('已操作 ','Steps ')+t.verified.length:t.verified.length+'/'+(t.verified.length+t.pending.length)}</small>
+        <small>Computer · {t.diagram?'draw.io':t.readOnly?tr('只读','Read only'):t.cloud?tr('已操作 ','Steps ')+t.verified.length:t.verified.length+'/'+(t.verified.length+t.pending.length)}</small>
         {t.visualSite&&<button title={tr('查看应用','Show app')} aria-label={tr('查看应用','Show app')} onClick={()=>void run('showSite')}><Monitor size={16}/></button>}
         {!idle&&!t.visualSite&&getDesktopBridge()?.canvasBoard&&(t.cloud&&t.windowPid||t.diagram&&data?.diagramCheckpoint)&&!t.uncertain&&['scheduled','paused','review'].includes(t.phase)&&
           <button title={tr('保存断点','Save checkpoint')} aria-label={tr('保存断点','Save checkpoint')} onClick={()=>void run('shelve')}><Bookmark size={16}/></button>}
@@ -342,7 +342,7 @@ export default function Resident({bot,initial,token,tr,refresh}:{bot:string;init
     </section>}
     <div className={s.box}>
       <textarea rows={2} value={goal} maxLength={1200} onChange={e=>edit(e.target.value)}
-        placeholder={idle?tr('让 Mac 完成什么？','What should your Mac do?'):tr('下一项任务','Next task')}/>
+        placeholder={idle?tr('让电脑完成什么？','What should your computer do?'):tr('下一项任务','Next task')}/>
       <button className={s.primary} disabled={!goal.trim()} title={idle&&!data?.busy?tr('开始','Start'):tr('排队','Queue')}
         onClick={()=>idle&&!data?.busy?void start(goal):void run('enqueue',{goal}).then(r=>{if(r)edit('')})}><ArrowUp size={16}/></button>
     </div>

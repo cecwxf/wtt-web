@@ -132,6 +132,7 @@ export const stages = (tr: Tr): Record<string, string> => ({
   desktop_tool:tr('本机操作','Desktop tool'),
   desktop_running:tr('正在本机执行','Running on desktop'),
   desktop_result:tr('已收到本机结果','Desktop result received'),
+  local_agent:tr('调用本机 Agent','Run local agent'),
   local_list:tr('列出本机目录','List local folder'),local_read:tr('读本机文件','Read local file'),
   local_write:tr('写入本机文件','Write local file'),local_mkdir:tr('新建本机目录','Create local folder'),
   ssh:'SSH',shell:'Shell',
