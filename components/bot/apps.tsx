@@ -11,7 +11,7 @@ const catalog = {
   gmail: ['Gmail', '邮件搜索和摘要', 'Email search and snippets', Mail],
   'google-drive': ['Google Drive', '搜索文件', 'File search', Cloud],
   'google-calendar': ['Google Calendar', '查询日程', 'Event search', CalendarDays],
-  slack: ['Slack', '搜索消息', 'Message search', MessageSquare],
+  slack: ['Slack', '搜索公开频道消息，结果临时显示', 'Public channel search, temporary results', MessageSquare],
   'microsoft-365': ['Microsoft 365', '查找邮件、日程和 OneDrive 文件', 'Find mail, events and OneDrive files', LayoutGrid],
 } as const
 type App={id:keyof typeof catalog;connected:boolean;available?:boolean}
@@ -63,7 +63,8 @@ export function AppCatalog({api,tr,token,use,mention,manage,children}:{api:Api;t
           <Icon size={18}/>
           <span><b>{name}</b><small>{tr(zh,en)}</small></span>
           {a.connected&&<Check size={14} aria-label={tr('已连接','Connected')}/>}
-          {a.available===false?<small>{tr('待平台配置','Not configured')}</small>:
+          {a.available===false?<small>{a.id==='gmail'||a.id.startsWith('google-')?
+            tr('尚未开放','Not available yet'):tr('待平台配置','Not configured')}</small>:
           <button disabled={!!pending} onClick={()=>a.connected?use(a.id):void update(a)}>
             {pending===a.id?'…':a.connected?tr('使用','Use'):tr('连接','Connect')}</button>}
           {a.connected&&mention===undefined&&<button title={tr('管理连接','Manage connection')} onClick={()=>ask(a.id===confirm?'':a.id)}><Unplug size={15}/></button>}
