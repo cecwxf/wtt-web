@@ -6,6 +6,7 @@ import { cleanSpeechText, getSpeechRuntime, type SpeechRuntimeEvent } from '@/li
 import { type Tr, type Run, type Api, active } from './model'
 import { withoutChatPassword } from './private-login'
 import { OnlineSpeech } from './online-speech'
+import { getDesktopBridge } from '@/lib/desktop'
 import s from './bot.module.css'
 
 type Phase = 'idle'|'starting'|'listening'|'recognizing'|'waiting'|'speaking'|'muted'
@@ -20,6 +21,7 @@ export function useBotVoice(props:Props) {
   const [phase,setPhase]=useState<Phase>('idle')
   const [call,calling]=useState(false)
   const capture=useRef<OnlineSpeech>()
+  const playback=useRef<AudioContext>()
   const [muted,mute]=useState(false)
   const [settings,configure]=useState(false)
   const [transcript,read]=useState(false)
@@ -43,9 +45,40 @@ export function useBotVoice(props:Props) {
     mute(state.muted=false)
     track(''); configure(false);read(false)
     capture.current?.cancel()
-    if(before==='speaking') runtime().stopSpeaking(true)
+    if(before==='speaking') stopAudio()
   }
-  function fail(e:unknown){stop();latest.current.fail(e)}
+  function stopAudio(){
+    if(playback.current){
+      void playback.current.close()
+      playback.current=undefined
+    }else runtime().stopSpeaking(true)
+  }
+  function fail(e:unknown){stop();latest.current.fail(typeof e==='string'?new Error(e):e)}
+  async function say(answer:string){
+    const synthesize=getDesktopBridge()?.synthesizeSpeech
+    if(!synthesize){runtime().speak(answer,{...options,system:true});return}
+    const ctx=playback.current=new AudioContext()
+    const voice=voices.find(v=>v.voiceURI===options.voice)?.name||''
+    try{
+      await ctx.resume()
+      const chars=Array.from(answer)
+      for(let offset=0;offset<chars.length;offset+=250){
+        if(playback.current!==ctx)return
+        const bytes=await synthesize(chars.slice(offset,offset+250).join(''),voice,options.rate)
+        if(playback.current!==ctx)return
+        const source=ctx.createBufferSource()
+        source.buffer=await ctx.decodeAudioData(new Uint8Array(bytes).buffer)
+        if(playback.current!==ctx)return
+        source.connect(ctx.destination)
+        await new Promise<void>(resolve=>{
+          source.onended=()=>resolve()
+          ctx.onstatechange=()=>{if(ctx.state==='closed')resolve()}
+          source.start()
+        })
+      }
+      if(playback.current===ctx){ stopAudio();resume() }
+    }catch(e){if(playback.current===ctx)fail(e)}
+  }
   function listen(){
     if(state.muted){move('muted');return}
     move('starting')
@@ -164,7 +197,7 @@ export function useBotVoice(props:Props) {
     if(!answer){resume();return}
     move('speaking')
     state.spoken=false
-    try {runtime().speak(answer,{...options,system:true})} catch(e){fail(e)}
+    void say(answer).catch(fail)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   },[reply])
   const activeVoice=phase!=='idle'
@@ -195,7 +228,7 @@ export function useBotVoice(props:Props) {
       <span role="status">{labels[phase]}</span>
       {call ? <>
         <time>{Math.floor(seconds/60)}:{String(seconds%60).padStart(2,'0')}</time>
-        {phase==='speaking' && button(tr('跳过朗读','Skip reply'),<SkipForward/>,()=>{resume();runtime().stopSpeaking(true)})}
+        {phase==='speaking' && button(tr('跳过朗读','Skip reply'),<SkipForward/>,()=>{resume();stopAudio()})}
         {button(tr('通话记录','Show transcript'),<Captions/>,()=>read(!transcript),transcript)}
         {button(tr('语音设置','Voice settings'),<Settings2/>,()=>configure(!settings),settings)}
         {button(muted?tr('取消静音','Unmute'):tr('静音','Mute'),muted?<MicOff/>:<Mic/>,toggleMute,muted)}
