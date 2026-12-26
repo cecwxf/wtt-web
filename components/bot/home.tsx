@@ -7,6 +7,8 @@ import { useSession } from 'next-auth/react'
 import { signOut } from '@/lib/sign-out'
 import type { SettingsPage } from '@/components/ui/wtt-settings-modal'
 import { TemplatePanel } from './template'
+import { Originals, Thumb, useUploads, type Reference } from './attachments'
+import {AppCatalog} from './apps'
 import { ToolApprovalPanel } from '@/components/ui/tool-approval-panel'
 import MemoryPanel from './memory'
 import { useBotVoice } from './voice'
@@ -260,10 +262,9 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
   const [members,setMembers]=useState<string[]>([])
   const [monitor,setMonitor]=useState('0:1')
   const [notify,setNotify]=useState('')
-  const [reading,setReading]=useState(false)
   const [library,setLibrary]=useState(false)
   const [savingChannel,saveChannel]=useState('')
-  const [refs,setRefs]=useState<{name:string;content:string;source?:string;partial?:boolean}[]>([])
+  const [refs,setRefs]=useState<Reference[]>([])
   const [remoteURL,setRemoteURL]=useState('')
   const [quotes,setQuotes]=useState<Record<string,Run['quote']>>({})
   const [searching,setSearching]=useState(false)
@@ -281,12 +282,12 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
   const goal = /^\/goal( |$)/.test(draft.trimStart())
   const longText=draft.length>12000
   const attachment=refs[0]
-  const localFiles=refs.filter(x=>!x.source).map(({name,content})=>({name,content}))
+  const localFiles=refs.filter(x=>!x.source).map(({name,content,upload_id})=>upload_id?{name,upload_id}:{name,content})
   const singleLocal=refs.length===localFiles.length && refs.length<=1
   function append(items:typeof refs){
     const next=[...refs,...items]
-    if(next.length>5||new Set(next.map(x=>x.name)).size!==next.length){
-      warn(tr('最多五份文件，文件名不能重复','Up to five distinct filenames'))
+    if(next.length>20||new Set(next.map(x=>x.name)).size!==next.length){
+      warn(tr('最多 20 份文件，文件名不能重复','Up to 20 distinct filenames'))
       return false
     }
     setRefs(next)
@@ -430,6 +431,16 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
     Date.parse('ended' in a?a.ended:a.created)-Date.parse('ended' in b?b.ended:b.created)):runs
   const last = runs.at(-1)
   const live = active(last?.status)
+  const uploads=useUploads(root,token,api,tr,refs,setRefs,warn,!!b&&!room&&!busy&&!controlling&&!goal&&!['agent','cloud'].includes(execution))
+  const reading=uploads.reading
+  const mention=/^@([a-z]*)$/i.exec(draft)?.[1]
+  function attachApp(name:string){
+    open(null)
+    setMode('direct')
+    setNotify('')
+    write('@'+name+' '+(mention===undefined?draft.replace(/^@(Notion|Linear)\s*/i,''):''))
+    requestAnimationFrame(()=>composer.current?.focus())
+  }
   const focused=runs.find((r) => r.id === focus)
   const extra=useSWR<Run>(focus && !focused && (panel==='steps'||panel==='file')?['task-detail',token,id,focus]:null,()=>api<Run>(root+'/runs/'+focus),{
     refreshInterval:run=>run?.steps.at(-1)?.name==='cloud_sleep'?30000:run && (active(run.status)||run.status==='deferred')?2500:0,
@@ -640,7 +651,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
   }
   async function queue(){
     if(includesSshPassword())return
-    if(!singleLocal||!draft.trim()||busy||goal||browserRoute(draft)||draft.trim().startsWith('/'))return
+    if(reading||!singleLocal||!draft.trim()||busy||goal||browserRoute(draft)||draft.trim().startsWith('/'))return
     await act(async()=>{
       await api(root+'/send','POST',{request_id:crypto.randomUUID(),mode:'direct',prompt:draft,attachment:localFiles[0],defer:true})
       write('')
@@ -697,7 +708,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
     }
     if (!draft.trim() || live || busy || !b || (goal && (!group || attachment)) || (execution === 'agent' && attachment)) return
     if(execution==='cloud' && (attachment || !draft.includes('https://')))return warn(tr('请输入公开 HTTPS 网址，不要添加附件','Include a public HTTPS URL without attachments'))
-    const route=!longText&&!quote&&!autoTeam&&singleLocal&&canBrowse && getBotBridge()?.liveBrowser?.chat && !goal && ['auto','direct'].includes(execution) && browserRoute(draft)
+    const route=!attachment?.upload_id&&!draft.startsWith('@')&&!longText&&!quote&&!autoTeam&&singleLocal&&canBrowse && getBotBridge()?.liveBrowser?.chat && !goal && ['auto','direct'].includes(execution) && browserRoute(draft)
     if(route){
       if(owner||full) return warn(tr('已有浏览器任务，请先完成或停止','Another browser task is active'))
       if(draft.length>1200 || (attachment?.content.length||0)>8000) return warn(tr('浏览器指令最多 1200 字，参考附件最多 8000 字','Browser limit: 1200 characters, 8000 in attachments'))
@@ -970,7 +981,10 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
       </aside>
       {room ? <RoomChat key={room} room={room} bots={bots} token={token} api={api} tr={tr}
         back={() => { setRoom(''); open('groups'); void rooms.mutate() }} /> :
-      <section className={s.chat}>
+      <section className={s.chat} data-dropping={uploads.dragging}
+        onDragOver={e=>{if(e.dataTransfer.types.includes('Files')){e.preventDefault();uploads.drag(true)}}}
+        onDragLeave={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node|null))uploads.drag(false)}}
+        onDrop={e=>{if(e.dataTransfer.types.includes('Files')){e.preventDefault();void uploads.add(Array.from(e.dataTransfer.files))}}}>
         <header>
           <span className={s.fold}>{icon(tr('切换侧栏', 'Toggle sidebar'), <PanelLeft />, () => {
             if (panel && (matchMedia('(max-width: 1160px)').matches ||
@@ -1062,7 +1076,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                     <Reply size={14}/><span><b>{r.quote.side==='prompt'?tr('我','You'):b.name}</b>{r.quote.text}</span>
                   </button>}
                   {r.action.sender && <small>{tr('来自 ','From ')}{r.action.sender}</small>}
-                  {r.filename && (
+                  {r.attachments?.length ? <Originals files={r.attachments} root={root} token={token} tr={tr} fail={fail}/> : r.filename && (
                     <small>
                       <Paperclip size={13} /> {r.filename}
                     </small>
@@ -1346,12 +1360,15 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                   {sources.data?.sources.map(doc=><option key={doc.id} value={doc.id}>{doc.filename}</option>)}
                 </select>
               </div>}
-              {reading&&<small role="status">{tr('正在读取文件','Reading file')}</small>}
+              {uploads.bar}
+              {mention!==undefined&&!controlling&&!busy&&<AppCatalog api={api} tr={tr} token={token} use={attachApp}
+                mention={mention} manage={()=>open('apps')}/>}
               {!!refs.length&&<div className={s.refList}>{refs.map(item=>
                 <button type="button" key={item.name} aria-label={tr('移除 ','Remove ')+item.name} title={tr('移除 ','Remove ')+item.name} disabled={reading||busy}
-                  onClick={()=>setRefs(refs.filter(x=>x!==item))}>
-                  {item.source?<FileText size={14}/>:<Paperclip size={14}/>}<span>{item.name}</span>
-                  {item.partial&&tr(' · 节选',' · Excerpt')}<X size={13}/>
+                  onClick={()=>uploads.remove(item)}>
+                  <Thumb item={item}/><span>{item.name}</span>
+                  {item.readable===false?(item.visual?tr(' · 首帧',' · Frame'):tr(' · 仅原件',' · Original only')):
+                    item.partial&&(['video','audio'].includes(item.kind||'')?tr(' · 前 30 秒',' · First 30s'):tr(' · 节选',' · Excerpt'))}<X size={13}/>
                 </button>)}</div>}
               {quote&&<div className={s.quoteLine}>
                 <button type="button" className={s.quote} onClick={()=>original(quote.id)}>
@@ -1365,42 +1382,18 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                 <input
                   type="file" multiple
                   hidden
-                  accept=".txt,.md,.json,.csv,.log,.ts,.py,.pdf,.docx,.pptx,.xlsx,.jpg,.jpeg,.png,.webp"
                   data-bot={id}
                   ref={file}
-                  onChange={async (e) => {
-                    const batch = Array.from(e.target.files||[])
-                    e.target.value = ''
-                    if (!batch.length) return
-                    if(batch.length+refs.length>5)return warn(tr('最多五份文件','Maximum five files'))
-                    const items:typeof refs=[]
-                    try {
-                      for(const item of batch){
-                      if(item.size>16*1024*1024)throw new Error(tr('超过 16 MB，请使用知识库','Use the knowledge base for files over 16 MB'))
-                      setReading(true)
-                      let content:string,truncated:boolean
-                      if(/\.(txt|md|ts|py|json|csv|log)$/i.test(item.name)){
-                        const text=await item.slice(0,128004).text()
-                        content=text.slice(0,32000);truncated=text.length>32000
-                      }else{
-                        if(item.size>4*1024*1024)throw Error(tr('大文件请通过个人知识库添加','Add larger files through your knowledge base'))
-                        const form=new FormData();form.append('file',item)
-                        const response=await fetch(CLIENT_WTT_API_BASE+'/bot'+root+'/extract',{method:'POST',headers:{Authorization:'Bearer '+token},body:form})
-                        if(!response.ok)throw new Error(tr('文件无法解析，请检查格式后重试','Unable to extract file text'))
-                        ;({content,truncated}=await response.json())
-                      }
-                      if(!file.current||file.current.dataset.bot!==id)return
-                      if (!content.trim() || content.includes('\0'))
-                        throw new Error(tr('需要非空文本', 'Expected text'))
-                      items.push({ name: item.name.slice(0, 160), content,partial:truncated })
-                      }
-                      append(items)
-                    } catch (err) {
-                      fail(err)
-                    }finally{setReading(false)}
+                  onChange={e=>{
+                    void uploads.add(Array.from(e.target.files||[]))
+                    e.target.value=''
                   }}
                 />
                 <textarea data-bot-input
+                  onPaste={e=>{
+                    const files=Array.from(e.clipboardData.files)
+                    if(files.length){e.preventDefault();void uploads.add(files)}
+                  }}
                   key={id+String(controlling)}
                   rows={1}
                   ref={composer}
@@ -1436,7 +1429,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                 <span className={s.attach} onMouseDown={e => { if ((e.target as HTMLElement).closest('button[aria-expanded]')) e.preventDefault() }}>
                   <ActionMenu label={tr('输入框操作','Composer actions')} trigger={<Plus size={18}/>}>
                     {close => <>
-                      {execution!=='agent'&&execution!=='cloud'&&<button type="button" disabled={reading} onClick={() => {close();file.current?.click()}}>
+                      {execution!=='agent'&&execution!=='cloud'&&<button type="button" disabled={reading} title={tr('最多 20 个附件，原件保留 30 天','Up to 20 files, originals retained for 30 days')} onClick={() => {close();file.current?.click()}}>
                         <Paperclip size={15}/>{tr('添加附件','Attach file')}
                       </button>}
                       {b?.knowledge&&!goal&&!['agent','cloud'].includes(execution)&&<button type="button" onClick={() => {close();setLibrary(true)}}>
@@ -1626,10 +1619,9 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
               }}/>}
             {panel==='template' && <TemplatePanel key={incoming || id} tr={tr} api={api} source={info} incoming={incoming}
               refresh={refresh} finish={async next=>{await updateRoster();choose(next)}}/>}
-            {panel==='apps' && <>
+            {panel==='apps' && <AppCatalog api={api} tr={tr} token={token} use={attachApp}>
               <button className={s.line} onClick={()=>account('ilink')}><Plug size={16}/>{tr('连接微信','Connect WeChat')}<ChevronRight size={15}/></button>
               <button className={s.line} onClick={()=>account('feishu')}><Plug size={16}/>{tr('连接飞书','Connect Feishu')}<ChevronRight size={15}/></button>
-            </>}
             {panel==='apps'&&b&&<fieldset className={s.remoteSettings} disabled={busy}>
               <legend>{tr('允许私聊下发和停止任务','Private chat · run and stop tasks')}</legend>
               {(['wechat','feishu'] as const).map(channel=><label className={s.check} key={channel}>
@@ -1650,6 +1642,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                 <CalendarClock size={16}/>{tr('GitHub、邮件与 Webhook','GitHub, email and webhooks')}<ChevronRight size={15}/>
               </button>
             </>}
+            </AppCatalog>}
             {panel === 'settings' && b && <button className={s.line} onClick={()=>open('memories')}>
               <Brain size={16}/>{headings.memories}<ChevronRight size={15}/>
             </button>}

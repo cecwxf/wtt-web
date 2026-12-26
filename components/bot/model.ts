@@ -34,6 +34,7 @@ export type Run = {
   answer: string
   status: string
   filename?: string
+  attachments?: {name:string;upload_id?:string;size?:number;kind?:string;partial?:boolean;expires?:string}[]
   tokens: number
   created: string
   updated: string
@@ -98,6 +99,7 @@ export const stages = (tr: Tr): Record<string, string> => ({
   cloud_sleep:tr('等待下次检查','Scheduled'),cloud_checkpoint:tr('等待续跑','Resuming soon'),
   sleeping:tr('休眠中','Sleeping'),cloud_resume:tr('恢复检查','Resumed'),
   references:tr('参考资料','References'),excerpt:tr('按需补读','Read excerpt'),
+  connected_app:tr('已选择应用','Selected apps'),app_search:tr('搜索应用内容','Search connected app'),
   team_revision:tr('复核后返工','Revision requested'),
   sampled:tr('已检查','Checked'),unchanged:tr('页面无变化','No change'),notify:tr('已开启通知','Notifications enabled'),
   cloud_browser: tr('云浏览器','Cloud browser'),

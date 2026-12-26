@@ -248,7 +248,8 @@ async function proxy(request: NextRequest, path: string[]): Promise<Response> {
     'expect',
   ].forEach((h) => headers.delete(h))
 
-  if (['GET', 'HEAD'].includes(request.method) && isWorkspaceContentPath(path)) {
+  const botUpload = path[0]==='bot' && path[2]==='uploads'
+  if (['GET', 'HEAD'].includes(request.method) && (isWorkspaceContentPath(path) || (botUpload && path.length===4))) {
     try { return await requestWorkspaceStream(url, request.method, headers, request.signal) }
     catch { return Response.json({ detail: 'Workspace stream unavailable; retry' }, { status: 502 }) }
   }
@@ -259,8 +260,8 @@ async function proxy(request: NextRequest, path: string[]): Promise<Response> {
   const agentOperationPath = isAgentOperationPath(path)
   const speech = path[0]==='bot' && path.length===3 && path[2]==='speech'
   const response = await requestUpstream(url, request.method, headers, body, {
-    singleAttempt: speech || (path[0]==='bot' && path[1]==='copies'),
-    timeoutMs: speech ? 22000 : agentOperationPath ? LONG_CONTROL_PLANE_TIMEOUT_MS : REQUEST_TIMEOUT_MS,
+    singleAttempt: speech || botUpload || (path[0]==='bot' && path[1]==='copies'),
+    timeoutMs: botUpload ? 55000 : speech ? 22000 : agentOperationPath ? LONG_CONTROL_PLANE_TIMEOUT_MS : REQUEST_TIMEOUT_MS,
     retryUpstreamStatus: agentOperationPath,
   })
   if (isWorkspacePath(path)) {

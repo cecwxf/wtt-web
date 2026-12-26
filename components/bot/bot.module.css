@@ -986,6 +986,36 @@
 .writePreview{white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto;max-height:180px;padding:8px;background:var(--side);font-size:12px}
 .refList,.remoteSettings,.refList button,.crewProgress{display:flex;align-items:center;gap:8px;min-width:0;font-size:12px}
 .refList,.remoteSettings{flex-wrap:wrap;padding:6px 8px}
+.refList { max-height: 21vh; overflow: auto; }
+.chat[data-dropping=true] .composer {outline:2px dashed var(--accent);outline-offset:4px}
+.thumb {width:32px;height:32px;object-fit:cover;border-radius:4px}
+.transfer,.originals>div,.originals button,.viewer>div,.appRow,.catalog label {
+  display:flex; align-items:center; min-width:0; gap:8px; font-size:13px;
+}
+.transfer {padding:7px}
+.transfer progress {width:30%;height:5px;accent-color:var(--accent)}
+.originals {display:grid;gap:4px;margin-bottom:6px}
+.originals>div {padding:5px 8px;background:var(--bg);border-radius:7px}
+.originals button:first-child,.transfer span,.appRow span,.viewer span {flex:1;min-width:0;text-align:left}
+.originals svg,.catalog svg {flex:none}
+.transfer span,.originals span,.viewer span {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.originals button,.viewer button,.transfer button {min-height:26px}
+.question .originals small {margin:0;white-space:nowrap}
+.viewer {margin:auto;max-width:95vw;max-height:92dvh;padding:14px;border-radius:10px;background:var(--bg);color:var(--ink)}
+.viewer::backdrop {background:#000a}
+.viewer>div {margin-bottom:9px}
+.viewer img,.viewer video {max-height:80dvh;max-width:100%;object-fit:contain}
+.catalog {display:grid;gap:7px;min-width:0}
+.composer .catalog {padding:6px 9px;max-height:28vh;overflow:auto;border-bottom:1px solid var(--line)}
+.catalog label {padding:8px 10px;border-radius:8px;background:var(--side);color:var(--quiet)}
+.catalog input {background:transparent;color:var(--ink);min-width:0;flex:1}
+.catalog small,.catalog a {display:block;font-size:12px;color:var(--quiet)}
+.catalog a {color:var(--accent);padding:4px}
+.catalog a svg {display:inline}
+.appRow {padding:6px 5px}
+.appRow b {font-size:14px;font-weight:550}
+.appRow button {display:flex;align-items:center;min-height:30px;background:var(--side);padding:5px 10px;border-radius:6px}
+.appRow button:hover {background:var(--hover)}
 .remoteSettings{margin:12px 0;gap:16px}
 .remoteSettings legend{color:var(--quiet)}
 .remoteSettings input,.crewProgress progress{accent-color:var(--accent)}
