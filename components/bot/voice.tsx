@@ -173,11 +173,11 @@ export function useBotVoice(props:Props) {
     <button type="button" className={s.icon} title={label} aria-label={label} aria-pressed={selected} onClick={click}>{icon}</button>
   const labels={idle:'',starting:tr('连接中…','Connecting…'),listening:tr('正在听 · Cloudflare','Listening · Cloudflare'),recognizing:tr('识别中','Transcribing'),
     waiting:tr('思考中','Thinking'),speaking:tr('正在说话','Speaking'),muted:muted?tr('已静音','Muted'):'…'}
-  const inputButton=ready && !activeVoice && bot && <span className={s.voiceMic}>
+  const inputButton=ready && !activeVoice && bot && <span className={s.voiceMic} onMouseDown={e=>e.preventDefault()}>
     {button(tr('开始语音输入','Start voice input'),<Mic/>,()=>start(false))}
   </span>
   const callButton=ready && bot && !activeVoice && !!window.speechSynthesis &&
-    <button className={s.send} type="button" title={tr('发起语音聊天','Start voice chat')} aria-label={tr('发起语音聊天','Start voice chat')} onClick={()=>start(true)}><AudioLines size={18}/></button>
+    <button className={s.send} type="button" onMouseDown={e=>e.preventDefault()} title={tr('发起语音聊天','Start voice chat')+' · Cloudflare Whisper'} aria-label={tr('发起语音聊天','Start voice chat')} onClick={()=>start(true)}><AudioLines size={18}/></button>
   const bar=activeVoice && <div className={s.voiceBar} data-phase={phase}>
     {transcript && <div className={s.transcript}>{turns.map((line,index)=><p key={index}>{line}</p>)}</div>}
     {settings && <div className={s.form}>

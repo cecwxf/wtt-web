@@ -93,9 +93,14 @@ for (const { width, height, dark } of [
     await page.getByRole('complementary', { name: 'Workspace' }).getByRole('button',{ name:'Close', exact:true }).click()
     await page.getByRole('button', { name: 'Share', exact:true }).click()
     await expect(page.getByRole('button', { name: 'Copy private link' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Create a copy' })).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(page.getByRole('button', { name: 'Copy private link' })).toHaveCount(0)
     if(width === 360) await page.getByRole('button', {name:'Bots',exact:true}).click()
+    await page.getByRole('button',{name:'Account menu'}).click()
+    await expect(page.getByRole('button',{name:'Sign out'})).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('button',{name:'Settings',exact:true})).toBeVisible()
     if(width === 1440) {
       const rail=page.getByRole('separator',{name:'Resize sidebar'})
       await rail.focus()
@@ -108,3 +113,19 @@ for (const { width, height, dark } of [
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
   })
 }
+
+test('voice controls stay under the pointer when the composer acquires focus',async({page})=>{
+  await page.setViewportSize({width:1024,height:768})
+  await prepare(page,false)
+  await page.goto('/desktop?bot=1')
+  for(const name of ['Start voice input','Start voice chat']){
+    const button=page.getByRole('button',{name,exact:true})
+    await expect(button).toBeVisible()
+    const box=await button.boundingBox()
+    await page.mouse.move(box!.x+10,box!.y+10)
+    await page.mouse.down()
+    expect(await button.boundingBox()).toEqual(box)
+    await page.mouse.move(5,5)
+    await page.mouse.up()
+  }
+})
