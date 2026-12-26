@@ -158,10 +158,10 @@ async function requestUpstream(
   method: string,
   headers: Headers,
   body?: Buffer,
-  options?: { timeoutMs?: number; retryUpstreamStatus?: boolean },
+  options?: { timeoutMs?: number; retryUpstreamStatus?: boolean; singleAttempt?:boolean },
 ): Promise<Response> {
   let lastError: unknown
-  const maxAttempts = 2
+  const maxAttempts = options?.singleAttempt ? 1 : 2
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
@@ -257,8 +257,10 @@ async function proxy(request: NextRequest, path: string[]): Promise<Response> {
   const body = hasBody ? Buffer.from(await request.arrayBuffer()) : undefined
 
   const agentOperationPath = isAgentOperationPath(path)
+  const speech = path[0]==='bot' && path.length===3 && path[2]==='speech'
   const response = await requestUpstream(url, request.method, headers, body, {
-    timeoutMs: agentOperationPath ? LONG_CONTROL_PLANE_TIMEOUT_MS : REQUEST_TIMEOUT_MS,
+    singleAttempt: speech || (path[0]==='bot' && path[1]==='copies'),
+    timeoutMs: speech ? 22000 : agentOperationPath ? LONG_CONTROL_PLANE_TIMEOUT_MS : REQUEST_TIMEOUT_MS,
     retryUpstreamStatus: agentOperationPath,
   })
   if (isWorkspacePath(path)) {

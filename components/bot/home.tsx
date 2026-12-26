@@ -382,7 +382,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
   const refresh = useCallback(async () => {
     await Promise.all([updateTimeline(), updateRoster()])
   }, [updateTimeline, updateRoster])
-  const voice=useBotVoice({bot:!room && roster.data?.paid ? b?.id || '' : '',tr,api,input:composer,value:draft,
+  const voice=useBotVoice({bot:!room && roster.data?.paid ? b?.id || '' : '',token,tr,api,input:composer,value:draft,
     setValue:text=>{changeQuery();write(text)},refresh,fail,runs})
   const autoRun=access && access.bot===id ? access.run : ''
   const automatic=(r:Run)=>r.id===autoRun && r.action.kind==='desktop_tool'

@@ -5,10 +5,11 @@ import { AudioLines, Check, Captions, Mic, MicOff, PhoneOff, Settings2, X, SkipF
 import { cleanSpeechText, getSpeechRuntime, type SpeechRuntimeEvent } from '@/lib/speech/runtime'
 import { type Tr, type Run, type Api, active } from './model'
 import { withoutChatPassword } from './private-login'
+import { OnlineSpeech } from './online-speech'
 import s from './bot.module.css'
 
-type Phase = 'idle'|'starting'|'listening'|'waiting'|'speaking'|'muted'
-type Props = {bot:string; tr:Tr; api:Api; input:RefObject<HTMLTextAreaElement>; value:string
+type Phase = 'idle'|'starting'|'listening'|'recognizing'|'waiting'|'speaking'|'muted'
+type Props = {bot:string; token:string; tr:Tr; api:Api; input:RefObject<HTMLTextAreaElement>; value:string
   setValue:(text:string)=>void; refresh:()=>Promise<void>; fail:(e:unknown)=>void; runs:Run[]}
 
 export function useBotVoice(props:Props) {
@@ -18,7 +19,7 @@ export function useBotVoice(props:Props) {
   const [ready,enable]=useState(false)
   const [phase,setPhase]=useState<Phase>('idle')
   const [call,calling]=useState(false)
-  const [partial,show]=useState('')
+  const capture=useRef<OnlineSpeech>()
   const [muted,mute]=useState(false)
   const [settings,configure]=useState(false)
   const [transcript,read]=useState(false)
@@ -40,16 +41,17 @@ export function useBotVoice(props:Props) {
     move('idle')
     calling(state.call=false)
     mute(state.muted=false)
-    show(''); track(''); configure(false);read(false)
-    if(before==='listening'||before==='starting') runtime().stopRecognition(true)
-    if(before==='speaking') runtime().stopSpeaking()
+    track(''); configure(false);read(false)
+    capture.current?.cancel()
+    if(before==='speaking') runtime().stopSpeaking(true)
   }
   function fail(e:unknown){stop();latest.current.fail(e)}
   function listen(){
     if(state.muted){move('muted');return}
-    show('')
     move('starting')
-    try {runtime().startRecognition()} catch(e){fail(e)}
+    const stream=capture.current=new OnlineSpeech(bot,latest.current.token,
+      text=>handler.current({state:'final',text}),fail,move)
+    void stream.start()
   }
   function resume(){
     if(!state.call)return
@@ -70,11 +72,10 @@ export function useBotVoice(props:Props) {
   }
   function toggleMute(){
     mute(state.muted=!state.muted)
-    if(state.muted && ['starting','listening','muted'].includes(state.phase)){
+    if(state.muted && ['starting','listening','recognizing','muted'].includes(state.phase)){
       window.clearTimeout(state.timer)
       move('muted')
-      show('')
-      runtime().stopRecognition(true)
+      capture.current?.cancel()
     }else if(!state.muted && state.phase==='muted') resume()
   }
   async function submit(text:string){
@@ -96,7 +97,7 @@ export function useBotVoice(props:Props) {
   }
   function handle(event:SpeechRuntimeEvent){
     if(state.phase==='idle'||state.phase==='muted')return
-    if(event.state==='error'){
+    if(event.state==='error' && state.phase==='speaking'){
       fail(event.error || tr('语音不可用','Voice unavailable'))
       return
     }
@@ -106,13 +107,8 @@ export function useBotVoice(props:Props) {
       return
     }
     if(state.phase==='waiting'||event.model==='tts')return
-    if(event.state==='cancelled'){stop();return}
-    if(event.state==='downloading')show(Math.round((event.progress||0)*100)+'%')
-    if(event.state==='listening'){show('');move('listening')}
-    if(event.state==='partial'){show(event.text||'');move('listening')}
     if(event.state!=='final')return
     const text=event.text?.trim()||''
-    show('')
     if(state.call){
       if(text)void submit(text)
       else resume()
@@ -132,11 +128,12 @@ export function useBotVoice(props:Props) {
   useEffect(()=>{
     const speech=runtime()
     const sync=()=>{
-      enable(speech.canRecognize())
-      setVoices(window.speechSynthesis?.getVoices()||[])
+      enable(process.env.NEXT_PUBLIC_WTT_SPEECH_ENABLED!=='0' && !!navigator.mediaDevices?.getUserMedia && !!window.AudioWorkletNode)
+      const list=window.speechSynthesis?.getVoices() || []
+      setVoices(list.filter(v=>/^(zh|cmn|en)/i.test(v.lang)).slice(0,100))
     }
     sync()
-    const off=speech.subscribe(event=>handler.current(event))
+    const off=speech.subscribe(event=>{if(event.model==='tts')handler.current(event)})
     window.addEventListener('wtt-native-speech-ready',sync)
     window.speechSynthesis?.addEventListener('voiceschanged',sync)
     window.addEventListener('pagehide',stop)
@@ -167,19 +164,19 @@ export function useBotVoice(props:Props) {
     if(!answer){resume();return}
     move('speaking')
     state.spoken=false
-    try {runtime().speak(answer,options)} catch(e){fail(e)}
+    try {runtime().speak(answer,{...options,system:true})} catch(e){fail(e)}
     // eslint-disable-next-line react-hooks/exhaustive-deps
   },[reply])
   const activeVoice=phase!=='idle'
   const dictating=activeVoice&&!call
   const button=(label:string,icon:React.ReactNode,click:()=>void,selected=false)=>
     <button type="button" className={s.icon} title={label} aria-label={label} aria-pressed={selected} onClick={click}>{icon}</button>
-  const labels={idle:'',starting:tr('连接中…','Connecting…'),listening:tr('正在听','Listening'),
+  const labels={idle:'',starting:tr('连接中…','Connecting…'),listening:tr('正在听 · Cloudflare','Listening · Cloudflare'),recognizing:tr('识别中','Transcribing'),
     waiting:tr('思考中','Thinking'),speaking:tr('正在说话','Speaking'),muted:muted?tr('已静音','Muted'):'…'}
   const inputButton=ready && !activeVoice && bot && <span className={s.voiceMic}>
     {button(tr('开始语音输入','Start voice input'),<Mic/>,()=>start(false))}
   </span>
-  const callButton=ready && bot && !activeVoice && runtime().canSpeak() &&
+  const callButton=ready && bot && !activeVoice && !!window.speechSynthesis &&
     <button className={s.send} type="button" title={tr('发起语音聊天','Start voice chat')} aria-label={tr('发起语音聊天','Start voice chat')} onClick={()=>start(true)}><AudioLines size={18}/></button>
   const bar=activeVoice && <div className={s.voiceBar} data-phase={phase}>
     {transcript && <div className={s.transcript}>{turns.map((line,index)=><p key={index}>{line}</p>)}</div>}
@@ -195,20 +192,20 @@ export function useBotVoice(props:Props) {
     </div>}
     <div className={s.voiceRow}>
       <AudioLines size={18}/>
-      <span role="status">{labels[phase]} {partial}</span>
+      <span role="status">{labels[phase]}</span>
       {call ? <>
         <time>{Math.floor(seconds/60)}:{String(seconds%60).padStart(2,'0')}</time>
-        {phase==='speaking' && button(tr('跳过朗读','Skip reply'),<SkipForward/>,()=>{resume();runtime().stopSpeaking()})}
+        {phase==='speaking' && button(tr('跳过朗读','Skip reply'),<SkipForward/>,()=>{resume();runtime().stopSpeaking(true)})}
         {button(tr('通话记录','Show transcript'),<Captions/>,()=>read(!transcript),transcript)}
-        {!window.__WTT_NATIVE_SPEECH__ && button(tr('语音设置','Voice settings'),<Settings2/>,()=>configure(!settings),settings)}
+        {button(tr('语音设置','Voice settings'),<Settings2/>,()=>configure(!settings),settings)}
         {button(muted?tr('取消静音','Unmute'):tr('静音','Mute'),muted?<MicOff/>:<Mic/>,toggleMute,muted)}
         <button type="button" className={s.hangup} aria-label={tr('挂断','Hang up')} title={tr('挂断','Hang up')} onClick={stop}><PhoneOff size={17}/></button>
       </> : <>
         {button(tr('取消语音输入','Cancel voice input'),<X/>,stop)}
-        {phase==='listening' && button(tr('结束语音输入','Finish voice input'),<Check/>,()=>runtime().stopRecognition())}
+        {phase==='listening' && button(tr('结束语音输入','Finish voice input'),<Check/>,()=>void capture.current?.finish())}
       </>}
     </div>
   </div>
   return {inputButton,callButton,bar,call,dictating,active:activeVoice,stop,
-    dictate:()=>{if(!activeVoice)start(false);else if(dictating&&phase==='listening')runtime().stopRecognition()}}
+    dictate:()=>{if(!activeVoice)start(false);else if(dictating&&phase==='listening')void capture.current?.finish()}}
 }

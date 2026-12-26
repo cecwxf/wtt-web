@@ -62,7 +62,7 @@ function nativeAvailable() {
   return Boolean(window.__WTT_NATIVE_SPEECH__ && window.ReactNativeWebView);
 }
 
-function workletSource() {
+export function workletSource() {
   return `
     class WttPcmProcessor extends AudioWorkletProcessor {
       constructor() {
@@ -386,7 +386,7 @@ class SpeechRuntime {
     return nativeAvailable() || "speechSynthesis" in window;
   }
 
-  startRecognition(allowDownload = false) {
+  startRecognition() {
     if (nativeAvailable()) {
       this.pendingNativeCommand = {
         type: "wtt-speech-command",
@@ -396,7 +396,7 @@ class SpeechRuntime {
       return;
     }
     this.browserAsr ??= new BrowserAsrEngine(this.emit);
-    this.browserAsr.start(allowDownload);
+    this.browserAsr.start(false);
   }
 
   stopRecognition(cancelled = false) {
@@ -410,10 +410,10 @@ class SpeechRuntime {
     void this.browserAsr?.stop(cancelled);
   }
 
-  speak(text: string, options?: {rate:number; voice:string; lang:string}) {
+  speak(text: string, options?: {rate:number; voice:string; lang:string; system?:boolean}) {
     const cleaned = cleanSpeechText(text);
     if (!cleaned) return;
-    if (nativeAvailable()) {
+    if (!options?.system && nativeAvailable()) {
       this.pendingNativeCommand = {
         type: "wtt-speech-command",
         command: "speak",
@@ -430,7 +430,8 @@ class SpeechRuntime {
     const voices = window.speechSynthesis.getVoices();
     utterance.voice =
       voices.find(v=>v.voiceURI===options?.voice) || voices.find((voice) =>
-        voice.lang.toLowerCase().startsWith(utterance.lang.slice(0,2)),
+        voice.lang.toLowerCase().startsWith(utterance.lang.slice(0,2)) ||
+        (utterance.lang.startsWith("zh") && voice.lang.startsWith("cmn")),
       ) || null;
     utterance.onstart = () => this.emit({ state: "speaking", model: "tts" });
     utterance.onend = () => this.emit({ state: "idle", model: "tts" });
@@ -439,9 +440,9 @@ class SpeechRuntime {
     window.speechSynthesis.speak(utterance);
   }
 
-  stopSpeaking() {
+  stopSpeaking(system = false) {
     if (typeof window === "undefined") return;
-    if (nativeAvailable()) {
+    if (!system && nativeAvailable()) {
       this.sendNative({ type: "wtt-speech-command", command: "stop-speaking" });
     } else if ("speechSynthesis" in window) {
       window.speechSynthesis.cancel();
