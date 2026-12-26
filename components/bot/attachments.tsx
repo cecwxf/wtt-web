@@ -1,10 +1,11 @@
 import {useEffect,useRef,useState} from 'react'
-import {Download, FileText, FileAudio, Film, ImageIcon, LoaderCircle, X} from 'lucide-react'
+import {Download, FileText, FileAudio, Film, ImageIcon, LoaderCircle, Paperclip, X} from 'lucide-react'
+import useSWR from 'swr'
 import {CLIENT_WTT_API_BASE} from '@/lib/api/base-url'
 import type {Api,Run,Tr} from './model'
 import s from './bot.module.css'
 
-export type Reference = {name:string; content:string; source?:string; partial?:boolean; upload_id?:string; size?:number
+export type Reference = {name:string; content:string; source?:string; partial?:boolean; upload_id?:string; size?:number; saved?:boolean
   kind?:string; readable?:boolean; visual?:boolean; preview?:File}
 const MB=1024**2
 const sizeText=(n:number)=>n>=MB?(n/MB).toFixed(1)+' MB':Math.ceil(n/1024)+' KB'
@@ -93,7 +94,7 @@ export function useUploads(root:string, token:string,api:Api,tr:Tr,refs:Referenc
   }
   function remove(item:Reference){
     setRefs(refs.filter(x=>x!==item))
-    if(item.upload_id)void api(root+'/uploads/'+item.upload_id,'DELETE').catch(()=>{})
+    if(item.upload_id&&!item.saved)void api(root+'/uploads/'+item.upload_id,'DELETE').catch(()=>{})
   }
   return {add,remove,dragging,drag,reading:!!progress,bar:progress&&
     <div role="status" className={s.transfer}><span>{progress.name}</span><progress max="100" value={progress.percent}/>
@@ -115,6 +116,25 @@ export function Thumb({item}:{item:Reference}){
 }
 
 type Upload=NonNullable<Run['attachments']>[number]
+export function UploadLibrary({api,tr,root,token,fail,add}:{api:Api;tr:Tr;root:string;token:string;fail:(e:unknown)=>void;add?:(item:Reference)=>void}){
+  const {data,error,mutate}=useSWR<(Upload & {readable:boolean;visual:boolean})[]>(['uploaded',token,root],()=>api(root+'/uploads'),{dedupingInterval:0})
+  const [query,search]=useState('')
+  const [limit,more]=useState(12)
+  if(error)return <button onClick={()=>void mutate()}>{tr('重新加载附件','Retry loading files')}</button>
+  if(!data?.length)return null
+  const results=data.filter(x=>x.name.toLowerCase().includes(query.toLowerCase()))
+  return <section className={s.catalog}>
+    <small>{tr('已上传 · 原件保留 30 天','Uploads · originals retained for 30 days')}</small>
+    {data.length>5&&<label><input type="search" value={query} onChange={e=>search(e.target.value)} placeholder={tr('搜索附件','Search uploads')}/></label>}
+    {results.slice(0,limit).map(f=><div key={f.upload_id} className={s.savedFile}>
+      <Originals files={[f]} root={root} token={token} tr={tr} fail={fail}/>
+      {add&&<button type="button" title={tr('再次引用','Attach again')} aria-label={tr('再次引用 ','Attach again ')+f.name}
+        onClick={()=>add({...f,saved:true,content:''})}><Paperclip size={15}/></button>}
+    </div>)}
+    {results.length>limit&&<button onClick={()=>more(limit+12)}>{tr('更多','More')}</button>}
+  </section>
+}
+
 export function Originals({files,root,token,tr,fail}:{files:Upload[];root:string;token:string;tr:Tr;fail:(e:unknown)=>void}){
   const [pending,set]=useState('')
   const [preview,show]=useState<{url:string;item:Upload}>()

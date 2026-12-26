@@ -7,7 +7,7 @@ import { useSession } from 'next-auth/react'
 import { signOut } from '@/lib/sign-out'
 import type { SettingsPage } from '@/components/ui/wtt-settings-modal'
 import { TemplatePanel } from './template'
-import { Originals, Thumb, useUploads, type Reference } from './attachments'
+import { Originals, Thumb, UploadLibrary, useUploads, type Reference } from './attachments'
 import {AppCatalog} from './apps'
 import { ToolApprovalPanel } from '@/components/ui/tool-approval-panel'
 import MemoryPanel from './memory'
@@ -1432,6 +1432,8 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                       {execution!=='agent'&&execution!=='cloud'&&<button type="button" disabled={reading} title={tr('最多 20 个附件，原件保留 30 天','Up to 20 files, originals retained for 30 days')} onClick={() => {close();file.current?.click()}}>
                         <Paperclip size={15}/>{tr('添加附件','Attach file')}
                       </button>}
+                      <button type="button" onClick={()=>{close();open('work')}}><FileText size={15}/>{tr('资料库','Library')}</button>
+                      <button type="button" onClick={()=>{close();open('apps')}}><Plug size={15}/>{headings.apps}</button>
                       {b?.knowledge&&!goal&&!['agent','cloud'].includes(execution)&&<button type="button" onClick={() => {close();setLibrary(true)}}>
                         <FileText size={15}/>{tr('个人知识库','Knowledge base')}
                       </button>}
@@ -1850,6 +1852,10 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
             )}
             {panel === 'work' && (
               <>
+                {b&&<UploadLibrary api={api} root={root} tr={tr} token={token} fail={fail}
+                  add={!reading&&!busy&&!goal&&!['agent','cloud'].includes(execution)?item=>{
+                    if(append([item])){open(null);composer.current?.focus()}
+                  }:undefined}/>}
                 <button type="button" className={s.line} onClick={() => open('skills')}>
                   <Bookmark size={17}/>{headings.skills}<ChevronRight size={14}/>
                 </button>

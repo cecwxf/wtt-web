@@ -995,6 +995,10 @@
 .transfer {padding:7px}
 .transfer progress {width:30%;height:5px;accent-color:var(--accent)}
 .originals {display:grid;gap:4px;margin-bottom:6px}
+.savedFile {display:flex;align-items:center;min-width:0;gap:6px}
+.savedFile .originals {flex:1;min-width:0;margin:0}
+.savedFile>button {padding:7px;border-radius:6px}
+.savedFile>button:hover {background:var(--hover)}
 .originals>div {padding:5px 8px;background:var(--bg);border-radius:7px}
 .originals button:first-child,.transfer span,.appRow span,.viewer span {flex:1;min-width:0;text-align:left}
 .originals svg,.catalog svg {flex:none}
