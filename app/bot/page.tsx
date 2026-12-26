@@ -1,5 +1,5 @@
 import type {Metadata} from 'next'
-import BotHome from '@/components/bot/home'
+import BotStandalone from '@/components/bot/standalone'
 
 export const metadata: Metadata = {
   title: 'WTT Bot',
@@ -7,5 +7,5 @@ export const metadata: Metadata = {
 }
 
 export default function BotPage(){
-  return <BotHome standalone/>
+  return <BotStandalone/>
 }
