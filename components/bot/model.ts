@@ -172,6 +172,8 @@ export const stages = (tr: Tr): Record<string, string> => ({
   scheduled: tr('已创建例行任务', 'Routine created'),
   remembered: tr('已更新记忆', 'Memory saved'),
   recall: tr('已参考长期记忆', 'Recalled long-term memory'),
+  semantic: tr('已检索相关经历', 'Checked past conversations'),
+  voice: tr('语音对话', 'Voice conversation'),
   learned: tr('已记录长期记忆', 'Learned a new memory'),
   memory: tr('更新记忆', 'Update memory'),
   delegate: tr('派给 Agent', 'Delegate'),

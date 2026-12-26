@@ -135,6 +135,7 @@ export function useBotVoice(props:Props) {
     try{
       const task=await latest.current.api<Run>('/'+state.owner+'/send','POST',{
         prompt:text,mode:'direct',request_id:crypto.randomUUID(),
+        voice_call:state.callId || undefined,
       })
       if(state.generation!==generation)return
       track(task.id)
