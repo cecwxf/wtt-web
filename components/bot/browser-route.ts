@@ -17,8 +17,10 @@ const sites: [RegExp, string][] = [
 ]
 export function browserRoute(prompt: string) {
   const text = prompt.trim()
+  // Explicit desktop delegation takes precedence over terms inside the CLI task.
+  if (/\blocal_agent\b|(?:本机|本地|local)\s*(?:的\s*)?(?:codex|claude(?: code)?)\b/i.test(text)) return
   if (
-    /^\/|(?:不要|禁止|无需|不需要|不用)(?:使用)?(?:联网|打开|浏览|访问|搜索)|do not (?:open|browse|visit|search)|^(如何|怎么|怎样|how (can|to|do))|^http:\/\//i.test(
+    /^\/|(?:不要|禁止|无需|不需要|不用|不)(?:使用)?(?:联网|打开|浏览|访问|搜索)|do not (?:open|browse|visit|search)|^(如何|怎么|怎样|how (can|to|do))|^http:\/\//i.test(
       text,
     )
   )
