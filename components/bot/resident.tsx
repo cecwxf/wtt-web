@@ -28,10 +28,10 @@ export function visualRequest(value:string){
   const enhanced=getDesktopBridge()?.sceneVision
   if(getDesktopBridge()?.visualWorkspace&&(/^(?:请)?(?:视觉操作|视觉观察|visual (?:task|inspect))\s*[:： ]/i.test(value.trim())||
     /(?:窗口|window).*(?:切换|选择|勾选|滚动|放大|缩小|设置|调整|select|toggle|scroll|zoom)/i.test(value)))return {scene:true,image:false}
-  const gestures=getDesktopBridge()?.visualGestures&&/窗口|画布|window|canvas|excalidraw|photoshop|figma|illustrator|sketch|预览|keynote/i.test(value)&&/拖拽|拖动|拖选|拖到|点击|单击|坐标|等待|等到|绘制|画一个|画出|移到|移动|拉伸|缩放|drag|click|wait for|draw|move|resize/i.test(value)
+  const gestures=getDesktopBridge()?.visualGestures&&/窗口|画布|window|canvas|excalidraw|mspaint|画图|libreoffice|photoshop|figma|illustrator|sketch|预览|keynote/i.test(value)&&/拖拽|拖动|拖选|拖到|点击|单击|坐标|等待|等到|绘制|画一个|画出|移到|移动|拉伸|缩放|drag|click|wait for|draw|move|resize/i.test(value)
   const scene=gestures||enhanced&&/(?:分析|描述|观察|监测|看懂|解读|查看|看一下|根据).{0,16}(?:窗口|图片|截图)|(?:describe|analy[sz]e|inspect|watch|monitor).{0,24}(?:window|image|screenshot)/i.test(value)
   const image=getDesktopBridge()?.localVision&&(/识别图片|图片文字|图片中的文字|图片识别|\bocr\b/i.test(value)||
-    (scene&&!/窗口|画布|window|canvas|excalidraw|photoshop|figma|illustrator|sketch|预览|keynote/i.test(value)))
+    (scene&&!/窗口|画布|window|canvas|excalidraw|mspaint|画图|libreoffice|photoshop|figma|illustrator|sketch|预览|keynote/i.test(value)))
   return {scene,image}
 }
 export function macTask(value:string){
@@ -199,12 +199,13 @@ export default function Resident({bot,initial,token,tr,refresh}:{bot:string;init
   const [demo,teach]=useState<Item[]>([]),[control,point]=useState<Control>(),[value,fill]=useState('')
   const [update,correct]=useState('')
   const [image,scan]=useState(false),[source,windowSource]=useState(0),[delay,schedule]=useState(0),[condition,watch]=useState('')
-  const enhanced=getDesktopBridge()?.localVision
+  const local=getDesktopBridge()?.localVision
+  const enhanced=local||getDesktopBridge()?.sceneVision
   const [scene,describe]=useState(false),[minutes,monitor]=useState(0)
   useEffect(()=>{if(t?.rid)void refresh()},[t?.rid,t?.phase,refresh])
   async function start(instruction:string,id?:string){
     const detected=visualRequest(instruction)
-    const analyze=!id&&(scene||detected.scene)
+    const analyze=!id&&(scene||detected.scene||(!local&&!!source))
     const r=await run('start',{token,goal:instruction,id,pids,file,image:image||(!source&&!id&&detected.image),delay,windowPid:source,condition,
       scene:analyze,watch:scene&&source?minutes:0})
     if(r){describe(false);monitor(0)}
@@ -316,7 +317,7 @@ export default function Resident({bot,initial,token,tr,refresh}:{bot:string;init
         {t.phase==='review'?<button className={s.primary} disabled={t.working} onClick={()=>void run('run')}><Play size={14}/>{tr('查看并执行','Review and run')}</button>:
         t.phase==='paused'?<button className={s.primary} disabled={t.working||t.uncertain} onClick={()=>void run('resume')}><Play size={14}/>{tr('重新检查','Resume')}</button>:
         <button disabled={t.phase==='connecting'} className={s.primary} onClick={()=>void run('pause')}><Hand size={15}/>{tr('接管','Take over')}</button>}
-        {t.hotkey&&<small>⌘ ⇧ .</small>}
+        {t.hotkey&&<small>{local?'⌘ ⇧ .':'Ctrl Shift .'}</small>}
       </div>}
       {['paused','review'].includes(t.phase)&&!t.uncertain&&<div className={s.box}>
         <input value={update} placeholder={tr('追加要求','Update task')} onChange={e=>correct(e.target.value)}/>
@@ -347,10 +348,10 @@ export default function Resident({bot,initial,token,tr,refresh}:{bot:string;init
         onClick={()=>idle&&!data?.busy?void start(goal):void run('enqueue',{goal}).then(r=>{if(r)edit('')})}><ArrowUp size={16}/></button>
     </div>
     {idle&&<div className={s.row}>
-      <button onClick={()=>void run('apps').then(r=>{list(r?.apps||[]);choose([]);windowSource(0)})}><Plus size={14}/>{tr('应用','Apps')}</button>
+      <button onClick={()=>void run('apps').then(r=>{list(r?.apps||[]);choose([]);windowSource(0);if(!local)describe(false)})}><Plus size={14}/>{tr('应用','Apps')}</button>
       {getDesktopBridge()?.canvasBoard&&<button onClick={()=>void run('canvas')}><PenTool size={14}/>{tr('画布','Canvas')}</button>}
       {data?.recentDiagram&&!(t?.diagram&&t.phase==='done')&&<button onClick={()=>void run('diagram')}><Workflow size={14}/>{tr('最近图表','Last diagram')}</button>}
-      {enhanced&&<button aria-pressed={image} onClick={()=>{scan(!image);windowSource(0)}}><ScanText size={15}/>{tr('识别图片','Image')}</button>}
+      {local&&<button aria-pressed={image} onClick={()=>{scan(!image);windowSource(0)}}><ScanText size={15}/>{tr('识别图片','Image')}</button>}
       <button aria-pressed={file} title="{{input}}" onClick={()=>pick(!file)}><FileText size={15}/>{tr('本机文本','Local text')}</button>
       {file&&<small>{'{{input}}'}</small>}
     </div>}
@@ -358,19 +359,19 @@ export default function Resident({bot,initial,token,tr,refresh}:{bot:string;init
       {!scene&&<label><Timer size={15}/><select aria-label={tr('开始时间','Start time')} value={delay} onChange={e=>schedule(Number(e.target.value))}>
         {[0,15,60,300,600,1800,3300].map(n=><option key={n} value={n}>{n===0?tr('立即开始','Start now'):n<60?tr('15 秒后','In 15 sec'):tr(n/60+' 分钟后','In '+n/60+' min')}</option>)}
       </select></label>}
-      {pids.length>0&&!image&&<label><ScanLine size={15}/><select value={source} aria-label={tr('视觉来源','Visual source')} onChange={e=>windowSource(Number(e.target.value))}>
+      {pids.length>0&&!image&&<label><ScanLine size={15}/><select value={source} aria-label={tr('视觉来源','Visual source')} onChange={e=>{const id=Number(e.target.value);windowSource(id);if(!local){describe(!!id);pick(false);schedule(0);monitor(0);watch('')}}}>
         <option value="0">{tr('仅控件','Controls only')}</option>
         {apps.filter(a=>pids.includes(a.pid)).map(a=><option value={a.pid} key={a.pid}>{tr('识别窗口 · ','Read window · ')}{a.name}</option>)}
       </select></label>}
-      {getDesktopBridge()?.sceneVision&&(image||!!source)&&<button aria-pressed={scene}
+      {local&&getDesktopBridge()?.sceneVision&&(image||!!source)&&<button aria-pressed={scene}
         onClick={()=>{describe(!scene);pick(false);schedule(0);monitor(0);watch('')}}><ScanLine size={14}/>{getDesktopBridge()?.deepSeekVision?tr('DeepSeek 视觉','DeepSeek Vision'):tr('看懂画面','Visual analysis')}</button>}
       {!!source&&scene&&<label><Timer size={15}/><select aria-label={tr('任务时限','Time limit')} value={minutes} onChange={e=>monitor(Number(e.target.value))}>
         {[0,1,15,60,240,480].map(n=><option key={n} value={n}>{!n?tr('默认时限','Default limit'):(getDesktopBridge()?.visualGestures?tr('最长 ','Up to '):tr('只读观察 ','Read only · '))+(n<60?n+tr(' 分钟',' min'):n/60+tr(' 小时',' h'))}</option>)}
       </select></label>}
-      {!!source&&(!scene||getDesktopBridge()?.visualGestures)&&<input value={condition} onChange={e=>watch(e.target.value)} placeholder={tr('等待文字出现（可选）','Wait for text (optional)')} maxLength={80}/>}
+      {local&&!!source&&(!scene||getDesktopBridge()?.visualGestures)&&<input value={condition} onChange={e=>watch(e.target.value)} placeholder={tr('等待文字出现（可选）','Wait for text (optional)')} maxLength={80}/>}
     </div>}
     {idle&&apps.length>0&&<div className={s.tabs}>{apps.map(a=><button key={a.pid} aria-pressed={pids.includes(a.pid)}
-      onClick={()=>{windowSource(0);choose(pids.includes(a.pid)?pids.filter(p=>p!==a.pid):[...pids,a.pid].slice(-3))}}>{a.name}</button>)}</div>}
+      onClick={()=>{windowSource(0);if(!local)describe(false);choose(pids.includes(a.pid)?pids.filter(p=>p!==a.pid):[...pids,a.pid].slice(-3))}}>{a.name}</button>)}</div>}
     {data?.queue.map(q=><div key={q.id} className={s.row}><span>{q.goal}</span>
       <button disabled={!idle||data.busy} onClick={()=>void start(q.goal).then(r=>{if(r)void run('dequeue',{id:q.id})})}><Play size={14}/></button>
       <button onClick={()=>void run('dequeue',{id:q.id})}><X size={14}/></button>
