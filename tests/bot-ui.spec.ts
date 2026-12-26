@@ -43,6 +43,11 @@ for (const { width, height, dark } of [
     await page.goto(width === 360 ? '/mobile/feed?bot=1' : '/desktop?bot=1')
     await expect(page.getByText('The desktop build passed. The mobile review is still open.')).toBeVisible()
     await expect(page.locator('[data-bot-input]')).toBeVisible()
+    expect(await page.evaluate(async () => {
+      const faces = await document.fonts.load('425 15px "Inter Variable"', 'Atlas')
+      const input = document.querySelector('[data-bot-input]')!
+      return faces.some(face => face.status === 'loaded') && getComputedStyle(input).fontFamily.includes('Inter Variable')
+    })).toBe(true)
     await expect(page.locator('html')).toHaveClass(dark ? /\bdark\b/ : /\blight\b/)
     const composer = page.locator('[data-bot-input]')
     await composer.fill('Check the build')
