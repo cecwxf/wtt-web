@@ -32,7 +32,7 @@ import { getDesktopBridge } from "@/lib/desktop";
 import { getNativeNotifications } from "@/lib/native-notifications";
 import { MobileNotificationSettings } from "@/components/ui/mobile-notification-settings";
 
-type SettingsPage =
+export type SettingsPage =
   | "profile"
   | "membership"
   | "binding"

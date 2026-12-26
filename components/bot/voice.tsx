@@ -1,0 +1,214 @@
+'use client'
+
+import { useEffect, useRef, useState, type RefObject } from 'react'
+import { AudioLines, Check, Captions, Mic, MicOff, PhoneOff, Settings2, X, SkipForward } from 'lucide-react'
+import { cleanSpeechText, getSpeechRuntime, type SpeechRuntimeEvent } from '@/lib/speech/runtime'
+import { type Tr, type Run, type Api, active } from './model'
+import { withoutChatPassword } from './private-login'
+import s from './bot.module.css'
+
+type Phase = 'idle'|'starting'|'listening'|'waiting'|'speaking'|'muted'
+type Props = {bot:string; tr:Tr; api:Api; input:RefObject<HTMLTextAreaElement>; value:string
+  setValue:(text:string)=>void; refresh:()=>Promise<void>; fail:(e:unknown)=>void; runs:Run[]}
+
+export function useBotVoice(props:Props) {
+  const {tr,bot,input}=props
+  const latest=useRef(props)
+  latest.current=props
+  const [ready,enable]=useState(false)
+  const [phase,setPhase]=useState<Phase>('idle')
+  const [call,calling]=useState(false)
+  const [partial,show]=useState('')
+  const [muted,mute]=useState(false)
+  const [settings,configure]=useState(false)
+  const [transcript,read]=useState(false)
+  const [voices,setVoices]=useState<SpeechSynthesisVoice[]>([])
+  const [seconds,tick]=useState(0)
+  const [turns,record]=useState<string[]>([])
+  const [runId,track]=useState('')
+  const [options,change]=useState({rate:1,voice:'',lang:''})
+  const session=useRef({generation:0,phase:'idle' as Phase,call:false,muted:false,
+    base:'',from:0,to:0,started:0,timer:0,spoken:false})
+  const state=session.current
+  const runtime=()=>getSpeechRuntime(false)!
+  function move(next:Phase){ state.phase=next;setPhase(next) }
+  function stop(){
+    if(state.phase==='idle')return
+    const before=state.phase
+    state.generation++
+    window.clearTimeout(state.timer)
+    move('idle')
+    calling(state.call=false)
+    mute(state.muted=false)
+    show(''); track(''); configure(false);read(false)
+    if(before==='listening'||before==='starting') runtime().stopRecognition(true)
+    if(before==='speaking') runtime().stopSpeaking()
+  }
+  function fail(e:unknown){stop();latest.current.fail(e)}
+  function listen(){
+    if(state.muted){move('muted');return}
+    show('')
+    move('starting')
+    try {runtime().startRecognition()} catch(e){fail(e)}
+  }
+  function resume(){
+    if(!state.call)return
+    move('muted')
+    window.clearTimeout(state.timer)
+    if(!state.muted) state.timer=window.setTimeout(listen,350)
+  }
+  function start(chat:boolean){
+    if(!bot||!ready||state.phase!=='idle')return
+    state.generation++
+    state.started=Date.now()
+    tick(0); record([])
+    calling(state.call=chat)
+    state.base=latest.current.value
+    state.from=input.current?.selectionStart??state.base.length
+    state.to=input.current?.selectionEnd??state.from
+    listen()
+  }
+  function toggleMute(){
+    mute(state.muted=!state.muted)
+    if(state.muted && ['starting','listening','muted'].includes(state.phase)){
+      window.clearTimeout(state.timer)
+      move('muted')
+      show('')
+      runtime().stopRecognition(true)
+    }else if(!state.muted && state.phase==='muted') resume()
+  }
+  async function submit(text:string){
+    const generation=state.generation
+    if(withoutChatPassword(text)!==undefined || text.startsWith('/')){
+      fail(tr('请在输入框中检查指令','Please review the instruction in the composer'))
+      return
+    }
+    move('waiting')
+    record(old=>[...old,text])
+    try{
+      const task=await latest.current.api<Run>('/'+bot+'/send','POST',{
+        prompt:text,mode:'direct',request_id:crypto.randomUUID(),
+      })
+      if(state.generation!==generation)return
+      track(task.id)
+      await latest.current.refresh()
+    } catch(e){if(state.generation===generation)fail(e)}
+  }
+  function handle(event:SpeechRuntimeEvent){
+    if(state.phase==='idle'||state.phase==='muted')return
+    if(event.state==='error'){
+      fail(event.error || tr('语音不可用','Voice unavailable'))
+      return
+    }
+    if(state.phase==='speaking'){
+      if(event.state==='speaking')state.spoken=true
+      if(event.state==='idle' && (event.model==='tts'||state.spoken)) resume()
+      return
+    }
+    if(state.phase==='waiting'||event.model==='tts')return
+    if(event.state==='cancelled'){stop();return}
+    if(event.state==='downloading')show(Math.round((event.progress||0)*100)+'%')
+    if(event.state==='listening'){show('');move('listening')}
+    if(event.state==='partial'){show(event.text||'');move('listening')}
+    if(event.state!=='final')return
+    const text=event.text?.trim()||''
+    show('')
+    if(state.call){
+      if(text)void submit(text)
+      else resume()
+      return
+    }
+    move('idle')
+    if(text){
+      latest.current.setValue((state.base.slice(0,state.from)+text+state.base.slice(state.to)).slice(0,input.current?.maxLength||12000))
+      requestAnimationFrame(()=>{
+        input.current?.focus()
+        input.current?.setSelectionRange(state.from+text.length,state.from+text.length)
+      })
+    }
+  }
+  const handler=useRef(handle)
+  handler.current=handle
+  useEffect(()=>{
+    const speech=runtime()
+    const sync=()=>{
+      enable(speech.canRecognize())
+      setVoices(window.speechSynthesis?.getVoices()||[])
+    }
+    sync()
+    const off=speech.subscribe(event=>handler.current(event))
+    window.addEventListener('wtt-native-speech-ready',sync)
+    window.speechSynthesis?.addEventListener('voiceschanged',sync)
+    window.addEventListener('pagehide',stop)
+    return ()=>{
+      off();stop()
+      window.removeEventListener('pagehide',stop)
+      window.removeEventListener('wtt-native-speech-ready',sync)
+      window.speechSynthesis?.removeEventListener('voiceschanged',sync)
+    }
+    // A voice turn belongs to exactly one Bot and cannot follow navigation.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[bot])
+  useEffect(()=>{
+    if(!call)return
+    const timer=setInterval(()=>tick(Math.floor((Date.now()-state.started)/1000)),1000)
+    return ()=>clearInterval(timer)
+  },[call,state])
+  const reply=props.runs.find(run=>run.id===runId)
+  useEffect(()=>{
+    if(!reply || state.phase!=='waiting' || (active(reply.status)&&reply.status!=='approval'))return
+    track('')
+    if(reply.status!=='done'){
+      fail(reply.status==='approval'?tr('请查看待确认的操作','Review the pending action'):reply.answer||tr('通话中断','Call interrupted'))
+      return
+    }
+    const answer=cleanSpeechText(reply.answer)
+    record(old=>[...old,reply.answer])
+    if(!answer){resume();return}
+    move('speaking')
+    state.spoken=false
+    try {runtime().speak(answer,options)} catch(e){fail(e)}
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[reply])
+  const activeVoice=phase!=='idle'
+  const dictating=activeVoice&&!call
+  const button=(label:string,icon:React.ReactNode,click:()=>void,selected=false)=>
+    <button type="button" className={s.icon} title={label} aria-label={label} aria-pressed={selected} onClick={click}>{icon}</button>
+  const labels={idle:'',starting:tr('连接中…','Connecting…'),listening:tr('正在听','Listening'),
+    waiting:tr('思考中','Thinking'),speaking:tr('正在说话','Speaking'),muted:muted?tr('已静音','Muted'):'…'}
+  const inputButton=ready && !activeVoice && bot && <span className={s.voiceMic}>
+    {button(tr('开始语音输入','Start voice input'),<Mic/>,()=>start(false))}
+  </span>
+  const callButton=ready && bot && !activeVoice && runtime().canSpeak() &&
+    <button className={s.send} type="button" title={tr('发起语音聊天','Start voice chat')} aria-label={tr('发起语音聊天','Start voice chat')} onClick={()=>start(true)}><AudioLines size={18}/></button>
+  const bar=activeVoice && <div className={s.voiceBar} data-phase={phase}>
+    {transcript && <div className={s.transcript}>{turns.map((line,index)=><p key={index}>{line}</p>)}</div>}
+    {settings && <div className={s.form}>
+      <label>{tr('声音','Voice')}<select value={options.voice} onChange={e=>change({...options,voice:e.target.value})}>
+        <option value="">{tr('系统默认','System default')}</option>
+        {voices.map(v=><option key={v.voiceURI} value={v.voiceURI}>{v.name}</option>)}
+      </select></label>
+      <label>{tr('语言','Language')}<select value={options.lang} onChange={e=>change({...options,lang:e.target.value,voice:''})}>
+        <option value="">{tr('自动','Auto')}</option><option value="zh-CN">中文</option><option value="en-US">English</option>
+      </select></label>
+      <label>{tr('语速','Speed')} · {options.rate}x<input type="range" min=".6" max="1.6" step=".1" value={options.rate} onChange={e=>change({...options,rate:+e.target.value})}/></label>
+    </div>}
+    <div className={s.voiceRow}>
+      <AudioLines size={18}/>
+      <span role="status">{labels[phase]} {partial}</span>
+      {call ? <>
+        <time>{Math.floor(seconds/60)}:{String(seconds%60).padStart(2,'0')}</time>
+        {phase==='speaking' && button(tr('跳过朗读','Skip reply'),<SkipForward/>,()=>{resume();runtime().stopSpeaking()})}
+        {button(tr('通话记录','Show transcript'),<Captions/>,()=>read(!transcript),transcript)}
+        {!window.__WTT_NATIVE_SPEECH__ && button(tr('语音设置','Voice settings'),<Settings2/>,()=>configure(!settings),settings)}
+        {button(muted?tr('取消静音','Unmute'):tr('静音','Mute'),muted?<MicOff/>:<Mic/>,toggleMute,muted)}
+        <button type="button" className={s.hangup} aria-label={tr('挂断','Hang up')} title={tr('挂断','Hang up')} onClick={stop}><PhoneOff size={17}/></button>
+      </> : <>
+        {button(tr('取消语音输入','Cancel voice input'),<X/>,stop)}
+        {phase==='listening' && button(tr('结束语音输入','Finish voice input'),<Check/>,()=>runtime().stopRecognition())}
+      </>}
+    </div>
+  </div>
+  return {inputButton,callButton,bar,call,dictating,active:activeVoice,stop,
+    dictate:()=>{if(!activeVoice)start(false);else if(dictating&&phase==='listening')runtime().stopRecognition()}}
+}

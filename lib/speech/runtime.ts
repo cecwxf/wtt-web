@@ -108,6 +108,7 @@ class BrowserAsrEngine {
   private active = false;
   private starting = false;
   private finalizing = false;
+  private generation = 0;
 
   constructor(private readonly emit: (event: SpeechRuntimeEvent) => void) {}
 
@@ -116,6 +117,12 @@ class BrowserAsrEngine {
     const worker = new Worker("/workers/wtt-sherpa-online-worker.js");
     worker.onmessage = (message: MessageEvent<SpeechRuntimeEvent>) => {
       const event = message.data;
+      if (worker !== this.worker) return;
+      if (event.state === "error") {
+        this.active = false;
+        this.generation++;
+        void this.closeAudio();
+      }
       if (event.state === "cached") return;
       if (event.state === "ready" && this.starting) {
         void this.startCapture();
@@ -183,8 +190,9 @@ class BrowserAsrEngine {
   }
 
   private async startCapture() {
+    const generation = ++this.generation;
     try {
-      this.mediaStream = await navigator.mediaDevices.getUserMedia({
+      const stream = await navigator.mediaDevices.getUserMedia({
         audio: {
           channelCount: 1,
           echoCancellation: true,
@@ -192,6 +200,11 @@ class BrowserAsrEngine {
           autoGainControl: true,
         },
       });
+      if (generation !== this.generation || !this.starting) {
+        stream.getTracks().forEach(track => track.stop());
+        return;
+      }
+      this.mediaStream = stream;
       const AudioContextClass = window.AudioContext;
       this.audioContext = new AudioContextClass({
         sampleRate: 16_000,
@@ -201,6 +214,10 @@ class BrowserAsrEngine {
         new Blob([workletSource()], { type: "application/javascript" }),
       );
       await this.audioContext.audioWorklet.addModule(this.workletUrl);
+      if (generation !== this.generation || !this.starting) return;
+      stream.getAudioTracks()[0]?.addEventListener("ended", () => {
+        if (generation === this.generation) void this.stop(true);
+      });
       this.sourceNode = this.audioContext.createMediaStreamSource(
         this.mediaStream,
       );
@@ -225,6 +242,7 @@ class BrowserAsrEngine {
       this.active = true;
       this.emit({ state: "listening", model: "asr" });
     } catch (error) {
+      if (generation !== this.generation) return;
       await this.closeAudio();
       this.starting = false;
       this.active = false;
@@ -240,22 +258,31 @@ class BrowserAsrEngine {
     this.workletNode?.disconnect();
     this.sourceNode?.disconnect();
     this.mediaStream?.getTracks().forEach((track) => track.stop());
-    if (this.audioContext && this.audioContext.state !== "closed")
-      await this.audioContext.close();
+    const context = this.audioContext;
     if (this.workletUrl) URL.revokeObjectURL(this.workletUrl);
     this.workletNode = null;
     this.sourceNode = null;
     this.mediaStream = null;
     this.audioContext = null;
     this.workletUrl = "";
+    if (context && context.state !== "closed") await context.close();
   }
 
   async stop(cancelled: boolean) {
     if ((!this.active && !this.starting) || this.finalizing) return;
+    ++this.generation;
+    if (this.starting) {
+      this.starting = false;
+      this.worker?.terminate();
+      this.worker = null;
+      void this.closeAudio();
+      this.emit({state:"cancelled", model:"asr"});
+      return;
+    }
     this.finalizing = true;
     this.active = false;
     this.starting = false;
-    await this.closeAudio();
+    void this.closeAudio();
     this.worker?.postMessage({ type: cancelled ? "cancel" : "finish" });
   }
 }
@@ -266,12 +293,12 @@ class SpeechRuntime {
   private pendingNativeCommand: NativeSpeechCommand | null = null;
   private confirmationOpen = false;
 
-  constructor() {
+  constructor(prefetch = true) {
     window.addEventListener(
       "wtt-native-speech",
       this.handleNativeEvent as EventListener,
     );
-    if (!nativeAvailable() && !isMobileBrowser()) {
+    if (prefetch && !nativeAvailable() && !isMobileBrowser()) {
       window.setTimeout(() => {
         if (document.visibilityState === "visible") {
           this.browserAsr ??= new BrowserAsrEngine(this.emit);
@@ -359,7 +386,7 @@ class SpeechRuntime {
     return nativeAvailable() || "speechSynthesis" in window;
   }
 
-  startRecognition() {
+  startRecognition(allowDownload = false) {
     if (nativeAvailable()) {
       this.pendingNativeCommand = {
         type: "wtt-speech-command",
@@ -369,7 +396,7 @@ class SpeechRuntime {
       return;
     }
     this.browserAsr ??= new BrowserAsrEngine(this.emit);
-    this.browserAsr.start(false);
+    this.browserAsr.start(allowDownload);
   }
 
   stopRecognition(cancelled = false) {
@@ -383,7 +410,7 @@ class SpeechRuntime {
     void this.browserAsr?.stop(cancelled);
   }
 
-  speak(text: string) {
+  speak(text: string, options?: {rate:number; voice:string; lang:string}) {
     const cleaned = cleanSpeechText(text);
     if (!cleaned) return;
     if (nativeAvailable()) {
@@ -398,11 +425,12 @@ class SpeechRuntime {
     window.speechSynthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(cleaned);
     const wantsChinese = /[\u3400-\u9fff]/.test(cleaned);
-    utterance.lang = wantsChinese ? "zh-CN" : "en-US";
+    utterance.lang = options?.lang || (wantsChinese ? "zh-CN" : "en-US");
+    utterance.rate = options?.rate || 1;
     const voices = window.speechSynthesis.getVoices();
     utterance.voice =
-      voices.find((voice) =>
-        voice.lang.toLowerCase().startsWith(wantsChinese ? "zh" : "en"),
+      voices.find(v=>v.voiceURI===options?.voice) || voices.find((voice) =>
+        voice.lang.toLowerCase().startsWith(utterance.lang.slice(0,2)),
       ) || null;
     utterance.onstart = () => this.emit({ state: "speaking", model: "tts" });
     utterance.onend = () => this.emit({ state: "idle", model: "tts" });
@@ -424,9 +452,9 @@ class SpeechRuntime {
 
 let runtime: SpeechRuntime | null = null;
 
-export function getSpeechRuntime() {
+export function getSpeechRuntime(prefetch = true) {
   if (typeof window === "undefined") return null;
-  runtime ??= new SpeechRuntime();
+  runtime ??= new SpeechRuntime(prefetch);
   return runtime;
 }
 

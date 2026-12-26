@@ -4,6 +4,10 @@ import '@fontsource-variable/inter/wght.css'
 import '@fontsource-variable/inter/wght-italic.css'
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import { useSession } from 'next-auth/react'
+import { signOut } from '@/lib/sign-out'
+import type { SettingsPage } from '@/components/ui/wtt-settings-modal'
+import { TemplatePanel } from './template'
+import { useBotVoice } from './voice'
 import dynamic from 'next/dynamic'
 import { getDesktopBridge, isDesktop } from '@/lib/desktop'
 import LiveBrowser, { type Flight, type Launch } from './live-browser'
@@ -51,6 +55,10 @@ import {
   Plus,
   Search,
   Settings2,
+  Settings,
+  LogOut,
+  UserRound,
+  CopyPlus,
   ShieldCheck,
   Square,
   Trash2,
@@ -74,7 +82,9 @@ const WorkspaceTools=dynamic(()=>import('@/components/desktop/managed-agent-tool
 const Hosts = dynamic(() =>
   import('@/components/desktop/account-hosts-panel').then((module) => module.AccountHostsPanel),
 )
+const AccountSettings = dynamic(() => import('@/components/ui/wtt-settings-modal').then(m=>m.WttSettingsModal))
 type Panel =
+  | 'template'
   | 'tasks'
   | 'live'
   | 'interactive'
@@ -190,6 +200,15 @@ export default function BotHome() {
 
 function Home({ token, tr }: { token: string; tr: Tr }) {
   const router = useRouter()
+  const { data:session } = useSession()
+  const userName = session?.user?.name || session?.user?.email || tr('我的账号','My account')
+  const [settings, setSettings] = useState<SettingsPage>()
+  const [incoming, setIncoming] = useState('')
+  function account(page:SettingsPage){
+    if (!session && location.pathname.startsWith('/mobile')) return router.push('/mobile/settings')
+    menu(false)
+    setSettings(page)
+  }
   const labels = stages(tr)
   const [selected, select] = useState('')
   const [panel, show] = useState<Panel>(null)
@@ -297,6 +316,12 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
     if(!roster.data||initialLink.current)return
     initialLink.current=true
     const query=new URLSearchParams(location.search)
+    const shared = query.get('bot_template')
+    if(shared && /^[a-f0-9-]{36}$/.test(shared)){
+      setIncoming(shared)
+      show('template')
+      return
+    }
     const target=query.get('bot_id'),rid=query.get('run_id')
     if(target&&roster.data.bots.some(item=>item.id===target)){
       select(target)
@@ -320,7 +345,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
   const root = '/' + id
   const timeline = useSWR<Timeline>(id && !room ? ['bot', token, id] : null, () => api(root))
   const directory = useSWR<Directory>(
-    panel === 'settings' || panel === 'new' || panel === 'work' || timeline.data?.profile.agent ? ['bot-directory', token] : null,
+    settings || panel === 'settings' || panel === 'new' || panel === 'work' || timeline.data?.profile.agent ? ['bot-directory', token] : null,
     () => api('/directory'),
   )
   const teams = useSWR<{ id: string; name: string }[]>(goal ? ['bot-teams', token] : null, () =>
@@ -357,6 +382,8 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
   const refresh = useCallback(async () => {
     await Promise.all([updateTimeline(), updateRoster()])
   }, [updateTimeline, updateRoster])
+  const voice=useBotVoice({bot:!room && roster.data?.paid ? b?.id || '' : '',tr,api,input:composer,value:draft,
+    setValue:text=>{changeQuery();write(text)},refresh,fail,runs})
   const autoRun=access && access.bot===id ? access.run : ''
   const automatic=(r:Run)=>r.id===autoRun && r.action.kind==='desktop_tool'
   const accessError=tr('完全授权已停止，请检查任务结果。','Full access stopped. Check the task result.')
@@ -448,6 +475,12 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
     }
   }, [draft, id])
   function open(next: Panel, run?: Run) {
+    if(incoming && next!=='template'){
+      setIncoming('')
+      const params = new URLSearchParams(location.search)
+      params.delete('bot_template')
+      router.replace(location.pathname+'?'+params,{scroll:false})
+    }
     if(next==='live'&&full)return warn(tr('浏览器已满，请先完成一项任务','Finish a browser task first'))
     setRemoteURL('')
     if(next==='live' && owner && owner!==id) choose(owner)
@@ -487,6 +520,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
     const params = new URLSearchParams(location.search)
     params.delete('bot')
     params.delete('bot_room')
+    params.delete('bot_template')
     router.replace(location.pathname + (params.size ? '?' + params : ''))
   }
   async function act(fn: () => Promise<void>) {
@@ -664,6 +698,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
     )
   }
   const headings = {
+    template: incoming || info?.template_id ? tr('Bot 模板','Bot template') : tr('创建副本','Create a copy'),
     activity: tr('对话详情', 'Conversation details'),
     apps: tr('连接应用', 'Connect apps'),
     tasks: tr('任务中心','Tasks'),
@@ -698,7 +733,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
   const detailTab = panel === 'activity' || panel === 'settings' || panel === 'routines' || panel === 'schedule' ? 'activity'
     : panel === 'work' || panel === 'skills' || panel === 'file' ? 'work'
     : panel === 'interactive' || panel === 'computer' || panel === 'hosts' || panel === 'live' ? 'computer' : null
-  const compactComposer = !draft && !owner && !live && !refs.length && !reading && !goal
+  const compactComposer = !voice.active && !draft && !owner && !live && !refs.length && !reading && !goal
     && query === undefined && !pickSource && execution === 'auto'
   const problem =
     error ||
@@ -744,12 +779,16 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
       data-panel={!!panel}
       onKeyDown={(e) => {
         if (e.key === 'Escape') {
+          if(voice.active){ voice.stop(); return }
           open(null)
           menu(false)
         }
         if (e.nativeEvent.isComposing || !(e.metaKey || e.ctrlKey)) return
         const key = e.key.toLowerCase()
-        if (key === 'b' && !e.shiftKey) {
+        if(key==='d' && e.target===composer.current && !busy){
+          e.preventDefault()
+          if(!e.repeat)voice.dictate()
+        } else if (key === 'b' && !e.shiftKey) {
           e.preventDefault()
           if (e.altKey) { if (b && !room) detailButton() }
           else if (matchMedia('(min-width: 761px)').matches) {
@@ -829,15 +868,20 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
             ))}
         </nav>
         <div className={s.rosterFooter}>
-          <ActionMenu label={tr('账号菜单','Account menu')} trigger={<BotIcon size={17}/>}>
+          <ActionMenu label={tr('账号菜单','Account menu')} trigger={<><span className={s.userBadge}>{Array.from(userName)[0]}</span><span>{userName}</span></>}>
             {close => <>
+              <button type="button" onClick={() => {close();account('profile')}}><UserRound size={15}/><span>{userName}</span></button>
+              <button type="button" onClick={() => {close();account('membership')}}><Sparkles size={15}/>{tr('我的会员','Membership')}</button>
               <button type="button" onClick={() => {close();exit()}}><ArrowLeft size={15}/>{tr('返回 WTT','Back to WTT')}</button>
+              <button type="button" onClick={() => {close();account('appearance')}}><Settings size={15}/>{tr('设置','Settings')}</button>
               <button type="button" disabled={!b} onClick={() => {close();open('settings')}}><Settings2 size={15}/>{headings.settings}</button>
+              <button type="button" onClick={() => {close();void signOut({callbackUrl:location.pathname.startsWith('/mobile')?'/mobile/login':'/login'})}}><LogOut size={15}/>{tr('退出登录','Sign out')}</button>
             </>}
           </ActionMenu>
-          <button type="button" className={s.line} disabled={!b || !!room} onClick={() => open('apps')}>
+          <button type="button" className={s.line} onClick={() => open('apps')}>
             <Plug size={16}/>{headings.apps}
           </button>
+          {icon(tr('设置','Settings'),<Settings size={16}/>,()=>account('profile'))}
         </div>
         <ResizeRail label={tr('调整侧边栏大小','Resize sidebar')} width={rosterWidth} side="left" max={360} onWidth={setRosterWidth}/>
       </aside>
@@ -871,9 +915,11 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
           {id&&getDesktopBridge()?.resident&&<ResidentStatus key={id} bot={id} tr={tr} show={()=>open('computer')}/>}
           {b && !!running && icon(headings.live,<PanelsTopLeft/>,openingComputer,panel==='live',true)}
           {b && <ActionMenu label={tr('分享','Share')} trigger={<Share2 size={17}/>}>
-            {close => <button type="button" onClick={() => {close();void copyPrivateLink()}}>
+            {close => <>
+            <button type="button" onClick={()=>{close(); open('template')}}><CopyPlus size={15}/>{headings.template}</button>
+            <button type="button" onClick={() => {close();void copyPrivateLink()}}>
               <Copy size={15}/>{tr('复制私有链接','Copy private link')}
-            </button>}
+            </button></>}
           </ActionMenu>}
         </header>
         <div
@@ -1185,7 +1231,8 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                   {item.source?<FileText size={14}/>:<Paperclip size={14}/>}<span>{item.name}</span>
                   {item.partial&&tr(' · 节选',' · Excerpt')}<X size={13}/>
                 </button>)}</div>}
-              <div className={s.composeLine}>
+              {voice.bar}
+              <div className={s.composeLine} hidden={voice.call}>
               <div className={s.input}>
                 <input
                   type="file" multiple
@@ -1232,9 +1279,11 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                   maxLength={execution==='cloud'?1207:12000}
                   placeholder={controlling?tr('追加指令…','Update task…'):execution==='cloud'?tr('只读公开网页 · https://','Public pages only · https://'):b ? tr('发消息给 ', 'Message ') + b.name : ''}
                   value={draft}
+                  readOnly={voice.dictating}
                   disabled={!b || busy}
                   onChange={(e) => {changeQuery();write(e.target.value)}}
                   onKeyDown={(e) => {
+                    if(voice.dictating && e.key==='Enter'){e.preventDefault();return}
                     if (
                       e.key === 'Enter' &&
                       !e.shiftKey &&
@@ -1312,6 +1361,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                 )}
                 {live && singleLocal && !autoTeam && !['agent','cloud','team'].includes(execution) && draft.trim() && !goal && !browserRoute(draft) && !draft.trim().startsWith('/') &&
                   icon(tr('加入队列 · 独立执行','Queue Bot task'),<ListPlus/>,()=>void queue())}
+                {!busy && voice.inputButton}
                 {live && !controlling ? (
                   <button
                     className={s.send}
@@ -1325,10 +1375,10 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                   >
                     <Square size={14} fill="currentColor" />
                   </button>
-                ) : (
+                ) : !busy && !draft && !refs.length && !owner && !reading && execution==='auto' && voice.callButton ? voice.callButton : (
                   <button
                     className={s.send}
-                    disabled={!draft.trim() || busy || !b || reading || (execution==='team'&&!members.length) || (goal && (!group || !!attachment))}
+                    disabled={voice.active || !draft.trim() || busy || !b || reading || (execution==='team'&&!members.length) || (goal && (!group || !!attachment))}
                     data-bot-send aria-label={tr('发送', 'Send')}
                     onClick={() => void send(query?.trim())}
                   >
@@ -1341,6 +1391,9 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
           )}
         </footer>
       </section>}
+      {settings && <AccountSettings open onClose={()=>setSettings(undefined)} activePage={settings}
+        onPageChange={setSettings} selectedAgentId={b?.agent || ''}
+        agents={(directory.data?.agents || []).map(a=>({id:a.id,agent_id:a.id,display_name:a.name,is_primary:a.id===b?.agent}))}/>}
       {runtimes.map(runtime=>{
         const {key,launch}=slots[runtime]||{}
         return <aside key={runtime} className={s.panel} data-large={expanded} data-live="true" data-hidden={panel!=='live'||runtime!==id}>
@@ -1431,6 +1484,12 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                   choose(job.bot_id);open('interactive')
                 }else visitJob(job.bot_id,job.id,!!job.file)
               }}/>}
+            {panel==='template' && <TemplatePanel key={incoming || id} tr={tr} api={api} source={info} incoming={incoming}
+              refresh={refresh} finish={async next=>{await updateRoster();choose(next)}}/>}
+            {panel==='apps' && <>
+              <button className={s.line} onClick={()=>account('ilink')}><Plug size={16}/>{tr('连接微信','Connect WeChat')}<ChevronRight size={15}/></button>
+              <button className={s.line} onClick={()=>account('feishu')}><Plug size={16}/>{tr('连接飞书','Connect Feishu')}<ChevronRight size={15}/></button>
+            </>}
             {panel==='apps'&&b&&<fieldset className={s.remoteSettings} disabled={busy}>
               <legend>{tr('允许私聊下发和停止任务','Private chat · run and stop tasks')}</legend>
               {(['wechat','feishu'] as const).map(channel=><label className={s.check} key={channel}>

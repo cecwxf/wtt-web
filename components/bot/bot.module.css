@@ -192,7 +192,11 @@
   padding: 6px 9px max(9px, env(safe-area-inset-bottom));
   border-top: 1px solid var(--line);
 }
-.app .rosterFooter .line { padding: 6px 8px; min-height: 34px; font-size: 13px; }
+.app .rosterFooter .line { padding: 6px; width:auto; gap:5px; flex:none; min-height:34px; font-size:13px; }
+.rosterFooter .actionMenu { min-width:0; flex:1; }
+.app .rosterFooter .actionMenu > button { width:100%; min-width:0; justify-content:flex-start; display:flex; gap:6px; padding:3px; font-size:13px; }
+.rosterFooter button span:last-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.userBadge { display:grid; place-items:center; flex:none; width:26px; height:26px; border-radius:50%; background:var(--ink); color:var(--bg); text-transform:uppercase; }
 .actionMenu { position: relative; display: flex; flex: none; align-items: center; }
 .actionMenu[data-open='true'] > button { background: var(--hover); }
 .menuContent {
@@ -731,7 +735,7 @@
 .composer[data-compact='true']:not(:focus-within) .toolbar {
   display: contents;
 }
-.composer[data-compact='true']:not(:focus-within) .toolbar > :not(.attach, .send) {
+.composer[data-compact='true']:not(:focus-within) .toolbar > :not(.attach, .send, .voiceMic) {
   display: none;
 }
 .composer[data-compact='true']:not(:focus-within) .attach,
@@ -744,6 +748,25 @@
 .composer[data-compact='true']:not(:focus-within) .attach button,
 .composer[data-compact='true']:not(:focus-within) .send { width: 30px; height: 30px; }
 .attach { flex: none; display: flex; }
+.composeLine[hidden] {display:none}
+.voiceMic {display:flex; margin-left:auto}
+.voiceMic + .send {margin-left:0}
+.composer[data-compact='true']:not(:focus-within) .voiceMic {position:absolute; top:0; right:32px}
+.composer[data-compact='true']:not(:focus-within):has(.voiceMic) .input {padding-inline-end:69px}
+.voiceRow {display:flex;align-items:center;gap:3px;min-height:36px;font-size:13px}
+.voiceRow > span {flex:1;max-height:80px;overflow:auto;overflow-wrap:anywhere}
+.voiceRow > time {color:var(--quiet);font-variant-numeric:tabular-nums}
+.voiceRow > svg {color:var(--accent);margin-inline:4px}
+.voiceBar .form, .transcript {max-height:28vh;overflow:auto;overflow-wrap:anywhere;padding:8px;border-bottom:1px solid var(--line);font-size:14px}
+.transcript p:nth-child(odd) {color:var(--quiet);margin-top:8px}
+.app .hangup {display:grid;place-items:center;border-radius:50%;width:33px;height:33px;background:#c33339;color:white}
+@media (prefers-reduced-motion:no-preference) {
+  .voiceBar:is([data-phase="listening"],[data-phase="speaking"]) .voiceRow > svg {animation:breathe 1.2s ease-in-out infinite}
+}
+@media(max-width:450px) {
+  .app .voiceRow .icon {width:28px;height:30px}
+  .voiceRow > svg {display:none}
+}
 .composer .activity,.review {
   display:flex; align-items:center; gap:6px; flex-wrap:wrap; font-size:13px;
   padding:4px 6px 8px; color:var(--ink); border-bottom:1px solid var(--line);

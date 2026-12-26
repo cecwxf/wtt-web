@@ -65,6 +65,7 @@ export type Run = {
   }
 }
 export type Timeline = {
+  template_id?: string
   remote?:string[]
   profile: Profile
   runs: Run[]
