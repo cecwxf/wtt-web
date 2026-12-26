@@ -173,7 +173,8 @@ export function RoutineForm({ tr, api, finish, fail, id, prompt, mail }: Props &
   const [field, setField] = useState('')
   const [value, setValue] = useState('')
   const [repo, setRepo] = useState('')
-  const [event, setEvent] = useState('issue_opened')
+  const [event, setEvent] = useState('pr_ci')
+  const [feishu, setFeishu] = useState(false)
   const [sender, setSender] = useState('')
   const [subject, setSubject] = useState('')
   return (
@@ -184,7 +185,7 @@ export function RoutineForm({ tr, api, finish, fail, id, prompt, mail }: Props &
         pending(true)
         try {
           await api('/' + id + '/routines', 'POST', webhook
-            ? { repeat: trigger, prompt: draft.prompt.trim(),
+            ? { repeat: trigger, prompt: draft.prompt.trim(), notify: trigger === 'github' && feishu ? 'feishu' : '',
                 filter_field: trigger === 'github' ? repo.trim() : trigger === 'email' ? sender.trim() : field.trim(),
                 filter_value: trigger === 'github' ? event : trigger === 'email' ? subject : field.trim() ? value : '' }
             : { ...draft, prompt: (target ? '/'+target+' ' : '') + draft.prompt.trim() })
@@ -222,10 +223,13 @@ export function RoutineForm({ tr, api, finish, fail, id, prompt, mail }: Props &
         </label>
         <label>{tr('事件', 'Event')}
           <select value={event} onChange={e => setEvent(e.target.value)}>
-            {['issue_opened', 'issue_assigned', 'pr_opened', 'pr_merged', 'pr_closed', 'ci_failed'].map(kind =>
+            {['pr_ci', 'issue_opened', 'issue_assigned', 'pr_opened', 'pr_updated', 'pr_reopened', 'pr_ready', 'pr_merged', 'pr_closed', 'ci_failed', 'ci_succeeded'].map(kind =>
               <option key={kind} value={kind}>{labels[kind]}</option>
             )}
           </select>
+        </label>
+        <label className={s.check}><input type="checkbox" checked={feishu} onChange={e=>setFeishu(e.target.checked)}/>
+          {tr('发送到已绑定的飞书私聊','Notify my connected Feishu chat')}
         </label>
       </> : trigger === 'email' ? <>
         <label>{tr('发件人（可选）', 'Sender (optional)')}
@@ -307,7 +311,7 @@ export function WebhookDetails({ tr, api, path, url, routine, refresh, fail }: O
         <ExternalLink size={14} />
         {tr('在 GitHub 添加 Webhook', 'Add webhook on GitHub')}
       </a>}
-      {github ? <small>{routine.filter_field} · {labels[routine.filter_value || '']}</small>
+      {github ? <small>{routine.filter_field} · {labels[routine.filter_value || '']}{routine.notify==='feishu'?' · '+tr('飞书','Feishu'):''}</small>
         : routine.filter_field && <small>{routine.filter_field} = {JSON.stringify(routine.filter_value ?? '')}</small>}
       {key && <>
         <small>{github ? 'Secret' : 'Authorization'}</small>
@@ -321,6 +325,10 @@ export function WebhookDetails({ tr, api, path, url, routine, refresh, fail }: O
         </div>
         <small>{tr('密钥仅显示一次', 'Key shown once')}</small>
       </>}
+      {github&&<small>{routine.filter_value==='pr_ci'?
+        tr('GitHub：选择 Pull requests 和 Workflow runs，格式为 application/json。',
+          'GitHub: select Pull requests and Workflow runs; use application/json.') :
+        tr('GitHub：选择对应事件，格式为 application/json。','GitHub: select the matching event and application/json.')}</small>}
       <button type="button" className={s.line} disabled={busy} onClick={async () => {
         if ((routine.key_active || key) &&
             !confirm(tr('更换后旧密钥将立即失效。继续？', 'The old key will stop working immediately. Continue?'))) return

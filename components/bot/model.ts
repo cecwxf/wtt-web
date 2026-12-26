@@ -24,7 +24,7 @@ export type Schedule = {
   time: string; zone: string; repeat: string; prompt: string
   filter_field?: string; filter_value?: string
 }
-export type Routine = Schedule & { id: string; due: string | null; paused: boolean; error: string; key_active?: boolean; email_address?: string }
+export type Routine = Schedule & { id: string; due: string | null; paused: boolean; error: string; key_active?: boolean; email_address?: string; notify?:'feishu'|'' }
 export type Run = {
   id: string
   request_id?:string
@@ -42,6 +42,8 @@ export type Run = {
   steps: { name: string; device?: string; source?: string; at?: string; files?: string[]; url?: string; title?: string; shot?: string; chat?:boolean; child?:string; bot?:string; recipient?:string;resume?:string;summary?:string }[]
   artifact: { name?: string; content?: string }
   action: {
+    github?:{repository:string;kind:string;title:string;url:string;branch?:string;number?:number;conclusion?:string}
+    github_followup?:boolean
     agent_model?:string
     cloud?:boolean
     sandbox?:boolean
@@ -158,9 +160,19 @@ export const stages = (tr: Tr): Record<string, string> => ({
   issue_opened: tr('新建 Issue', 'Issue opened'),
   issue_assigned: tr('分派 Issue', 'Issue assigned'),
   pr_opened: tr('新建 PR', 'PR opened'),
+  pr_ci: tr('PR 与 CI','PR and CI'),
+  pr_updated: tr('更新 PR','PR updated'),
+  pr_reopened: tr('重新打开 PR','PR reopened'),
+  pr_ready: tr('PR 待审阅','PR ready for review'),
   pr_merged: tr('合并 PR', 'PR merged'),
   pr_closed: tr('关闭未合并的 PR', 'PR closed without merge'),
   ci_failed: tr('CI 失败', 'CI failed'),
+  ci_succeeded: tr('CI 成功','CI succeeded'),
+  github_evidence: tr('核对 GitHub 证据','Checked GitHub evidence'),
+  notify_queued: tr('飞书通知已排队','Feishu notification queued'),
+  notify_sent: tr('飞书已接收','Accepted by Feishu'),
+  notify_failed: tr('飞书投递失败','Feishu delivery failed'),
+  notify_unavailable: tr('原通知会话不可用','Original notification chat unavailable'),
   form_plan: tr('分析表单', 'Review form'),
   computer_plan:tr('规划本机操作','Planning on Mac'),
   computer_review:tr('等待确认','Awaiting review'),

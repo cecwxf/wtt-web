@@ -338,6 +338,10 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
     setQuotes(old=>({...old,[id]:{id:run.id,side:'prompt',text:Array.from(run.prompt).slice(0,240).join('')}}))
     requestAnimationFrame(()=>composer.current?.focus())
   }
+  function quoteAnswer(run:Run){
+    setQuotes(old=>({...old,[id]:{id:run.id,side:'answer',text:Array.from(run.answer).slice(0,240).join('')}}))
+    requestAnimationFrame(()=>composer.current?.focus())
+  }
   function clearQuote(){
     setQuotes(old=>{const next={...old};delete next[id];return next})
   }
@@ -447,6 +451,14 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
     refreshInterval:run=>run?.steps.at(-1)?.name==='cloud_sleep'?30000:run && (active(run.status)||run.status==='deferred')?2500:0,
   })
   const detail = focus ? focused || extra.data : last
+  const linkedQuote = useRef(false)
+  useEffect(()=>{
+    if(linkedQuote.current||!detail?.action.github||detail.status!=='done'||!detail.answer||!focus)return
+    const params=new URLSearchParams(location.search)
+    if(params.get('followup')!=='1'||params.get('run_id')!==detail.id||params.get('bot_id')!==id)return
+    linkedQuote.current=true
+    setQuotes(old=>({...old,[id]:{id:detail.id,side:'answer',text:Array.from(detail.answer).slice(0,240).join('')}}))
+  },[detail,focus,id])
   const summary = bots.find((item) => item.id === id)
   const { mutate: updateRoster } = roster
   const { mutate: updateTimeline } = timeline
@@ -1077,6 +1089,9 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                     <Reply size={14}/><span><b>{r.quote.side==='prompt'?tr('我','You'):b.name}</b>{r.quote.text}</span>
                   </button>}
                   {r.action.sender && <small>{tr('来自 ','From ')}{r.action.sender}</small>}
+                  {r.action.github&&!r.action.github_followup&&<a className={s.sourceLink} href={r.action.github.url} target="_blank" rel="noreferrer">
+                    <ExternalLink size={14}/> {r.action.github.repository} · {labels[r.action.github.kind]}
+                  </a>}
                   {r.attachments?.length ? <Originals files={r.attachments} root={root} token={token} tr={tr} fail={fail}/> : r.filename && (
                     <small>
                       <Paperclip size={13} /> {r.filename}
@@ -1246,10 +1261,10 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                       <>
                       <AnswerActions tr={tr} run={r} point={answerMenu?.rid===r.id?answerMenu.point:undefined}
                         close={()=>setAnswerMenu(undefined)} fail={fail} react={symbol=>void reactTo(r,symbol)}
-                        reply={()=>{
-                          setQuotes(old=>({...old,[id]:{id:r.id,text:Array.from(r.answer).slice(0,240).join('')}}))
-                          requestAnimationFrame(()=>composer.current?.focus())
-                        }}/>
+                        reply={()=>quoteAnswer(r)}/>
+                      {r.action.github&&<button className={s.taskLink} type="button" onClick={()=>quoteAnswer(r)}>
+                        <Reply size={15}/>{tr('继续追问','Ask a follow-up')}
+                      </button>}
                       <div className={s.utilities}>
                         {icon(
                           tr('复制', 'Copy'),
@@ -1740,6 +1755,11 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
             {panel === 'steps' && detail && (
               <>
                 <div className={s.summary}><strong>{detail.prompt}</strong><small>{stateLabel(detail,labels)} · {detail.tokens+(detail.action.tasks||[]).reduce((sum,t)=>sum+(t.tokens||0)+(t.spent||0),0)} tokens</small>
+                {detail.action.github&&<a className={s.sourceLink} href={detail.action.github.url} target="_blank" rel="noreferrer">
+                  <ExternalLink size={14}/> {detail.action.github.repository} · {labels[detail.action.github.kind]}</a>}
+                {detail.action.github&&detail.status==='done'&&detail.answer&&<button className={s.taskLink} onClick={()=>{
+                  open(null);quoteAnswer(detail)
+                }}><Reply size={15}/>{tr('继续追问','Ask a follow-up')}</button>}
                 {detail.status==='done' && detail.answer && !detail.artifact.name && <p>{detail.answer}</p>}
                 {detail.status==='approval' && detail.action.kind && !automatic(detail) && <>
                   <strong>{labels[detail.action.kind]} · {detail.action.team?.name||detail.action.target?.name}</strong>
