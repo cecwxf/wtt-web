@@ -169,6 +169,8 @@ export const stages = (tr: Tr): Record<string, string> => ({
   knowledge: tr('搜索个人知识库', 'Searched knowledge'),
   scheduled: tr('已创建例行任务', 'Routine created'),
   remembered: tr('已更新记忆', 'Memory saved'),
+  recall: tr('已参考长期记忆', 'Recalled long-term memory'),
+  learned: tr('已记录长期记忆', 'Learned a new memory'),
   memory: tr('更新记忆', 'Update memory'),
   delegate: tr('派给 Agent', 'Delegate'),
   approved: tr('已授权', 'Approved'),

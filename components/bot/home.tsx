@@ -7,6 +7,7 @@ import { useSession } from 'next-auth/react'
 import { signOut } from '@/lib/sign-out'
 import type { SettingsPage } from '@/components/ui/wtt-settings-modal'
 import { TemplatePanel } from './template'
+import MemoryPanel from './memory'
 import { useBotVoice } from './voice'
 import {anchor, AnswerActions, Conversations, BotSearch, type Change} from './actions'
 import dynamic from 'next/dynamic'
@@ -30,6 +31,7 @@ import {
   Users,
   ArrowUp,
   Bookmark,
+  Brain,
   CalendarClock,
   Cloud,
   Check,
@@ -88,6 +90,7 @@ const Hosts = dynamic(() =>
 )
 const AccountSettings = dynamic(() => import('@/components/ui/wtt-settings-modal').then(m=>m.WttSettingsModal))
 type Panel =
+  | 'memories'
   | 'template'
   | 'tasks'
   | 'live'
@@ -771,6 +774,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
     )
   }
   const headings = {
+    memories: tr('长期记忆', 'Long-term memory'),
     template: incoming || info?.template_id ? tr('Bot 模板','Bot template') : tr('创建副本','Create a copy'),
     activity: tr('对话详情', 'Conversation details'),
     apps: tr('连接应用', 'Connect apps'),
@@ -803,7 +807,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
     workspace: '',
   }
   const agent = directory.data?.agents.find((a) => a.id === b?.agent)
-  const detailTab = panel === 'activity' || panel === 'settings' || panel === 'routines' || panel === 'schedule' ? 'activity'
+  const detailTab = panel === 'activity' || panel === 'settings' || panel === 'memories' || panel === 'routines' || panel === 'schedule' ? 'activity'
     : panel === 'work' || panel === 'skills' || panel === 'file' ? 'work'
     : panel === 'interactive' || panel === 'computer' || panel === 'hosts' || panel === 'live' ? 'computer' : null
   const compactComposer = !quote && !voice.active && !draft && !owner && !live && !refs.length && !reading && !goal
@@ -1526,9 +1530,16 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
           </header>
           {detailTab && b && panelTabs(detailTab)}
           <section>
+            {panel === 'memories' && b && <MemoryPanel key={id} bot={id} tr={tr} api={api}
+              visit={original} settings={()=>open('settings')}/>}
             {panel === 'activity' && b && <>
               <div className={s.detailProfile}><Face index={b.avatar} status={last?.status} size={42}/>
                 <div><strong>{b.name}</strong><small>{b.role || ('DeepSeek · ' + (b.model === 'pro' ? 'Pro' : 'Flash'))}</small></div>
+              </div>
+              <div className={s.detailSection}>
+                <button type="button" className={s.line} onClick={()=>open('memories')}>
+                  <Brain size={16}/><span>{headings.memories}</span><ChevronRight size={15}/>
+                </button>
               </div>
               <div className={s.detailSection}>
                 <small>{headings.routines}</small>
@@ -1594,6 +1605,9 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                 <CalendarClock size={16}/>{tr('GitHub、邮件与 Webhook','GitHub, email and webhooks')}<ChevronRight size={15}/>
               </button>
             </>}
+            {panel === 'settings' && b && <button className={s.line} onClick={()=>open('memories')}>
+              <Brain size={16}/>{headings.memories}<ChevronRight size={15}/>
+            </button>}
             {panel === 'settings' && b && (
               <ProfileForm
                 key={panel + id}

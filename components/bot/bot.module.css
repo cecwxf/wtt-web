@@ -1190,6 +1190,15 @@
 .form .row {
   justify-content: space-between;
 }
+.memories { display: grid; grid-template-columns:minmax(0,1fr); gap: 12px; font-size: 14px; }
+.memories .row { justify-content:space-between; min-height: 30px; }
+.memories input[type='checkbox'] { width:17px; height:17px; accent-color:var(--ink); }
+.memories select, .memories input[type='search'] {
+  min-width:0; width:100%; background:var(--side); color:var(--ink); font:inherit;
+  border:1px solid var(--line); border-radius:8px; padding:9px;
+}
+.memories .item { padding:4px 0 10px; line-height:1.5; }
+.memories .item > div:first-of-type { white-space:pre-wrap; }
 .app .face .character {
   background:none; box-shadow:none; width:100%; height:100%; rotate:-14deg; transform-origin:center;
 }

@@ -87,7 +87,7 @@ export function ProfileForm({
         />
       </label>
       <label>
-        {tr('记忆', 'Memory')}
+        {tr('固定记忆', 'Pinned notes')}
         <textarea
           rows={4}
           maxLength={4000}
