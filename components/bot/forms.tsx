@@ -158,11 +158,12 @@ export function ProfileForm({
 }
 
 export function RoutineForm({ tr, api, finish, fail, id, prompt, mail }: Props & { id: string; prompt: string; mail?: boolean }) {
-  const [cloud, setCloud] = useState(prompt.startsWith('/cloud '))
+  const [target, setTarget] = useState(prompt.match(/^\/(cloud|sandbox) /)?.[1] || '')
+  const cloud = target === 'cloud'
   const [draft, set] = useState<Schedule>({
     time: '08:00',
     zone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
-    prompt: prompt.replace(/^\/cloud /, ''),
+    prompt: prompt.replace(/^\/(cloud|sandbox) /, ''),
     repeat: 'daily',
   })
   const [busy, pending] = useState(false)
@@ -186,7 +187,7 @@ export function RoutineForm({ tr, api, finish, fail, id, prompt, mail }: Props &
             ? { repeat: trigger, prompt: draft.prompt.trim(),
                 filter_field: trigger === 'github' ? repo.trim() : trigger === 'email' ? sender.trim() : field.trim(),
                 filter_value: trigger === 'github' ? event : trigger === 'email' ? subject : field.trim() ? value : '' }
-            : { ...draft, prompt: (cloud ? '/cloud ' : '') + draft.prompt.trim() })
+            : { ...draft, prompt: (target ? '/'+target+' ' : '') + draft.prompt.trim() })
           finish()
         } catch (err) {
           fail(err)
@@ -244,8 +245,12 @@ export function RoutineForm({ tr, api, finish, fail, id, prompt, mail }: Props &
         </label>}
       </> : <>
       <label>
-        <input type="checkbox" checked={cloud} onChange={e=>setCloud(e.target.checked)}/>
-        {tr('云浏览器 · 只读公开网页','Cloud browser · Public pages only')}
+        {tr('执行方式','Run with')}
+        <select value={target} onChange={e=>setTarget(e.target.value)}>
+          <option value="">DeepSeek</option>
+          <option value="sandbox">{labels.sandbox} · Sandbox</option>
+          <option value="cloud">{tr('云浏览器 · 只读公开网页','Cloud browser · Public pages only')}</option>
+        </select>
       </label>
       <label>
         {tr('重复', 'Repeat')}

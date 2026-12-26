@@ -139,6 +139,7 @@ function stateLabel(run: Run, labels: Record<string, string>) {
     run.action.phase==='working'?'team_work':run.action.phase==='synthesis'?'team_summary':'team_check']
   if(active(run.status)&&run.action.computer)return labels[step?.name||'']||'Computer Use'
   if (active(run.status) && run.action.cloud) return labels.cloud_browser+' · '+(labels[step?.name||'']||labels[run.status])
+  if (active(run.status) && run.action.sandbox) return labels.sandbox+' · '+(labels[step?.name||'']||labels[run.status])
   if(active(run.status) && run.action.progress && run.action.progress!=='running')return labels[run.action.progress]
   if(active(run.status) && step?.name.startsWith('browser_'))return labels[step.name]
   if (active(run.status) && step?.name === 'browsing' && step.url)
@@ -403,7 +404,9 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
     }
   },[b?.id,selected,room,mainChatKey,fail])
   const canBrowse = !!(b && roster.data?.paid && getBotBridge()?.liveBrowser)
-  const execution = goal ? 'auto' : mode==='cloud'||draft.trimStart().startsWith('/cloud ') ? 'cloud' : mode==='agent'&&!b?.agent?'direct':mode
+  const cloudRequest=/^(?:\/sandbox |(?:请)?(?:在|用|使用)?(?:云端|云上|云沙箱|cloud sandbox|sandbox)(?:执行|运行|计算|处理|完成|[ :：,，]))/i.test(draft.trimStart())
+  const execution = goal ? 'auto' : draft.trimStart().startsWith('/sandbox ') || (mode==='auto' && cloudRequest && !/(本机|本地|桌面|\/Users\/|~\/|\b(?:local|desktop|ssh|codex|claude)\b)/i.test(draft)) ? 'sandbox'
+    : mode==='cloud'||draft.trimStart().startsWith('/cloud ') ? 'cloud' : mode==='agent'&&!b?.agent?'direct':mode
   const autoTeam=!longText&&execution==='auto'&&/^(?:请(?:用|让)?\s*)?(?:多\s*bot\s*协作|多智能体协作|bot team|team up)(?:[\s:：,，]|$)/i.test(draft.trim())
   const pickSource=!!(library && b?.knowledge && !goal && !['agent','cloud'].includes(execution))
   const sources=useSWR<{sources:{id:string;filename:string}[]}>(pickSource?['personal-kb',token]:null,
@@ -1052,6 +1055,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                   {r.action.interactive ? (active(r.status)
                     ? <button className={s.taskLink} onClick={()=>open('interactive')}><Cloud size={14}/> {headings.interactive}</button>
                     : <small className={s.origin}><Cloud size={13}/> {headings.interactive}</small>)
+                    : r.action.sandbox ? <small className={s.origin}><Cloud size={13}/> {labels.sandbox}</small>
                     : r.action.cloud && <small className={s.origin}><Cloud size={13}/> {r.action.fallback ? labels.cloud_fallback : labels.cloud_browser}</small>}
                   {!!r.action.goal_calls?.length&&<details className={s.crew} open={active(r.status)}>
                     <summary><Users size={14}/> /goal · {r.action.goal_calls.filter(x=>x.status==='succeeded').length}/{r.action.goal_calls.length}</summary>
@@ -1118,6 +1122,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                         {r.action.computer ? tr('本机任务未完成，已验证 ','Computer task incomplete. Verified steps: ')+r.steps.filter(s=>s.name==='computer_verified').length : labels[r.answer] || labels.failed}
                         {!['form_plan','browser_agent','cloud_live','computer_plan'].includes(r.steps[0]?.name) && icon(tr('重试', 'Retry'), <RotateCw />, () => {
                           if(r.action.cloud)setMode('cloud')
+                          if(r.action.sandbox)setMode('sandbox')
                           write(r.prompt)
                           composer.current?.focus()
                         })}
@@ -1446,8 +1451,8 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                 },draft.includes('https://'))}
                 {!goal && (
                   <label className={s.mode}>
-                    {execution==='cloud'?<Cloud size={15}/>:execution === 'agent' ? <Laptop size={15}/> : <Sparkles size={15}/>}
-                    <span>{execution==='team'?tr('多 Bot 协作','Bot team'):execution==='cloud'?labels.cloud_browser:execution === 'direct' ? 'DeepSeek' : execution === 'auto' ? tr('自动', 'Auto') : agent?.name || 'Agent'}</span>
+                    {['sandbox','cloud'].includes(execution)?<Cloud size={15}/>:execution === 'agent' ? <Laptop size={15}/> : <Sparkles size={15}/>}
+                    <span>{execution==='sandbox'?labels.sandbox:execution==='team'?tr('多 Bot 协作','Bot team'):execution==='cloud'?labels.cloud_browser:execution === 'direct' ? 'DeepSeek' : execution === 'auto' ? tr('自动', 'Auto') : agent?.name || 'Agent'}</span>
                     <ChevronDown size={13}/>
                     <select aria-label={tr('执行方式', 'Run with')} value={execution}
                       onChange={e => {
@@ -1457,6 +1462,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                         else {setMode(e.target.value);setNotify('')}
                       }}>
                       <option value="auto">{tr('自动选择', 'Auto')}</option>
+                      <option value="sandbox">{labels.sandbox} · Sandbox</option>
                       <option value="direct">DeepSeek · {labels.direct}</option>
                       {bots.length>1&&<option value="team">{tr('多 Bot 协作','Bot team')}</option>}
                       <option value="cloud" disabled={!!attachment}>{labels.cloud_browser} · {tr('公开网页，只读','Public pages, read only')}</option>
@@ -1467,7 +1473,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                     </select>
                   </label>
                 )}
-                {live && !quote && singleLocal && !autoTeam && !['agent','cloud','team'].includes(execution) && draft.trim() && !goal && !browserRoute(draft) && !draft.trim().startsWith('/') &&
+                {live && !quote && singleLocal && !autoTeam && !['agent','cloud','team','sandbox'].includes(execution) && draft.trim() && !goal && !browserRoute(draft) && !draft.trim().startsWith('/') &&
                   icon(tr('加入队列 · 独立执行','Queue Bot task'),<ListPlus/>,()=>void queue())}
                 {!busy && voice.inputButton}
                 {live && !controlling ? (
@@ -1654,7 +1660,8 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                 id={id}
                 mail={info?.mail_enabled}
                 fail={fail}
-                prompt={((focus ? detail?.action.cloud : execution==='cloud' && !draft.startsWith('/cloud ')) ? '/cloud ' : '')+(focus ? detail?.prompt || '' : draft)}
+                prompt={((focus ? detail?.action.sandbox : execution==='sandbox' && !draft.startsWith('/sandbox ')) ? '/sandbox ' :
+                  (focus ? detail?.action.cloud : execution==='cloud' && !draft.startsWith('/cloud ')) ? '/cloud ' : '')+(focus ? detail?.prompt || '' : draft)}
                 finish={() => {
                   open('routines')
                   void timeline.mutate()

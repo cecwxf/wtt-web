@@ -43,6 +43,8 @@ export type Run = {
   action: {
     agent_model?:string
     cloud?:boolean
+    sandbox?:boolean
+    placement?:'auto'|'explicit'
     round?:number
     resume?:string
     goal_calls?:{step_id:string|null;role:string;status:string}[]
@@ -99,6 +101,11 @@ export const stages = (tr: Tr): Record<string, string> => ({
   team_revision:tr('复核后返工','Revision requested'),
   sampled:tr('已检查','Checked'),unchanged:tr('页面无变化','No change'),notify:tr('已开启通知','Notifications enabled'),
   cloud_browser: tr('云浏览器','Cloud browser'),
+  sandbox: tr('云端 DSH','Cloud DSH'),
+  sandbox_wake: tr('唤醒云端环境','Waking sandbox'),
+  sandbox_dsh: tr('启动 DSH','Starting DSH'),
+  sandbox_shell: tr('执行云端命令','Running cloud command'),
+  sandbox_result: tr('云端命令返回','Cloud command returned'),
   cloud_live: tr('云端接管','Cloud control'),
   cloud_form: tr('拟定表单','Review form'),
   cloud_applied: tr('表单已填','Form filled'),
