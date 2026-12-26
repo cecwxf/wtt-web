@@ -29,7 +29,7 @@ export type Run = {
   id: string
   request_id?:string
   reaction?:string
-  quote?:{id:string;text:string}
+  quote?:{id:string;text:string;side?:'prompt'|'answer'}
   prompt: string
   answer: string
   status: string
@@ -71,7 +71,9 @@ export type Run = {
     team?: { name: string; planner: string }
   }
 }
+export type VoiceCall={id:string;ended:string;seconds:number}
 export type Timeline = {
+  calls?:VoiceCall[]
   template_id?: string
   remote?:string[]
   profile: Profile

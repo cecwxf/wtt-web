@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react'
+import type { CSSProperties, PointerEvent } from 'react'
 import type { Tr } from './model'
 import s from './bot.module.css'
 
@@ -52,6 +52,14 @@ export function FacePicker({value, onChange, tr}: {value:number; onChange:(index
   </div>
 }
 
+function gaze(e:PointerEvent<HTMLSpanElement>){
+  if(e.pointerType!=='mouse'||matchMedia('(prefers-reduced-motion:reduce)').matches)return
+  const face=e.currentTarget
+  const box=face.getBoundingClientRect()
+  face.style.setProperty('--look-x',String(Math.round(((e.clientX-box.left)/box.width-.5)*13)))
+  face.style.setProperty('--look-y',String(Math.round(((e.clientY-box.top)/box.height-.5)*10)))
+}
+
 export default function Face({
   index,
   status,
@@ -75,15 +83,25 @@ export default function Face({
       data-status={status}
       data-index={index}
       data-motion={motion}
+      onPointerMove={motion&&path?gaze:undefined}
+      onPointerLeave={e=>{
+        e.currentTarget.style.removeProperty('--look-x')
+        e.currentTarget.style.removeProperty('--look-y')
+      }}
       style={{ '--face': colors[index] ?? colors[0], fontSize: size } as CSSProperties}
       aria-hidden
     >
       {path ? <i className={s.character}>
         <svg viewBox="0 0 100 100" width="100%" height="100%">
           <path d={path} fill={palette[shade][2]}/>
-          <g fill={shade===0?'var(--bg)':'#16141a'}>
+          <g fill={shade===0?'var(--bg)':'#16141a'} className={s.gaze}>
+            <g>
             <rect x="47" y="32" width="8" height="19" rx="4"/>
             <rect x="65" y="32" width="8" height="19" rx="4"/>
+            </g>
+            {status==='speaking'&&<ellipse className={s.vocal} cx="57" cy="59" rx="6" ry="4"/>}
+            {(status==='done'||status==='failed')&&<path d={status==='done'?'M50 57 Q56 65 62 57':'M50 61 Q56 54 62 61'}
+              stroke={shade===0?'var(--bg)':'#16141a'} strokeLinecap="round" fill="none"/>}
           </g>
         </svg>
       </i> : <i>

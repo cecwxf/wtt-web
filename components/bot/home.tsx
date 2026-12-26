@@ -10,7 +10,7 @@ import { TemplatePanel } from './template'
 import { useBotVoice } from './voice'
 import {anchor, AnswerActions, Conversations, BotSearch, type Change} from './actions'
 import dynamic from 'next/dynamic'
-import { getDesktopBridge, isDesktop } from '@/lib/desktop'
+import { getBotBridge, getDesktopBridge, isDesktop } from '@/lib/desktop'
 import LiveBrowser, { type Flight, type Launch } from './live-browser'
 import {TaskBoard,ReviewFile} from './task-board'
 import {browserRoute} from './browser-route'
@@ -24,6 +24,7 @@ import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import {
   ArrowLeft,
+  Phone,
   Bell,
   Bot as BotIcon,
   Users,
@@ -73,7 +74,7 @@ import {
 import { CLIENT_WTT_API_BASE, resolveWttUploadUrl } from '@/lib/api/base-url'
 import { useI18n } from '@/lib/i18n-provider'
 import { withoutChatPassword } from './private-login'
-import { active, Api, clock, Directory, Profile, Run, stages, Summary, Timeline, Tr } from './model'
+import { active, Api, clock, Directory, Profile, Run, stages, Summary, Timeline, Tr, VoiceCall } from './model'
 import Face, { avatarId } from './face'
 import { Groups } from './groups'
 import { RoomChat, type Room } from './room'
@@ -285,6 +286,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
     return true
   }
   const [older, prepend] = useState<Run[]>([])
+  const [earlierCalls,setEarlierCalls]=useState<VoiceCall[]>([])
   const [more, hasMore] = useState(true)
   const scroll = useRef<HTMLDivElement>(null)
   const composer = useRef<HTMLTextAreaElement>(null)
@@ -300,6 +302,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
       const res = await fetch(CLIENT_WTT_API_BASE + '/bot' + path, {
         method,
         cache: 'no-store',
+        keepalive:path.endsWith('/calls'),
         headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       })
@@ -319,6 +322,10 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
   const rooms = useSWR<Room[]>(['bot-rooms', token], () => api('/rooms'))
   const id = selected || bots.find(item=>!item.hidden)?.id || bots[0]?.id
   const quote=quotes[id]
+  function quotePrompt(run:Run){
+    setQuotes(old=>({...old,[id]:{id:run.id,side:'prompt',text:Array.from(run.prompt).slice(0,240).join('')}}))
+    requestAnimationFrame(()=>composer.current?.focus())
+  }
   function clearQuote(){
     setQuotes(old=>{const next={...old};delete next[id];return next})
   }
@@ -347,7 +354,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
     }
   },[roster.data])
   const occupied=Object.keys(slots).filter(k=>slots[k].launch||['running','approval','paused'].includes(slots[k].flight?.progress.phase||''))
-  const parallel=getDesktopBridge()?.liveBrowser?.parallel
+  const parallel=getBotBridge()?.liveBrowser?.parallel
   const slot=slots[parallel?id:occupied[0]||id]||{}
   const {launch,flight}=slot
   const running=flight && ['running','approval','paused'].includes(flight.progress.phase)?flight:undefined
@@ -356,7 +363,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
   function launchTask(value?:Launch){updateSlot(owner||id,{launch:value,flight:undefined,key:value?.key})}
   const controlling=!!running && running.bot===id
   const runtimes=Array.from(new Set([...occupied,...(panel==='live'&&canShow(id)?[id]:[])]))
-  function canShow(bot:string){return !!bot&&!!getDesktopBridge()?.liveBrowser&&!full&&!!roster.data?.paid}
+  function canShow(bot:string){return !!bot&&!!getBotBridge()?.liveBrowser&&!full&&!!roster.data?.paid}
   useEffect(() => {
     if (!selected && id) select(current=>current||id)
   }, [selected, id])
@@ -375,7 +382,11 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
   )
   const info = timeline.data
   const b = info?.profile
-  const canBrowse = !!(b && roster.data?.paid && getDesktopBridge()?.liveBrowser)
+  useEffect(()=>{
+    if(!b||room||!window.wttBotWindow?.selectBot)return
+    void window.wttBotWindow.selectBot(b.id).catch(fail)
+  },[b?.id,room,fail])
+  const canBrowse = !!(b && roster.data?.paid && getBotBridge()?.liveBrowser)
   const execution = goal ? 'auto' : mode==='cloud'||draft.trimStart().startsWith('/cloud ') ? 'cloud' : mode==='agent'&&!b?.agent?'direct':mode
   const autoTeam=execution==='auto'&&/^(?:请(?:用|让)?\s*)?(?:多\s*bot\s*协作|多智能体协作|bot team|team up)(?:[\s:：,，]|$)/i.test(draft.trim())
   const pickSource=!!(library && b?.knowledge && !goal && !['agent','cloud'].includes(execution))
@@ -387,6 +398,9 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
     return res.json()
   }
   const runs = [...older, ...(info?.runs || [])]
+  const calls=[...earlierCalls,...(info?.calls||[])]
+  const events:(VoiceCall|Run)[]=calls.length?[...runs,...calls].sort((a,b)=>
+    Date.parse('ended' in a?a.ended:a.created)-Date.parse('ended' in b?b.ended:b.created)):runs
   const last = runs.at(-1)
   const live = active(last?.status)
   const focused=runs.find((r) => r.id === focus)
@@ -408,7 +422,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
   const accessUpdate=useRef({refresh,accessError})
   useEffect(()=>{accessUpdate.current={refresh,accessError}},[refresh,accessError])
   useEffect(()=>{
-    const bridge=getDesktopBridge()
+    const bridge=getBotBridge()
     if(!bridge?.onBotAccess || !id || room) return
     const off=bridge.onBotAccess(state=>{
       if(state.bot!==id)return
@@ -425,7 +439,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
   },[id,token,room])
   function changeAccess(next:boolean){
     setAsk(next)
-    if(next) void getDesktopBridge()?.revokeBotAccess?.(id).catch(fail)
+    if(next) void getBotBridge()?.revokeBotAccess?.(id).catch(fail)
   }
   const lastId = last?.id,
     lastStatus = last?.status
@@ -484,7 +498,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
   useEffect(() => {
     const el = scroll.current
     if (pin.current && el) el.scrollTop = el.scrollHeight
-  }, [last?.updated, last?.status, id, panel])
+  }, [last?.updated, last?.status, id, panel,info?.calls?.[0]?.id])
   useEffect(() => {
     const el = composer.current
     if (el) {
@@ -557,6 +571,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
     team('')
     setRefs([])
     prepend([])
+    setEarlierCalls([])
     hasMore(true)
     pin.current = true
   }
@@ -651,7 +666,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
     }
     if (!draft.trim() || live || busy || !b || (goal && (!group || attachment)) || (execution === 'agent' && attachment)) return
     if(execution==='cloud' && (attachment || !draft.includes('https://')))return warn(tr('请输入公开 HTTPS 网址，不要添加附件','Include a public HTTPS URL without attachments'))
-    const route=!quote&&!autoTeam&&singleLocal&&canBrowse && getDesktopBridge()?.liveBrowser?.chat && !goal && ['auto','direct'].includes(execution) && browserRoute(draft)
+    const route=!quote&&!autoTeam&&singleLocal&&canBrowse && getBotBridge()?.liveBrowser?.chat && !goal && ['auto','direct'].includes(execution) && browserRoute(draft)
     if(route){
       if(owner||full) return warn(tr('已有浏览器任务，请先完成或停止','Another browser task is active'))
       if(draft.length>1200 || (attachment?.content.length||0)>8000) return warn(tr('浏览器指令最多 1200 字，参考附件最多 8000 字','Browser limit: 1200 characters, 8000 in attachments'))
@@ -678,12 +693,13 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
     }
     if(launch?.bot===id) return
     await act(async () => {
-      const desktop=(!quote||getDesktopBridge()?.openBotWindow)&&!goal&&!autoTeam&&['auto','direct'].includes(execution)
-        ? await getDesktopBridge()?.botDevice?.():null
+      const desktop=(!quote || (quote.side==='prompt'?getBotBridge()?.selectBot:getBotBridge()?.openBotWindow))&&!goal&&!autoTeam&&['auto','direct'].includes(execution)
+        ? await getBotBridge()?.botDevice?.():null
       const body={
-        ...(desktop?{desktop,platform:getDesktopBridge()?.platform,ssh_commands:getDesktopBridge()?.sshCommands}:{}),
+        ...(desktop?{desktop,platform:getBotBridge()?.platform,ssh_commands:getBotBridge()?.sshCommands}:{}),
         prompt: draft,
         reply_to:quote?.id,
+        reply_side:quote?.side,
         mode: execution,
         members:execution==='team'?members:[],
         notify,
@@ -692,8 +708,8 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
         attachment:localFiles[0],files:localFiles.slice(1),sources:refs.flatMap(x=>x.source?[x.source]:[]),
         group: goal ? group : '',
       }
-      if(!ask && desktop && getDesktopBridge()?.sendBotFull && !draft.trimStart().startsWith('/')){
-        const bridge=getDesktopBridge()
+      if(!ask && desktop && getBotBridge()?.sendBotFull && !draft.trimStart().startsWith('/')){
+        const bridge=getBotBridge()
         if(!bridge?.sendBotFull)throw Error(accessError)
         await bridge.sendBotFull(id,token,body)
       }else await api(root + '/send','POST',body)
@@ -712,7 +728,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
       if(reviewId)return
       reviewing(run.id)
       void (async()=>{
-        const bridge=getDesktopBridge()
+        const bridge=getBotBridge()
         if(!token||!bridge?.reviewBotTool||!run.action.call||await bridge.botDevice?.()!==run.action.device)
           throw Error(tr('请在发起任务的桌面端确认','Review on the originating desktop'))
         const reply=await bridge.reviewBotTool(id,run.id,run.action.call,token)
@@ -724,7 +740,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
       return
     }
     if(op==='cancel'&&(run.id===autoRun||run.action.kind==='desktop_tool'))
-      void getDesktopBridge()?.stopBotTool?.(run.id).catch(fail)
+      void getBotBridge()?.stopBotTool?.(run.id).catch(fail)
     if(op==='cancel' && (run.action.computer||run.steps[0]?.name==='browser_agent'))
       window.dispatchEvent(new CustomEvent('bot-stop',{detail:run.id}))
     void act(async () => {
@@ -922,7 +938,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
               <Face
                 index={b.avatar}
                 size={28}
-                status={last?.status}
+                status={voice.call ? voice.phase : last?.status}
                 title={labels[last?.steps.at(-1)?.name || '']}
               />
               <span>
@@ -957,6 +973,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                 try {
                   const data = await api<Timeline>(root + '?before=' + encodeURIComponent(runs[0].created))
                   prepend([...data.runs, ...older])
+                  setEarlierCalls(prev=>[...(data.calls||[]),...prev])
                   hasMore(data.more)
                 } catch (e) {
                   fail(e)
@@ -966,7 +983,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
               {tr('更早的消息', 'Earlier messages')}
             </button>
           )}
-          {b && !last && (
+          {b && !last && !calls.length && (
             <div className={s.welcome}>
               <Face index={b.avatar} size={100} />
               <h1>{b.name}</h1>
@@ -979,12 +996,22 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
             </div>
           )}
           {b &&
-            runs.map((r) => (
+            events.map((r) => 'ended' in r ? (
+              <div key={r.id} className={s.callLog} data-call-id={r.id}>
+                <Phone size={14}/><span>{tr('语音通话已结束','Voice call ended')}</span>
+                <b>{Math.floor(r.seconds/60)}:{String(r.seconds%60).padStart(2,'0')}</b>
+                <time dateTime={r.ended}>{clock(r.ended)}</time>
+              </div>
+            ) : (
               <article id={'bot-turn-'+r.id} key={r.id} data-state={r.status} data-highlight={r.id===focus}>
                 <time>{clock(r.created)}</time>
-                <div className={s.question}>
+                <div className={s.question} onContextMenu={e=>{
+                  if(!r.prompt||window.getSelection()?.toString()||(e.target as Element).closest('button'))return
+                  e.preventDefault()
+                  quotePrompt(r)
+                }}>
                   {r.quote&&<button className={s.quote} onClick={()=>original(r.quote!.id)}>
-                    <Reply size={14}/><span><b>{b.name}</b>{r.quote.text}</span>
+                    <Reply size={14}/><span><b>{r.quote.side==='prompt'?tr('我','You'):b.name}</b>{r.quote.text}</span>
                   </button>}
                   {r.action.sender && <small>{tr('来自 ','From ')}{r.action.sender}</small>}
                   {r.filename && (
@@ -1022,6 +1049,8 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                   {r.action.computer&&getDesktopBridge()?.resident&&r.id===lastId?
                     <button className={s.taskLink} onClick={()=>open('computer')}><Laptop size={14}/>{headings.computer}<ChevronRight size={14}/></button>:
                     r.steps[0]?.name === 'form_plan' ? labels.form_plan : browserState[r.id]?.goal || r.prompt}
+                  {r.prompt&&<button type="button" className={s.replyPrompt} title={tr('回复我的消息','Reply to my message')}
+                    onClick={()=>quotePrompt(r)}><Reply size={15}/></button>}
                   {!['form_plan','browser_agent','cloud_live','computer_plan'].includes(r.steps[0]?.name) && <button
                     type="button"
                     className={s.repeat}
@@ -1269,7 +1298,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                 </button>)}</div>}
               {quote&&<div className={s.quoteLine}>
                 <button type="button" className={s.quote} onClick={()=>original(quote.id)}>
-                  <Reply size={14}/><span><b>{b?.name}</b>{quote.text}</span>
+                  <Reply size={14}/><span><b>{quote.side==='prompt'?tr('我','You'):b?.name}</b>{quote.text}</span>
                 </button>
                 {icon(tr('移除引用','Remove quote'),<X/>,clearQuote)}
               </div>}
@@ -1339,7 +1368,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                 />
               </div>
               <div className={s.toolbar}>
-                {getDesktopBridge()?.sendBotFull && b && (autoRun||['direct','auto'].includes(execution)) &&
+                {getBotBridge()?.sendBotFull && b && (autoRun||['direct','auto'].includes(execution)) &&
                   <label className={s.mode} data-access={ask?'ask':'allow'} title={tr('本机 Shell、目录与 SSH','Local shell, files and SSH')}>
                     <ShieldCheck size={15}/><span>{ask?tr('需要授权','Ask each time'):tr('允许','Allow')}</span><ChevronDown size={13}/>
                     <select aria-label={tr('本机权限','Local permissions')} value={ask?'ask':'allow'} onChange={e=>changeAccess(e.target.value==='ask')}>

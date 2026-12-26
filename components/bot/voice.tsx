@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState, type RefObject } from 'react'
+import {mutate} from 'swr'
 import { AudioLines, Check, Captions, Mic, MicOff, PhoneOff, Settings2, X, SkipForward } from 'lucide-react'
 import { cleanSpeechText, getSpeechRuntime, type SpeechRuntimeEvent } from '@/lib/speech/runtime'
 import { type Tr, type Run, type Api, active } from './model'
@@ -31,12 +32,20 @@ export function useBotVoice(props:Props) {
   const [runId,track]=useState('')
   const [options,change]=useState({rate:1,voice:'',lang:''})
   const session=useRef({generation:0,phase:'idle' as Phase,call:false,muted:false,
-    owner:'',base:'',from:0,to:0,started:0,timer:0,spoken:false})
+    owner:'',callId:'',base:'',from:0,to:0,started:0,timer:0,spoken:false})
   const state=session.current
   const runtime=()=>getSpeechRuntime(false)!
   function move(next:Phase){ state.phase=next;setPhase(next) }
   function stop(){
     if(state.phase==='idle')return
+    if(state.call&&state.callId){
+      const id=state.callId, owner=state.owner, {api,token}=latest.current
+      const seconds=Math.max(1,Math.round((Date.now()-state.started)/1000))
+      state.callId=''
+      void api('/'+owner+'/calls','POST',{id,seconds}).then(()=>Promise.all([
+        mutate(['bot',token,owner]),mutate(['bots',token]),
+      ])).catch(latest.current.fail)
+    }
     const before=state.phase
     state.generation++
     window.clearTimeout(state.timer)
@@ -83,7 +92,10 @@ export function useBotVoice(props:Props) {
     if(state.muted){move('muted');return}
     move('starting')
     const stream=capture.current=new OnlineSpeech(state.owner,latest.current.token,
-      text=>handler.current({state:'final',text}),fail,move)
+      text=>handler.current({state:'final',text}),fail,next=>{
+        if(next==='listening'&&state.call&&!state.callId)state.callId=crypto.randomUUID()
+        move(next)
+      })
     void stream.start()
   }
   function resume(){
@@ -286,6 +298,6 @@ export function useBotVoice(props:Props) {
     {button(muted?tr('取消静音','Unmute'):tr('静音','Mute'),muted?<MicOff/>:<Mic/>,toggleMute,muted)}
     <button type="button" className={s.hangup} aria-label={tr('挂断','Hang up')} onClick={stop}><PhoneOff size={16}/></button>
   </div>
-  return {inputButton,callButton,bar,call:call&&!detached,owner:call?state.owner:'',banner,dictating,active:activeVoice,stop,
+  return {inputButton,callButton,bar,call:call&&!detached,owner:call?state.owner:'',phase,banner,dictating,active:activeVoice,stop,
     dictate:()=>{if(!activeVoice)start(false);else if(dictating&&phase==='listening')void capture.current?.finish()}}
 }

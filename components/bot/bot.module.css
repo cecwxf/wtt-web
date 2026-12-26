@@ -645,7 +645,14 @@
   gap: 6px;
   margin-bottom: 4px;
 }
-.app .repeat {
+.callLog {
+  display:flex; gap:8px; justify-content:center; align-items:center; color:var(--quiet);
+  font-size:13px; flex-wrap:wrap; margin:4px auto 24px; padding:7px 12px; width:fit-content;
+  max-width:100%; border-radius:16px; background:var(--side);
+}
+.callLog b { font-variant-numeric:tabular-nums; color:var(--ink); }
+.callLog time { border-left:1px solid var(--line); padding-left:8px; }
+.app .repeat,.app .replyPrompt {
   position: absolute;
   right: 100%;
   top: 6px;
@@ -656,6 +663,8 @@
   place-items: center;
   opacity: 0;
 }
+.app .replyPrompt { margin-right:30px; }
+.question:hover .replyPrompt,.replyPrompt:focus-visible,
 .question:hover .repeat,
 .repeat:focus-visible,
 .reply:hover .utilities,
@@ -1209,12 +1218,14 @@
 .moreSettings .check { display:flex; }
 @media(prefers-reduced-motion:no-preference) {
   .faceDemo .face { animation:acknowledge .36s var(--ease); }
-  .faceDemo .character g,.welcome .character g,.identity .character g { animation:blink 4.6s infinite; transform-box:fill-box; transform-origin:center; }
+  .faceDemo .character g g,.welcome .character g g,.identity .character g g { animation:blink 4.6s infinite; transform-box:fill-box; transform-origin:center; }
   .botRow:hover .character svg,.faceDemo .character svg { animation:nod .52s var(--ease); }
-  .botRow:hover .character g,.identity:hover .character g { translate:2px -2px; }
-  .character g { transition:translate .22s var(--ease); }
-  .face[data-motion=true][data-status=thinking] .character g { animation:look 1.8s ease-in-out infinite; }
-  .face[data-motion=true][data-status=waiting] .character g { animation:blink 3s ease-in-out infinite; }
+  .botRow:hover .character,.identity:hover .character { --rest-x:3; --rest-y:-2; }
+  .character .gaze { transform:translate(calc(var(--look-x,var(--rest-x,0))*1px),calc(var(--look-y,var(--rest-y,0))*1px)); transition:transform .12s ease-out; }
+  .face[data-motion=true][data-status=thinking] .gaze { animation:look 1.8s ease-in-out infinite; }
+  .face[data-motion=true][data-status=waiting] .character g g { animation:blink 3s ease-in-out infinite; }
+  .vocal { transform-origin:57px 59px; animation:speak .38s ease-in-out infinite alternate; }
+  .face[data-status=listening] .character svg {animation:breathe 1.6s ease-in-out infinite}
   .app .palette[open],.quoteLine,.callBanner { animation:appear .18s var(--ease); }
   .shapes button:hover .character { rotate:0deg; }
   .character { transition:rotate .2s var(--ease); }
@@ -1222,6 +1233,7 @@
 }
 @keyframes nod { 0%,100% {transform:translateY(0)} 40% {transform:translateY(-6%) rotate(12deg)} 72% {transform:translateY(2%) rotate(-4deg)} }
 @keyframes look { 0%,100% {translate:0 0} 45%,65% {translate:-12px 4px} }
+@keyframes speak {from{scale:1 .35}to{scale:.8 1.3}}
 .faces {
   display: flex;
   justify-content: space-between;
@@ -1346,9 +1358,9 @@
     gap: 8px;
   }
   .question {
-    max-width: 84%;
+    max-width: min(84%,calc(100% - 62px));
   }
-  .app .repeat,
+  .app .replyPrompt,.app .repeat,
   .utilities {
     opacity: 1;
   }

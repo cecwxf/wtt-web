@@ -16,7 +16,7 @@ import {
   Sparkles,
   X,
 } from 'lucide-react'
-import { getDesktopBridge } from '@/lib/desktop'
+import { getBotBridge } from '@/lib/desktop'
 import type { Api, Tr } from './model'
 import { createPilot, type BrowserStatus as Status, type Progress } from './pilot'
 import s from './bot.module.css'
@@ -54,7 +54,7 @@ export default function LiveBrowser({
   refresh: () => Promise<void>
   busy: boolean
 }) {
-  const bridge = getDesktopBridge()!.liveBrowser!
+  const bridge = getBotBridge()!.liveBrowser!
   const viewport = useRef<HTMLDivElement>(null)
   const active = useRef('')
   const [tab, setTab] = useState('')

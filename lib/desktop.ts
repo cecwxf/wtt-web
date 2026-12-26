@@ -212,6 +212,7 @@ interface WttDesktopBridge {
   resident?: <T>(bot:string,op:string,args?:unknown)=>Promise<T>
   botDevice?:()=>Promise<string|null>
   openBotWindow?:(id:string)=>Promise<void>
+  selectBot?:(id:string)=>Promise<void>
   synthesizeSpeech?:(text:string,voice:string,rate:number)=>Promise<Uint8Array>
   sshCommands?:boolean
   revokeBotAccess?:(bot:string)=>Promise<void>
@@ -293,7 +294,9 @@ interface WttDesktopBridge {
 declare global {
   interface Window {
     wttDesktop?: WttDesktopBridge;
-    wttBotWindow?: {open:(id:string)=>Promise<void>; synthesizeSpeech?:WttDesktopBridge['synthesizeSpeech']}
+    wttBotWindow?: {open:(id:string)=>Promise<void>; selectBot?:(id:string)=>Promise<void>} &
+      Partial<Pick<WttDesktopBridge,'openBotWindow'|'synthesizeSpeech'|'botDevice'|'sshCommands'|'revokeBotAccess'|
+        'sendBotFull'|'onBotAccess'|'stopBotTool'|'reviewBotTool'|'liveBrowser'|'platform'>>
   }
 }
 
@@ -308,6 +311,11 @@ export function getDesktopBridge(): WttDesktopBridge | null {
     return window.wttDesktop;
   }
   return null;
+}
+
+// A detached window receives just the chat bridge, never host enrollment or file APIs.
+export function getBotBridge() {
+  return getDesktopBridge() ?? (typeof window === 'undefined' ? null : window.wttBotWindow)
 }
 
 /**
