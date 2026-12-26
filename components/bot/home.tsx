@@ -276,6 +276,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
   const [draft, write] = useState('')
   const [group, team] = useState('')
   const goal = /^\/goal( |$)/.test(draft.trimStart())
+  const longText=draft.length>12000
   const attachment=refs[0]
   const localFiles=refs.filter(x=>!x.source).map(({name,content})=>({name,content}))
   const singleLocal=refs.length===localFiles.length && refs.length<=1
@@ -400,7 +401,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
   },[b?.id,selected,room,mainChatKey,fail])
   const canBrowse = !!(b && roster.data?.paid && getBotBridge()?.liveBrowser)
   const execution = goal ? 'auto' : mode==='cloud'||draft.trimStart().startsWith('/cloud ') ? 'cloud' : mode==='agent'&&!b?.agent?'direct':mode
-  const autoTeam=execution==='auto'&&/^(?:请(?:用|让)?\s*)?(?:多\s*bot\s*协作|多智能体协作|bot team|team up)(?:[\s:：,，]|$)/i.test(draft.trim())
+  const autoTeam=!longText&&execution==='auto'&&/^(?:请(?:用|让)?\s*)?(?:多\s*bot\s*协作|多智能体协作|bot team|team up)(?:[\s:：,，]|$)/i.test(draft.trim())
   const pickSource=!!(library && b?.knowledge && !goal && !['agent','cloud'].includes(execution))
   const sources=useSWR<{sources:{id:string;filename:string}[]}>(pickSource?['personal-kb',token]:null,
     ()=>readSource(''),{revalidateOnFocus:false,shouldRetryOnError:false})
@@ -644,6 +645,10 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
     })
   }
   async function send(searchTerm?:string) {
+    if(draft.length>250000 && Array.from(draft).length>250000)
+      return warn(tr('超过 25 万字，请分段发送。原文已保留。','Over 250,000 characters. Split this message. Your draft is intact.'))
+    if(longText && (refs.length || !['direct','auto'].includes(execution) || draft.trimStart().startsWith('/') || controlling))
+      return warn(tr('长文请在单个 Bot 对话中单独发送','Send long text alone in a private Bot chat'))
     if(reading||includesSshPassword())return
     if(quote&&(controlling||autoTeam||draft.trimStart().startsWith('/')||!['direct','auto'].includes(execution)))
       return warn(tr('请在单个 Bot 对话中回复，或移除引用','Reply in a private Bot chat or remove the quote'))
@@ -655,7 +660,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
       write('')
       return
     }
-    if(!quote&&!controlling && (/^\/computer(?:\s|$)/.test(draft.trim())||
+    if(!longText&&!quote&&!controlling && (/^\/computer(?:\s|$)/.test(draft.trim())||
       (!goal&&!autoTeam&&getDesktopBridge()?.resident&&['direct','auto'].includes(execution)&&macTask(draft)))){
       if(!getDesktopBridge()?.computer)return warn(tr('需要 Mac 桌面版','Requires the Mac desktop app'))
       if(attachment)return warn(tr('请先移除附件','Remove attachments first'))
@@ -678,7 +683,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
     }
     if (!draft.trim() || live || busy || !b || (goal && (!group || attachment)) || (execution === 'agent' && attachment)) return
     if(execution==='cloud' && (attachment || !draft.includes('https://')))return warn(tr('请输入公开 HTTPS 网址，不要添加附件','Include a public HTTPS URL without attachments'))
-    const route=!quote&&!autoTeam&&singleLocal&&canBrowse && getBotBridge()?.liveBrowser?.chat && !goal && ['auto','direct'].includes(execution) && browserRoute(draft)
+    const route=!longText&&!quote&&!autoTeam&&singleLocal&&canBrowse && getBotBridge()?.liveBrowser?.chat && !goal && ['auto','direct'].includes(execution) && browserRoute(draft)
     if(route){
       if(owner||full) return warn(tr('已有浏览器任务，请先完成或停止','Another browser task is active'))
       if(draft.length>1200 || (attachment?.content.length||0)>8000) return warn(tr('浏览器指令最多 1200 字，参考附件最多 8000 字','Browser limit: 1200 characters, 8000 in attachments'))
@@ -720,7 +725,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
         attachment:localFiles[0],files:localFiles.slice(1),sources:refs.flatMap(x=>x.source?[x.source]:[]),
         group: goal ? group : '',
       }
-      if(!ask && desktop && getBotBridge()?.sendBotFull && !draft.trimStart().startsWith('/')){
+      if((!ask || getBotBridge()?.localDsh) && desktop && getBotBridge()?.sendBotFull && !draft.trimStart().startsWith('/')){
         const bridge=getBotBridge()
         if(!bridge?.sendBotFull)throw Error(accessError)
         await bridge.sendBotFull(id,token,body)
@@ -1061,7 +1066,8 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                   )}
                   {r.action.computer&&getDesktopBridge()?.resident&&r.id===lastId?
                     <button className={s.taskLink} onClick={()=>open('computer')}><Laptop size={14}/>{headings.computer}<ChevronRight size={14}/></button>:
-                    r.steps[0]?.name === 'form_plan' ? labels.form_plan : browserState[r.id]?.goal || r.prompt}
+                    r.steps[0]?.name === 'form_plan' ? labels.form_plan : browserState[r.id]?.goal ||
+                      (r.prompt.length>3000?<details><summary>{r.prompt.slice(0,160)}… · {r.prompt.length.toLocaleString()} {tr('字','characters')}</summary>{r.prompt}</details>:r.prompt)}
                   {r.prompt&&<button type="button" className={s.replyPrompt} title={tr('回复我的消息','Reply to my message')}
                     onClick={()=>quotePrompt(r)}><Reply size={15}/></button>}
                   {!['form_plan','browser_agent','cloud_live','computer_plan'].includes(r.steps[0]?.name) && <button
@@ -1360,7 +1366,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                   key={id+String(controlling)}
                   rows={1}
                   ref={composer}
-                  maxLength={execution==='cloud'?1207:12000}
+                  maxLength={execution==='cloud'?1207:undefined}
                   placeholder={controlling?tr('追加指令…','Update task…'):execution==='cloud'?tr('只读公开网页 · https://','Public pages only · https://'):b ? tr('发消息给 ', 'Message ') + b.name : ''}
                   value={draft}
                   readOnly={voice.dictating}

@@ -215,6 +215,7 @@ interface WttDesktopBridge {
   selectBot?:(id:string)=>Promise<void>
   synthesizeSpeech?:(text:string,voice:string,rate:number)=>Promise<Uint8Array>
   sshCommands?:boolean
+  localDsh?:boolean
   revokeBotAccess?:(bot:string)=>Promise<void>
   sendBotFull?:(bot:string,token:string,body:object)=>Promise<string>
   onBotAccess?:(cb:(state:{bot:string;allowed:boolean;run:string;error:boolean;ask:boolean})=>void)=>()=>void
@@ -295,7 +296,7 @@ declare global {
   interface Window {
     wttDesktop?: WttDesktopBridge;
     wttBotWindow?: {open:(id:string)=>Promise<void>; selectBot?:(id:string)=>Promise<void>} &
-      Partial<Pick<WttDesktopBridge,'openBotWindow'|'synthesizeSpeech'|'botDevice'|'sshCommands'|'revokeBotAccess'|
+      Partial<Pick<WttDesktopBridge,'openBotWindow'|'synthesizeSpeech'|'botDevice'|'sshCommands'|'localDsh'|'revokeBotAccess'|
         'sendBotFull'|'onBotAccess'|'stopBotTool'|'reviewBotTool'|'liveBrowser'|'platform'>>
   }
 }
