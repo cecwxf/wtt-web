@@ -105,6 +105,7 @@ export const stages = (tr: Tr): Record<string, string> => ({
   sandbox_wake: tr('唤醒云端环境','Waking sandbox'),
   sandbox_dsh: tr('启动 DSH','Starting DSH'),
   sandbox_shell: tr('执行云端命令','Running cloud command'),
+  sandbox_download: tr('下载到云端目录','Downloading to cloud workspace'),
   sandbox_result: tr('云端命令返回','Cloud command returned'),
   cloud_live: tr('云端接管','Cloud control'),
   cloud_form: tr('拟定表单','Review form'),
