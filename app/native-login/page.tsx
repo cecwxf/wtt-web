@@ -2,12 +2,13 @@
 
 import { getProviders, signIn, useSession } from 'next-auth/react'
 import { useSearchParams } from 'next/navigation'
-import { Suspense, useEffect, useState } from 'react'
+import { Suspense, useCallback, useEffect, useState } from 'react'
 import { ArrowRight, Github, LoaderCircle, Smartphone, Twitter } from 'lucide-react'
 import { WttLogo } from '@/components/ui/wtt-logo'
 
 type Provider = 'github' | 'google' | 'twitter' | 'wtt'
 const names = { github: 'GitHub', google: 'Google', twitter: 'X / Twitter' }
+const botLoginKey = 'wtt-bot-browser-login'
 
 function NativeLogin() {
   const query = useSearchParams()
@@ -15,21 +16,33 @@ function NativeLogin() {
   const { data: session, status } = useSession()
   const [provider, setProvider] = useState<Provider | null>(null)
   const [bot,setBot] = useState(false)
+  const [deviceHandoff, setDeviceHandoff] = useState(false)
   const [providers, setProviders] = useState<string[]>([])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [expired, setExpired] = useState(false)
   const [callback, setCallback] = useState('')
   const [approved,setApproved] = useState(false)
+  const [approvalFailed, setApprovalFailed] = useState(false)
   const [english, setEnglish] = useState(false)
   useEffect(() => { setEnglish(!navigator.language.startsWith('zh')) }, [])
   const label = (zh: string, en: string) => english ? en : zh
   const returnPath = '/native-login?' + new URLSearchParams({ request: ticket })
+  const autoComplete = bot && deviceHandoff
+  const returnedFromLogin = query.get('signedIn') === '1'
+  const loginReturnPath = autoComplete ? returnPath + '&signedIn=1' : returnPath
+  const browserUser = status === 'authenticated' && !!session?.userId && !session.mobileWebSessionId
+
+  const rememberLogin = () => {
+    if (!autoComplete) return
+    try { sessionStorage.setItem(botLoginKey, ticket) }
+    catch { /* Explicit sign-in is still available if tab storage is disabled. */ }
+  }
 
   useEffect(() => {
     const abort = new AbortController()
     let expiry: ReturnType<typeof setTimeout> | undefined
-    setProvider(null); setBot(false); setError(''); setExpired(false); setCallback(''); setApproved(false)
+    setProvider(null); setBot(false); setDeviceHandoff(false); setError(''); setExpired(false); setCallback(''); setApproved(false); setApprovalFailed(false)
     if (!ticket || ticket.length > 2048 || query.getAll('request').length !== 1) {
       setError('Invalid login request'); return () => abort.abort()
     }
@@ -41,6 +54,7 @@ function NativeLogin() {
         if (abort.signal.aborted) return
         setProvider(result.provider)
         setBot(result.bot===true)
+        setDeviceHandoff(result.deviceHandoff === true)
         expiry = setTimeout(() => setExpired(true), Math.max(0, result.expiresAt - Date.now()))
       }).catch(reason => { if (!abort.signal.aborted) setError(reason.message) })
     void getProviders().then(result => { if (!abort.signal.aborted) setProviders(Object.keys(result || {})) })
@@ -48,20 +62,34 @@ function NativeLogin() {
     return () => { abort.abort(); if (expiry) clearTimeout(expiry) }
   }, [ticket, query])
 
-  const approve = async () => {
-    setBusy(true); setError('')
+  const approve = useCallback(async () => {
+    setBusy(true); setError(''); setApprovalFailed(false)
     try {
       const response = await fetch('/api/native-login/approve', { method: 'POST',
         headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ request_ticket: ticket }),
         cache: 'no-store', signal: AbortSignal.timeout(12_000) })
       if (!response.ok) throw new Error('Unable to authorize WTT. Please restart login from the app.')
       const result = await response.json()
-      if(result.approved){setApproved(true);return}
+      if (result.approved === true) { setApproved(true); return }
+      if (autoComplete) throw new Error('Unable to authorize WTT Bot. Please restart login from the app.')
       setCallback(result.callbackUrl)
       window.location.assign(result.callbackUrl)
-    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Unable to authorize WTT') }
+    } catch (reason) {
+      setApprovalFailed(true)
+      setError(reason instanceof Error ? reason.message : 'Unable to authorize WTT')
+    }
     finally { setBusy(false) }
-  }
+  }, [autoComplete, ticket])
+
+  useEffect(() => {
+    if (!provider || !autoComplete || !returnedFromLogin || !browserUser || expired || busy || approved || approvalFailed) return
+    // A forwarded device URL alone cannot authorize an already-signed-in browser.
+    try {
+      if (sessionStorage.getItem(botLoginKey) !== ticket) return
+      sessionStorage.removeItem(botLoginKey)
+    } catch { return }
+    void approve()
+  }, [provider, autoComplete, returnedFromLogin, browserUser, expired, busy, approved, approvalFailed, ticket, approve])
 
   return <main className="flex min-h-[100dvh] items-center justify-center bg-white px-6 py-12 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100">
     <section className="w-full max-w-sm space-y-6">
@@ -69,27 +97,33 @@ function NativeLogin() {
       <div><h1 className="text-2xl font-semibold">{bot?label('登录 WTT Bot','Sign in to WTT Bot'):label('登录 WTT', 'Sign In to WTT')}</h1>
         <p className="mt-2 text-sm text-zinc-500">{label('授权此设备使用你的 WTT 账号', 'Authorize this device to use your WTT account')}</p></div>
       {error && <p role="alert" className="break-words text-sm leading-6 text-red-600 dark:text-red-400">{error}</p>}
-      {expired && <p role="alert" className="text-sm text-red-600">{label('请求已过期，请返回 App 重新登录。', 'Request expired. Restart login from the app.')}</p>}
+      {expired && !approved && <p role="alert" className="text-sm text-red-600">{label('请求已过期，请返回 App 重新登录。', 'Request expired. Restart login from the app.')}</p>}
       {!provider && !error && <LoaderCircle aria-label="Loading" className="h-5 w-5 animate-spin" />}
       {approved&&<p role="status" className="text-sm text-zinc-500">{label('已授权，WTT Bot 正在打开聊天。','Approved. WTT Bot is opening your chat.')}</p>}
       {provider && !expired && !approved && <>
         {status === 'loading' ? <LoaderCircle aria-label="Loading account" className="h-5 w-5 animate-spin" />
-          : session?.userId && !session.mobileWebSessionId ? <>
+          : browserUser ? <>
             <div className="border-y border-zinc-200 py-4 dark:border-zinc-800">
               <p className="text-xs text-zinc-500">{label('当前账号', 'Current account')}</p>
-              <p className="mt-1 break-words font-medium">{session.user?.name || session.user?.email || session.userId}</p>
+              <p className="mt-1 break-words font-medium">{session?.user?.name || session?.user?.email || session?.userId}</p>
             </div>
-            <button onClick={approve} disabled={busy || !!callback} className="flex min-h-11 w-full items-center justify-center gap-2 rounded-md bg-emerald-700 px-4 py-3 text-sm font-medium text-white disabled:opacity-50">
-              {busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Smartphone className="h-4 w-4" />}
-              {bot?label('打开 WTT Bot','Open WTT Bot'):label('确认并返回 WTT', 'Confirm and Return to WTT')}
-            </button>
+            {autoComplete && busy
+              ? <p role="status" className="flex items-center gap-2 text-sm text-zinc-500">
+                  <LoaderCircle className="h-4 w-4 animate-spin" />{label('正在登录 WTT Bot…', 'Signing in to WTT Bot…')}
+                </p>
+              : <button onClick={approve} disabled={busy || !!callback} className="flex min-h-11 w-full items-center justify-center gap-2 rounded-md bg-emerald-700 px-4 py-3 text-sm font-medium text-white disabled:opacity-50">
+                  {busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Smartphone className="h-4 w-4" />}
+                  {autoComplete
+                    ? approvalFailed ? label('重试登录', 'Retry sign-in') : label('用此账号登录', 'Sign in with this account')
+                    : bot ? label('打开 WTT Bot','Open WTT Bot') : label('确认并返回 WTT', 'Confirm and Return to WTT')}
+                </button>}
           </> : null}
-        {!callback && (provider==='wtt'?(['github','google','twitter'] as const):[provider]).filter(method=>providers.includes(method)).map(method=><button key={method} onClick={() => { void signIn(method, { callbackUrl: returnPath }) }} disabled={busy || status === 'loading'}
+        {!callback && (provider==='wtt'?(['github','google','twitter'] as const):[provider]).filter(method=>providers.includes(method)).map(method=><button key={method} onClick={() => { rememberLogin(); void signIn(method, { callbackUrl: loginReturnPath }) }} disabled={busy || status === 'loading'}
           className="flex min-h-11 w-full items-center justify-center gap-2 rounded-md border border-zinc-300 px-4 py-3 text-sm font-medium dark:border-zinc-700 disabled:opacity-50">
           {method === 'github' ? <Github className="h-4 w-4" /> : method === 'twitter' ? <Twitter className="h-4 w-4" /> : <span aria-hidden="true" className="font-semibold">G</span>}
           {label('使用', 'Continue with')} {names[method]}
         </button>)}
-        {!callback && <a href={'/mobile/login?' + new URLSearchParams({ callbackUrl: returnPath })} className="flex min-h-10 items-center justify-center gap-2 text-sm text-zinc-500 hover:text-zinc-900 dark:hover:text-white">
+        {!callback && <a onClick={rememberLogin} href={'/mobile/login?' + new URLSearchParams({ callbackUrl: loginReturnPath })} className="flex min-h-10 items-center justify-center gap-2 text-sm text-zinc-500 hover:text-zinc-900 dark:hover:text-white">
           {label('使用手机号或其他账号', 'Use Phone or Another Account')}<ArrowRight className="h-4 w-4" />
         </a>}
       </>}
