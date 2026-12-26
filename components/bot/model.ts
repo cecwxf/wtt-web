@@ -38,7 +38,7 @@ export type Run = {
   created: string
   updated: string
   model: string
-  steps: { name: string; source?: string; at?: string; files?: string[]; url?: string; title?: string; shot?: string; chat?:boolean; child?:string; bot?:string; recipient?:string;resume?:string;summary?:string }[]
+  steps: { name: string; device?: string; source?: string; at?: string; files?: string[]; url?: string; title?: string; shot?: string; chat?:boolean; child?:string; bot?:string; recipient?:string;resume?:string;summary?:string }[]
   artifact: { name?: string; content?: string }
   action: {
     agent_model?:string

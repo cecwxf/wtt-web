@@ -314,13 +314,17 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
         body: JSON.stringify(body),
       })
       const json = await res.json()
+      if(!res.ok && json.detail==='No active Cloud Agent sandbox')
+        throw Error(tr('暂没有可用的云端 Agent，请检查会员和云端 Agent 状态。','No available Cloud Agent. Check your plan and agent.'))
+      if(!res.ok && json.detail==='Two cloud runtimes already active')
+        throw Error(tr('已有两个云端任务正在运行，请等其中一个完成。','Two cloud tasks are active. Wait for one to finish.'))
       if (!res.ok)
         throw new Error(
           json.detail?.message || (typeof json.detail === 'string' ? json.detail : 'WTT · ' + res.status),
         )
       return json
     },
-    [token],
+    [token,tr],
   )
   const roster = useSWR<Roster>(['bots', token], () => api(''), {
     refreshInterval: (data) => (data?.bots.some((b) => active(b.status)) ? 5000 : 30000),
@@ -405,7 +409,11 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
   },[b?.id,selected,room,mainChatKey,fail])
   const canBrowse = !!(b && roster.data?.paid && getBotBridge()?.liveBrowser)
   const cloudRequest=/^(?:\/sandbox |(?:请)?(?:在|用|使用)?(?:云端|云上|云沙箱|cloud sandbox|sandbox)(?:执行|运行|计算|处理|完成|[ :：,，]))/i.test(draft.trimStart())
-  const execution = goal ? 'auto' : draft.trimStart().startsWith('/sandbox ') || (mode==='auto' && cloudRequest && !/(本机|本地|桌面|\/Users\/|~\/|\b(?:local|desktop|ssh|codex|claude)\b)/i.test(draft)) ? 'sandbox'
+  const needsDevice=/(本机|本地|桌面|我的?电脑|\/Users\/|~\/|[A-Za-z]:\\|\b(?:local|desktop|ssh|codex|claude)\b)/i.test(draft)
+  const portable=mode==='auto' && !needsDevice && !refs.length && !quote && !longText && !draft.trimStart().startsWith('/') &&
+    /^(?:请)?(?:用\s*(?:bash|shell|node|jq|awk)\b|运行脚本|执行脚本|运行命令|执行命令|(?:run|execute)\s+(?:a\s+)?(?:bash|shell|node|script)\b)/i.test(draft.trimStart()) &&
+    !/(?:\/[\w.-]+\/|https?:|密码|密钥|\b(?:token|key|password|secret)\b)/i.test(draft)
+  const execution = goal ? 'auto' : draft.trimStart().startsWith('/sandbox ') || (mode==='auto' && cloudRequest && !needsDevice) ? 'sandbox'
     : mode==='cloud'||draft.trimStart().startsWith('/cloud ') ? 'cloud' : mode==='agent'&&!b?.agent?'direct':mode
   const autoTeam=!longText&&execution==='auto'&&/^(?:请(?:用|让)?\s*)?(?:多\s*bot\s*协作|多智能体协作|bot team|team up)(?:[\s:：,，]|$)/i.test(draft.trim())
   const pickSource=!!(library && b?.knowledge && !goal && !['agent','cloud'].includes(execution))
@@ -719,19 +727,26 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
       const bridge=getBotBridge()
       const local=(!quote || (quote.side==='prompt'?bridge?.selectBot:bridge?.openBotWindow))&&!goal&&!autoTeam&&['auto','direct'].includes(execution)
       let desktop=local?await bridge?.botDevice?.():null
+      const candidates=portable && desktop && bridge?.localDsh
+        ? bots.filter(item=>item.id!==id && item.latest && active(item.status)) : []
+      const busyDevice=(await Promise.all(candidates.map(async item=>{
+        const task=await api<Run>('/'+item.id+'/runs/'+item.latest).catch(()=>null)
+        return task && active(task.status) && task.steps.some(s=>s.name==='desktop_dsh' && s.device===desktop)
+      }))).some(Boolean)
+      if(busyDevice)desktop=null
       // A transient failure during startup must not silently move a native turn to the server.
-      if(local && bridge?.localDsh && !desktop && !draft.trimStart().startsWith('/')){
+      if(local && !busyDevice && bridge?.localDsh && !desktop && !draft.trimStart().startsWith('/')){
         const host=getDesktopBridge()?.host
         if(host?.resume && token)await host.resume(token).catch(()=>{})
         desktop=await bridge.botDevice?.()
-        if(!desktop)throw Error(tr('本机账号校验未完成，草稿已保留，请稍后重试。','Desktop sign-in unavailable. Draft kept; please retry.'))
+        if(!desktop && !portable)throw Error(tr('本机账号校验未完成，草稿已保留，请稍后重试。','Desktop sign-in unavailable. Draft kept; please retry.'))
       }
       const body={
         ...(desktop?{desktop,platform:getBotBridge()?.platform,ssh_commands:getBotBridge()?.sshCommands}:{}),
         prompt: draft,
         reply_to:quote?.id,
         reply_side:quote?.side,
-        mode: execution,
+        mode: portable && bridge?.localDsh && !desktop ? 'sandbox' : execution,
         ...(execution==='agent' && agent?.adapter==='codex' && !b.workspace && agentModel.trim()
           ? {agent_model:agentModel.trim()} : {}),
         members:execution==='team'?members:[],
@@ -1439,7 +1454,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                     <option value="feishu">{tr('飞书私聊','Feishu DM')}</option>
                   </select></label>}
                 {icon(headings.skills, <Bookmark />, () => open('skills'), panel === 'skills')}
-                {execution !== 'agent' && !goal && icon(tr('浏览网页', 'Browse page'),<Globe2/>,()=>{
+                {!['agent','sandbox'].includes(execution) && !goal && icon(tr('浏览网页', 'Browse page'),<Globe2/>,()=>{
                   const el = composer.current
                   if (draft.includes('https://')) {
                     el?.focus()
