@@ -5,6 +5,8 @@ import TwitterProvider from "next-auth/providers/twitter"
 import CredentialsProvider from "next-auth/providers/credentials"
 import type { JWT } from "next-auth/jwt"
 import { NEXT_AUTH_SECRET } from "@/lib/auth/next-auth-secret"
+import { NextRequest } from "next/server"
+import { sharedBotCallback } from "@/lib/auth/bot-oauth"
 
 const WTT_API_URL =
   process.env.WTT_API_URL ||
@@ -273,4 +275,15 @@ const authOptions: NextAuthOptions = {
 
 const handler = NextAuth(authOptions)
 
-export { handler as GET, handler as POST }
+type Context = { params: { nextauth: string[] } }
+
+export async function GET(request: NextRequest, ctx: Context) {
+  const [action, provider] = ctx.params.nextauth
+  if (action === 'callback' && (provider === 'github' || provider === 'google')) {
+    const bot = await sharedBotCallback(request, provider)
+    if (bot) return bot
+  }
+  return handler(request, ctx)
+}
+
+export { handler as POST }

@@ -8,7 +8,7 @@ import { signOut } from '@/lib/sign-out'
 import type { SettingsPage } from '@/components/ui/wtt-settings-modal'
 import { TemplatePanel } from './template'
 import { Originals, Thumb, UploadLibrary, useUploads, type Reference } from './attachments'
-import {AppCatalog} from './apps'
+import {APP_MENTION,AppCatalog} from './apps'
 import { ToolApprovalPanel } from '@/components/ui/tool-approval-panel'
 import MemoryPanel from './memory'
 import { useBotVoice } from './voice'
@@ -433,12 +433,13 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
   const live = active(last?.status)
   const uploads=useUploads(root,token,api,tr,refs,setRefs,warn,!!b&&!room&&!busy&&!controlling&&!goal&&!['agent','cloud'].includes(execution))
   const reading=uploads.reading
-  const mention=/^@([a-z]*)$/i.exec(draft)?.[1]
+  const mention=/^@([a-z0-9-]*)$/i.exec(draft)?.[1]
+  const appTurn=APP_MENTION.test(draft.trimStart())
   function attachApp(name:string){
     open(null)
     setMode('direct')
     setNotify('')
-    write('@'+name+' '+(mention===undefined?draft.replace(/^@(Notion|Linear)\s*/i,''):''))
+    write('@'+name+' '+(mention===undefined?draft.trimStart().replace(APP_MENTION,'').trimStart():''))
     requestAnimationFrame(()=>composer.current?.focus())
   }
   const focused=runs.find((r) => r.id === focus)
@@ -685,7 +686,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
       write('')
       return
     }
-    if(!longText&&!quote&&!controlling && (/^\/computer(?:\s|$)/.test(draft.trim())||
+    if(!appTurn&&!longText&&!quote&&!controlling && (/^\/computer(?:\s|$)/.test(draft.trim())||
       (!goal&&!autoTeam&&getDesktopBridge()?.resident&&['direct','auto'].includes(execution)&&macTask(draft)))){
       if(!getDesktopBridge()?.computer)return warn(tr('需要桌面版','Requires the desktop app'))
       if(attachment)return warn(tr('请先移除附件','Remove attachments first'))
@@ -736,7 +737,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
     if(launch?.bot===id) return
     await act(async () => {
       const bridge=getBotBridge()
-      const local=(!quote || (quote.side==='prompt'?bridge?.selectBot:bridge?.openBotWindow))&&!goal&&!autoTeam&&['auto','direct'].includes(execution)
+      const local=!appTurn&&(!quote || (quote.side==='prompt'?bridge?.selectBot:bridge?.openBotWindow))&&!goal&&!autoTeam&&['auto','direct'].includes(execution)
       let desktop=local?await bridge?.botDevice?.():null
       const candidates=portable && desktop && bridge?.localDsh
         ? bots.filter(item=>item.id!==id && item.latest && active(item.status)) : []
@@ -767,7 +768,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
         attachment:localFiles[0],files:localFiles.slice(1),sources:refs.flatMap(x=>x.source?[x.source]:[]),
         group: goal ? group : '',
       }
-      if((!ask || bridge?.localDsh) && desktop && bridge?.sendBotFull && !draft.trimStart().startsWith('/')){
+      if(!appTurn && (!ask || bridge?.localDsh) && desktop && bridge?.sendBotFull && !draft.trimStart().startsWith('/')){
         await bridge.sendBotFull(id,token,body)
       }else await api(root + '/send','POST',body)
       clearQuote()
