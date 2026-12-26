@@ -766,7 +766,8 @@ function Home({ token, tr, standalone }: { token: string; tr: Tr; standalone:boo
         const host=getDesktopBridge()?.host
         if(host?.resume && token)await host.resume(token).catch(()=>{})
         desktop=await bridge.botDevice?.()
-        if(!desktop && !portable)throw Error(tr('本机账号校验未完成，草稿已保留，请稍后重试。','Desktop sign-in unavailable. Draft kept; please retry.'))
+        if(!desktop && !portable && (!standalone || needsDevice))
+          throw Error(tr('本机账号校验未完成，草稿已保留，请稍后重试。','Desktop sign-in unavailable. Draft kept; please retry.'))
       }
       const body={
         ...(desktop?{desktop,platform:getBotBridge()?.platform,ssh_commands:getBotBridge()?.sshCommands}:{}),
