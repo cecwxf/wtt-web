@@ -1,7 +1,6 @@
 'use client'
 
 import { useEffect, useRef, useState, type RefObject } from 'react'
-import useSWR from 'swr'
 import { AudioLines, Check, Captions, Mic, MicOff, PhoneOff, Settings2, X, SkipForward } from 'lucide-react'
 import { cleanSpeechText, getSpeechRuntime, type SpeechRuntimeEvent } from '@/lib/speech/runtime'
 import { type Tr, type Run, type Api, active } from './model'
@@ -191,15 +190,40 @@ export function useBotVoice(props:Props) {
     return ()=>clearInterval(timer)
   },[call,state])
   const detached=call && state.owner!==bot
-  const pending=useSWR<Run>(detached&&runId?['voice-run',props.token,state.owner,runId]:null,
-    ([,,id,rid]:string[])=>props.api<Run>('/'+id+'/runs/'+rid),{
-      refreshInterval:r=>r&&active(r.status)?1500:0,refreshWhenHidden:true,shouldRetryOnError:false,
-    })
+  const [background,setBackground]=useState<Run>()
+  const visible=props.runs.find(run=>run.id===runId)
+  const needsReply=!!runId && (detached || !visible)
   useEffect(()=>{
-    if(detached&&runId&&pending.error)fail(pending.error)
+    if(!needsReply)return
+    const owner=state.owner
+    const generation=state.generation
+    let closed=false
+    let timer:number
+    let errors=0
+    const deadline=Date.now()+180000
+    const expired=()=>closed || generation!==state.generation || state.phase!=='waiting'
+    async function check(){
+      if(expired())return
+      if(Date.now()>deadline)return fail(tr('等待回答超时，请查看原对话','Timed out. Check the original chat.'))
+      try{
+        const answer=await latest.current.api<Run>('/'+owner+'/runs/'+runId)
+        if(expired())return
+        errors=0
+        if(!active(answer.status)||answer.status==='approval'){
+          setBackground(answer)
+          return
+        }
+      }catch(error){
+        if(expired())return
+        if(++errors>=3)return fail(error)
+      }
+      timer=window.setTimeout(check,errors?3000:1500)
+    }
+    void check()
+    return ()=>{closed=true;window.clearTimeout(timer)}
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[pending.error,detached,runId])
-  const reply=detached?pending.data:props.runs.find(run=>run.id===runId)
+  },[needsReply,runId])
+  const reply=background?.id===runId?background:visible
   useEffect(()=>{
     if(!reply || state.phase!=='waiting' || (active(reply.status)&&reply.status!=='approval'))return
     track('')
