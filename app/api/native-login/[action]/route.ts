@@ -42,8 +42,9 @@ export async function POST(request: NextRequest, context: { params: { action: st
         || !Number.isInteger(result.expires_at) || result.expires_at * 1000 <= Date.now()
         || result.expires_at * 1000 > Date.now() + 600_000) return fail(502, 'Invalid login response')
       return NextResponse.json({ provider: result.provider, bot:result.callback_uri==='wtt-bot://oauth',
-        expiresAt: result.expires_at * 1000 }, { headers })
+        deviceHandoff:result.handoff==='device', expiresAt: result.expires_at * 1000 }, { headers })
     }
+    if (result.handoff==='device' && result.user_id===userId) return NextResponse.json({ approved:true },{headers})
     if (typeof result.callback_url !== 'string' || result.callback_url.length > 512) return fail(502, 'Invalid login response')
     const callback = new URL(result.callback_url)
     if (!['wtt:','wtt-bot:'].includes(callback.protocol) || callback.hostname !== 'oauth' || callback.pathname || callback.port

@@ -20,6 +20,7 @@ function NativeLogin() {
   const [busy, setBusy] = useState(false)
   const [expired, setExpired] = useState(false)
   const [callback, setCallback] = useState('')
+  const [approved,setApproved] = useState(false)
   const [english, setEnglish] = useState(false)
   useEffect(() => { setEnglish(!navigator.language.startsWith('zh')) }, [])
   const label = (zh: string, en: string) => english ? en : zh
@@ -28,7 +29,7 @@ function NativeLogin() {
   useEffect(() => {
     const abort = new AbortController()
     let expiry: ReturnType<typeof setTimeout> | undefined
-    setProvider(null); setBot(false); setError(''); setExpired(false); setCallback('')
+    setProvider(null); setBot(false); setError(''); setExpired(false); setCallback(''); setApproved(false)
     if (!ticket || ticket.length > 2048 || query.getAll('request').length !== 1) {
       setError('Invalid login request'); return () => abort.abort()
     }
@@ -55,6 +56,7 @@ function NativeLogin() {
         cache: 'no-store', signal: AbortSignal.timeout(12_000) })
       if (!response.ok) throw new Error('Unable to authorize WTT. Please restart login from the app.')
       const result = await response.json()
+      if(result.approved){setApproved(true);return}
       setCallback(result.callbackUrl)
       window.location.assign(result.callbackUrl)
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Unable to authorize WTT') }
@@ -69,7 +71,8 @@ function NativeLogin() {
       {error && <p role="alert" className="break-words text-sm leading-6 text-red-600 dark:text-red-400">{error}</p>}
       {expired && <p role="alert" className="text-sm text-red-600">{label('请求已过期，请返回 App 重新登录。', 'Request expired. Restart login from the app.')}</p>}
       {!provider && !error && <LoaderCircle aria-label="Loading" className="h-5 w-5 animate-spin" />}
-      {provider && !expired && <>
+      {approved&&<p role="status" className="text-sm text-zinc-500">{label('已授权，WTT Bot 正在打开聊天。','Approved. WTT Bot is opening your chat.')}</p>}
+      {provider && !expired && !approved && <>
         {status === 'loading' ? <LoaderCircle aria-label="Loading account" className="h-5 w-5 animate-spin" />
           : session?.userId && !session.mobileWebSessionId ? <>
             <div className="border-y border-zinc-200 py-4 dark:border-zinc-800">
