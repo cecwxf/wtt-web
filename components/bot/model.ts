@@ -20,7 +20,7 @@ export type Schedule = {
   time: string; zone: string; repeat: string; prompt: string
   filter_field?: string; filter_value?: string
 }
-export type Routine = Schedule & { id: string; due: string | null; paused: boolean; error: string; key_active?: boolean }
+export type Routine = Schedule & { id: string; due: string | null; paused: boolean; error: string; key_active?: boolean; email_address?: string }
 export type Run = {
   id: string
   prompt: string
@@ -31,7 +31,7 @@ export type Run = {
   created: string
   updated: string
   model: string
-  steps: { name: string; at?: string; files?: string[]; url?: string; title?: string; shot?: string; chat?:boolean; child?:string; bot?:string; recipient?:string;resume?:string;summary?:string }[]
+  steps: { name: string; source?: string; at?: string; files?: string[]; url?: string; title?: string; shot?: string; chat?:boolean; child?:string; bot?:string; recipient?:string;resume?:string;summary?:string }[]
   artifact: { name?: string; content?: string }
   action: {
     cloud?:boolean
@@ -69,6 +69,7 @@ export type Timeline = {
   profile: Profile
   runs: Run[]
   more: boolean
+  mail_enabled?: boolean
   routines: Routine[]
 }
 export type Agent = { id: string; name: string; host: string; adapter: string; projects: boolean }
@@ -127,6 +128,14 @@ export const stages = (tr: Tr): Record<string, string> => ({
   cancelled: tr('已停止', 'Stopped'),
   routine: tr('例行任务', 'Routine'),
   webhook: 'Webhook',
+  github: 'GitHub',
+  email: tr('邮件', 'Email'),
+  issue_opened: tr('新建 Issue', 'Issue opened'),
+  issue_assigned: tr('分派 Issue', 'Issue assigned'),
+  pr_opened: tr('新建 PR', 'PR opened'),
+  pr_merged: tr('合并 PR', 'PR merged'),
+  pr_closed: tr('关闭未合并的 PR', 'PR closed without merge'),
+  ci_failed: tr('CI 失败', 'CI failed'),
   form_plan: tr('分析表单', 'Review form'),
   computer_plan:tr('规划本机操作','Planning on Mac'),
   computer_review:tr('等待确认','Awaiting review'),

@@ -146,7 +146,7 @@ export function ProfileForm({
   )
 }
 
-export function RoutineForm({ tr, api, finish, fail, id, prompt }: Props & { id: string; prompt: string }) {
+export function RoutineForm({ tr, api, finish, fail, id, prompt, mail }: Props & { id: string; prompt: string; mail?: boolean }) {
   const [cloud, setCloud] = useState(prompt.startsWith('/cloud '))
   const [draft, set] = useState<Schedule>({
     time: '08:00',
@@ -156,9 +156,14 @@ export function RoutineForm({ tr, api, finish, fail, id, prompt }: Props & { id:
   })
   const [busy, pending] = useState(false)
   const labels = stages(tr)
-  const [webhook, setWebhook] = useState(false)
+  const [trigger, setTrigger] = useState('time')
+  const webhook = trigger !== 'time'
   const [field, setField] = useState('')
   const [value, setValue] = useState('')
+  const [repo, setRepo] = useState('')
+  const [event, setEvent] = useState('issue_opened')
+  const [sender, setSender] = useState('')
+  const [subject, setSubject] = useState('')
   return (
     <form
       className={s.form}
@@ -167,7 +172,9 @@ export function RoutineForm({ tr, api, finish, fail, id, prompt }: Props & { id:
         pending(true)
         try {
           await api('/' + id + '/routines', 'POST', webhook
-            ? { repeat: 'webhook', prompt: draft.prompt.trim(), filter_field: field.trim(), filter_value: field.trim() ? value : '' }
+            ? { repeat: trigger, prompt: draft.prompt.trim(),
+                filter_field: trigger === 'github' ? repo.trim() : trigger === 'email' ? sender.trim() : field.trim(),
+                filter_value: trigger === 'github' ? event : trigger === 'email' ? subject : field.trim() ? value : '' }
             : { ...draft, prompt: (cloud ? '/cloud ' : '') + draft.prompt.trim() })
           finish()
         } catch (err) {
@@ -179,9 +186,11 @@ export function RoutineForm({ tr, api, finish, fail, id, prompt }: Props & { id:
     >
       <label>
         {tr('触发方式', 'Trigger')}
-        <select value={webhook ? 'webhook' : 'time'} onChange={e => setWebhook(e.target.value === 'webhook')}>
+        <select value={trigger} onChange={e => setTrigger(e.target.value)}>
           <option value="time">{tr('定时', 'Schedule')}</option>
           <option value="webhook">Webhook</option>
+          <option value="github">GitHub</option>
+          {mail && <option value="email">{labels.email}</option>}
         </select>
       </label>
       <label>
@@ -195,7 +204,25 @@ export function RoutineForm({ tr, api, finish, fail, id, prompt }: Props & { id:
           onChange={(e) => set({ ...draft, prompt: e.target.value })}
         />
       </label>
-      {webhook ? <>
+      {trigger === 'github' ? <>
+        <label>{tr('仓库', 'Repository')}
+          <input required maxLength={160} placeholder="owner/repository" value={repo} onChange={e => setRepo(e.target.value)}/>
+        </label>
+        <label>{tr('事件', 'Event')}
+          <select value={event} onChange={e => setEvent(e.target.value)}>
+            {['issue_opened', 'issue_assigned', 'pr_opened', 'pr_merged', 'pr_closed', 'ci_failed'].map(kind =>
+              <option key={kind} value={kind}>{labels[kind]}</option>
+            )}
+          </select>
+        </label>
+      </> : trigger === 'email' ? <>
+        <label>{tr('发件人（可选）', 'Sender (optional)')}
+          <input type="email" value={sender} maxLength={160} onChange={e => setSender(e.target.value)}/>
+        </label>
+        <label>{tr('主题包含（可选）', 'Subject contains (optional)')}
+          <input value={subject} maxLength={300} onChange={e => setSubject(e.target.value)}/>
+        </label>
+      </> : webhook ? <>
         <label>
           {tr('过滤字段（可选）', 'Filter field (optional)')}
           <input value={field} maxLength={160} placeholder="build.status" onChange={e => setField(e.target.value)}/>
@@ -241,16 +268,23 @@ export function WebhookDetails({ tr, api, path, url, routine, refresh, fail }: O
 }) {
   const [key, setKey] = useState('')
   const [busy, setBusy] = useState(false)
+  const github = routine.repeat === 'github'
+  const labels = stages(tr)
   return <details onToggle={e => { if (!e.currentTarget.open) setKey('') }}>
-    <summary>Webhook</summary>
+    <summary>{labels[routine.repeat]}</summary>
     <div className={s.form}>
       <label>URL<input readOnly value={url} onFocus={e => e.currentTarget.select()}/></label>
       <button type="button" className={s.line} onClick={() => void navigator.clipboard.writeText(url).catch(fail)}>
         {tr('复制地址', 'Copy URL')}
       </button>
-      {routine.filter_field && <small>{routine.filter_field} = {JSON.stringify(routine.filter_value ?? '')}</small>}
+      {github && routine.filter_field && <a target="_blank" rel="noreferrer"
+        href={'https://github.com/' + routine.filter_field + '/settings/hooks/new'}>
+        {tr('在 GitHub 添加 Webhook', 'Add webhook on GitHub')}
+      </a>}
+      {github ? <small>{routine.filter_field} · {labels[routine.filter_value || '']}</small>
+        : routine.filter_field && <small>{routine.filter_field} = {JSON.stringify(routine.filter_value ?? '')}</small>}
       {key && <>
-        <label>Authorization<input readOnly value={'Bearer ' + key} onFocus={e => e.currentTarget.select()}/></label>
+        <label>{github ? 'Secret' : 'Authorization'}<input readOnly value={github ? key : 'Bearer ' + key} onFocus={e => e.currentTarget.select()}/></label>
         <small>{tr('密钥仅显示一次', 'Key shown once')}</small>
         <button type="button" className={s.line}
           onClick={() => void navigator.clipboard.writeText(key).catch(fail)}>

@@ -890,7 +890,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                   </small>}
                   {r.steps[0]?.name === 'routine' && (
                     <small>
-                      <Clock3 size={13} /> {r.steps.some(step => step.name === 'webhook') ? labels.webhook : labels.routine}
+                      <Clock3 size={13} /> {labels[r.steps.find(step => step.name === 'webhook')?.source || (r.steps.some(step => step.name === 'webhook') ? 'webhook' : 'routine')]}
                     </small>
                   )}
                   {r.action.computer&&getDesktopBridge()?.resident&&r.id===lastId?
@@ -990,7 +990,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                         )}
                         {r.action.data && (
                           <small>
-                            {r.action.data.repeat === 'webhook' ? labels.webhook
+                            {['webhook', 'github', 'email'].includes(r.action.data.repeat) ? labels[r.action.data.repeat]
                               : `${labels[r.action.data.repeat]} · ${r.action.data.time} · ${r.action.data.zone}`}
                           </small>
                         )}
@@ -1355,6 +1355,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                 tr={tr}
                 api={api}
                 id={id}
+                mail={info?.mail_enabled}
                 fail={fail}
                 prompt={((focus ? detail?.action.cloud : execution==='cloud' && !draft.startsWith('/cloud ')) ? '/cloud ' : '')+(focus ? detail?.prompt || '' : draft)}
                 finish={() => {
@@ -1372,10 +1373,20 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                 {info?.routines.map((r) => (
                   <div key={r.id} className={s.item}>
                     <b>{r.prompt}</b>
-                    {r.repeat === 'webhook' ? (
+                    {['webhook', 'github'].includes(r.repeat) ? (
                       <WebhookDetails tr={tr} api={api} fail={fail} refresh={updateTimeline}
                         routine={r} path={root + '/routines/' + r.id}
-                        url={resolveWttUploadUrl('/bot/webhooks/' + r.id)} />
+                        url={resolveWttUploadUrl('/bot/webhooks/' + (r.repeat === 'github' ? 'github/' : '') + r.id)} />
+                    ) : r.repeat === 'email' ? (
+                      <div className={s.form}>
+                        {r.email_address ? <>
+                          <input aria-label={labels.email} readOnly value={r.email_address} />
+                          <button className={s.line} type="button"
+                            onClick={() => void navigator.clipboard.writeText(r.email_address!).catch(fail)}>
+                            {tr('复制收件地址', 'Copy email address')}
+                          </button>
+                        </> : <small>{tr('收件未启用', 'Mail intake disabled')}</small>}
+                      </div>
                     ) : <small>{labels[r.repeat]} · {r.time} · {r.zone}</small>}
                     <div className={s.row}>
                       <small>
@@ -1385,7 +1396,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                             ? tr('已暂停', 'Paused')
                             : r.due
                               ? new Date(r.due).toLocaleString()
-                              : r.key_active ? tr('已启用', 'Enabled') : tr('待生成密钥', 'No key')}
+                              : r.key_active || r.email_address ? tr('已启用', 'Enabled') : tr('待连接', 'Not connected')}
                       </small>
                       {icon(
                         r.paused ? tr('恢复', 'Resume') : tr('暂停', 'Pause'),
@@ -1419,7 +1430,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                   <strong>{labels[detail.action.kind]} · {detail.action.team?.name||detail.action.target?.name}</strong>
                   {detail.action.kind==='desktop_tool'?<pre className={s.writePreview}>{detail.action.text}</pre>:<p>{detail.action.text||detail.action.data?.prompt}</p>}
                   {detail.action.kind==='desktop_tool'&&detail.action.args?.content!==undefined&&<pre className={s.writePreview}>{detail.action.args.content}</pre>}
-                {detail.action.data && <small>{detail.action.data.repeat === 'webhook' ? labels.webhook
+                {detail.action.data && <small>{['webhook', 'github', 'email'].includes(detail.action.data.repeat) ? labels[detail.action.data.repeat]
                   : `${labels[detail.action.data.repeat]} · ${detail.action.data.time} · ${detail.action.data.zone}`}</small>}
                   <div className={s.row}>
                     <button disabled={busy} onClick={()=>decision(detail,'cancel')}>{tr('拒绝','Decline')}</button>
