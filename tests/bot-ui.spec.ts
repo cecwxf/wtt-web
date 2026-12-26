@@ -15,7 +15,8 @@ async function prepare(page: Page, dark: boolean) {
   await page.route('**/api/wtt/**', route => {
     const path = new URL(route.request().url()).pathname
     const profile = { id: bot, name: 'Atlas', avatar: 0, model: 'flash', updated: stamp }
-    const json = path.endsWith('/bot') ? { paid: true, bots: [profile] }
+    const json = path.endsWith('/bot/directory') ? { agents: [], projects: [] }
+      : path.endsWith('/bot') ? { paid: true, bots: [profile] }
       : path.endsWith('/bot/' + bot) ? {
           profile, more: false, routines: [
             { id: 'release', repeat: 'github', prompt: 'Summarize release issues', filter_field: 'wtt/release', filter_value: 'issue_opened' },
@@ -54,6 +55,7 @@ for (const { width, height, dark } of [
     await expect(shell).toHaveCSS('height', '44px')
     if (width === 1440) await expect(page.locator('aside[data-open]')).toHaveCSS('width', '280px')
     if (width !== 360) await expect(page.locator('[data-bot-input]').locator('xpath=ancestor::section[1]').locator('header')).toHaveCSS('height','44px')
+    await page.getByRole('button', { name: 'Composer actions' }).click()
     const file = page.waitForEvent('filechooser')
     await page.getByRole('button', { name: 'Attach file' }).click()
     expect(await file).toBeTruthy()
@@ -74,16 +76,35 @@ for (const { width, height, dark } of [
       await page.getByRole('button', { name: 'Back to chat' }).click()
     }
     await page.screenshot({ path: info.outputPath('chat.png'), animations: 'disabled' })
-    await page.getByRole('button', { name: 'Routines', exact: true }).click()
+    await page.getByRole('button', { name: 'View conversation details' }).click()
+    const activity = page.getByRole('complementary', { name: 'Conversation details' })
+    await expect(activity.getByRole('button', { name: 'Bot computer' })).toBeVisible()
+    await expect(activity.getByRole('button', { name: 'Tasks', exact: true })).toBeVisible()
+    await activity.getByRole('button', { name: 'Routines', exact: false }).first().click()
     const panel = page.getByRole('complementary', { name: 'Routines' })
     await expect(panel).toHaveCSS('width', width === 360 ? '360px' : '320px')
-    await expect(panel.getByRole('navigation', { name: 'Bot panels' }).getByRole('button', { name: 'Details' })).toHaveAttribute('aria-current', 'true')
+    await expect(panel.getByRole('navigation', { name: 'Bot panels' }).getByRole('button', { name: 'Activity' })).toHaveAttribute('aria-current', 'true')
     await expect(page.getByText('Summarize release issues')).toBeVisible()
     await page.locator('summary').getByText('GitHub', { exact: true }).click()
     await expect(page.getByRole('link', { name: 'Add webhook on GitHub' })).toBeVisible()
     await page.screenshot({ path: info.outputPath('routines.png'), animations: 'disabled' })
     await panel.getByRole('button', { name: 'Library', exact: true }).click()
     await expect(page.getByRole('button', { name: 'Skills', exact: true })).toBeVisible()
+    await page.getByRole('complementary', { name: 'Workspace' }).getByRole('button',{ name:'Close', exact:true }).click()
+    await page.getByRole('button', { name: 'Share', exact:true }).click()
+    await expect(page.getByRole('button', { name: 'Copy private link' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('button', { name: 'Copy private link' })).toHaveCount(0)
+    if(width === 360) await page.getByRole('button', {name:'Bots',exact:true}).click()
+    if(width === 1440) {
+      const rail=page.getByRole('separator',{name:'Resize sidebar'})
+      await rail.focus()
+      await page.keyboard.press('ArrowRight')
+      await expect(page.locator('aside[data-open]')).toHaveCSS('width','296px')
+    }
+    await page.getByRole('button', { name: 'Connect apps', exact:true }).click()
+    const apps = page.getByRole('complementary', { name: 'Connect apps' })
+    await expect(apps.getByRole('button', { name: 'GitHub, email and webhooks' })).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
   })
 }

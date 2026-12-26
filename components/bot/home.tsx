@@ -2,7 +2,7 @@
 
 import '@fontsource-variable/inter/wght.css'
 import '@fontsource-variable/inter/wght-italic.css'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import { useSession } from 'next-auth/react'
 import dynamic from 'next/dynamic'
 import { getDesktopBridge, isDesktop } from '@/lib/desktop'
@@ -33,6 +33,8 @@ import {
   ListChecks,
   ListPlus,
   PanelsTopLeft,
+  Plug,
+  Share2,
   Sparkles,
   Clock3,
   Copy,
@@ -65,6 +67,7 @@ import Face from './face'
 import { Groups } from './groups'
 import { RoomChat, type Room } from './room'
 import { ProfileForm, RoutineForm, WebhookDetails } from './forms'
+import { ActionMenu, ResizeRail } from './navigation'
 import s from './bot.module.css'
 
 const WorkspaceTools=dynamic(()=>import('@/components/desktop/managed-agent-tools').then(m=>m.ManagedAgentTools),{ssr:false})
@@ -87,6 +90,8 @@ type Panel =
   | 'steps'
   | 'hosts'
   | 'skills'
+  | 'activity'
+  | 'apps'
   | null
 type Roster = { bots: Summary[]; paid: boolean }
 
@@ -220,6 +225,9 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
   const [expanded, expand] = useState(false)
   const [drawer, menu] = useState(false)
   const [compact, collapse] = useState(false)
+  const [rosterWidth, setRosterWidth] = useState(280)
+  const [detailWidth, setDetailWidth] = useState(320)
+  const searchBox = useRef<HTMLInputElement>(null)
   const [mode, setMode] = useState('auto')
   const [members,setMembers]=useState<string[]>([])
   const [monitor,setMonitor]=useState('0:1')
@@ -656,6 +664,8 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
     )
   }
   const headings = {
+    activity: tr('对话详情', 'Conversation details'),
+    apps: tr('连接应用', 'Connect apps'),
     tasks: tr('任务中心','Tasks'),
     live: tr('实时浏览器', 'Live browser'),
     interactive:tr('云端接管','Cloud control'),
@@ -685,7 +695,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
     workspace: '',
   }
   const agent = directory.data?.agents.find((a) => a.id === b?.agent)
-  const detailTab = panel === 'settings' || panel === 'routines' || panel === 'schedule' ? 'settings'
+  const detailTab = panel === 'activity' || panel === 'settings' || panel === 'routines' || panel === 'schedule' ? 'activity'
     : panel === 'work' || panel === 'skills' || panel === 'file' ? 'work'
     : panel === 'interactive' || panel === 'computer' || panel === 'hosts' || panel === 'live' ? 'computer' : null
   const compactComposer = !draft && !owner && !live && !refs.length && !reading && !goal
@@ -711,9 +721,25 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
       {child}
     </button>
   )
+  function panelTabs(tab: 'activity' | 'work' | 'computer') {
+    return <nav className={s.detailNav} aria-label={tr('Bot 面板', 'Bot panels')}>
+      <button type="button" aria-current={tab !== 'work'} onClick={() => open('activity')}>{tr('动态', 'Activity')}</button>
+      <button type="button" aria-current={tab === 'work'} onClick={() => open('work')}>{tr('资料库', 'Library')}</button>
+    </nav>
+  }
+  const openingComputer = () => open(canBrowse ? 'live' : 'interactive')
+  async function copyPrivateLink() {
+    const url = new URL(location.pathname, location.origin)
+    url.searchParams.set('bot', '1')
+    url.searchParams.set('bot_id', id)
+    try { await navigator.clipboard.writeText(url.href); warn(tr('已复制私有链接','Private link copied')) }
+    catch (error) { fail(error) }
+  }
+  const detailButton = () => open(detailTab ? null : 'activity')
   return (
     <main
       className={s.app}
+      style={{ '--roster-width': rosterWidth + 'px', '--detail-width': detailWidth + 'px' } as CSSProperties}
       data-folded={compact}
       data-panel={!!panel}
       onKeyDown={(e) => {
@@ -721,11 +747,32 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
           open(null)
           menu(false)
         }
+        if (e.nativeEvent.isComposing || !(e.metaKey || e.ctrlKey)) return
+        const key = e.key.toLowerCase()
+        if (key === 'b' && !e.shiftKey) {
+          e.preventDefault()
+          if (e.altKey) { if (b && !room) detailButton() }
+          else if (matchMedia('(min-width: 761px)').matches) {
+            if (panel && matchMedia('(max-width: 1160px)').matches) { open(null); collapse(false) }
+            else collapse(value => !value)
+          }
+        } else if ((key === 'k' && !e.shiftKey) || (key === 'f' && e.shiftKey)) {
+          e.preventDefault()
+          open(null)
+          collapse(false)
+          if (matchMedia('(max-width: 760px)').matches) menu(true)
+          requestAnimationFrame(() => searchBox.current?.focus())
+        } else if (key === 'n' && !e.altKey && !busy) {
+          e.preventDefault()
+          if (!e.shiftKey || (!autoRun && !owner)) open(e.shiftKey ? 'newGroup' : 'new')
+        } else if (key === 'i' && !e.shiftKey && !e.altKey) {
+          e.preventDefault()
+          composer.current?.focus()
+        }
       }}
     >
       <aside className={s.roster} data-open={drawer}>
         <header>
-          {icon(tr('返回 WTT', 'Back to WTT'), <ArrowLeft />, exit)}
           <strong className={s.brand}><BotIcon size={17} /> WTT Bot</strong>
           {icon(headings.new, <Plus />, () => open('new'))}
           <span className={s.mobile}>{icon(tr('返回聊天', 'Back to chat'), <X />, () => menu(false))}</span>
@@ -734,6 +781,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
           <Search size={15} aria-hidden />
           <input
             className={s.search}
+            ref={searchBox}
             type="search"
             aria-label={headings.search}
             placeholder={headings.search}
@@ -762,7 +810,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                 disabled={busy}
                 onClick={() => choose(item.id)}
               >
-                <Face index={item.avatar} status={item.status} title={labels[item.status || '']} />
+                <Face index={item.avatar} status={item.status} size={36} title={labels[item.status || '']} />
                 <span>
                   <b>{item.name}</b>
                   <small>
@@ -780,13 +828,25 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
               </button>
             ))}
         </nav>
+        <div className={s.rosterFooter}>
+          <ActionMenu label={tr('账号菜单','Account menu')} trigger={<BotIcon size={17}/>}>
+            {close => <>
+              <button type="button" onClick={() => {close();exit()}}><ArrowLeft size={15}/>{tr('返回 WTT','Back to WTT')}</button>
+              <button type="button" disabled={!b} onClick={() => {close();open('settings')}}><Settings2 size={15}/>{headings.settings}</button>
+            </>}
+          </ActionMenu>
+          <button type="button" className={s.line} disabled={!b || !!room} onClick={() => open('apps')}>
+            <Plug size={16}/>{headings.apps}
+          </button>
+        </div>
+        <ResizeRail label={tr('调整侧边栏大小','Resize sidebar')} width={rosterWidth} side="left" max={360} onWidth={setRosterWidth}/>
       </aside>
       {room ? <RoomChat key={room} room={room} bots={bots} token={token} api={api} tr={tr}
         back={() => { setRoom(''); open('groups'); void rooms.mutate() }} /> :
       <section className={s.chat}>
         <header>
           <span className={s.fold}>{icon(tr('切换侧栏', 'Toggle sidebar'), <PanelLeft />, () => {
-            if (panel && (matchMedia('(max-width: 1020px)').matches ||
+            if (panel && (matchMedia('(max-width: 1160px)').matches ||
                 ((panel === 'live' || panel === 'interactive') && matchMedia('(max-width: 1240px)').matches))) {
               open(null)
               collapse(false)
@@ -794,7 +854,8 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
           })}</span>
           <span className={s.mobile}>{icon(tr('Bot 名册', 'Bots'), <Menu />, () => menu(true))}</span>
           {b && (
-            <button className={s.identity} onClick={() => open('settings')}>
+            <button className={s.identity} aria-label={tr('查看对话详情','View conversation details')}
+              aria-expanded={!!detailTab} title={tr('查看对话详情','View conversation details')} onClick={detailButton}>
               <Face
                 index={b.avatar}
                 size={28}
@@ -808,22 +869,12 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
             </button>
           )}
           {id&&getDesktopBridge()?.resident&&<ResidentStatus key={id} bot={id} tr={tr} show={()=>open('computer')}/>}
-          {icon(headings.tasks,<ListChecks/>,()=>open(panel==='tasks'?null:'tasks'),panel==='tasks')}
-          {canBrowse &&
-            icon(headings.live, <PanelsTopLeft />, () => open(panel === 'live' ? null : 'live'), panel === 'live', !!running)}
-          {icon(headings.work, <Laptop />, () => open(panel === 'work' ? null : 'work'), panel === 'work')}
-          {b && icon(
-            headings.routines,
-            <CalendarClock />,
-            () => open(panel === 'routines' ? null : 'routines'),
-            panel === 'routines',
-          )}
-          {icon(
-            headings.settings,
-            <Settings2 />,
-            () => open(panel === 'settings' ? null : 'settings'),
-            panel === 'settings',
-          )}
+          {b && !!running && icon(headings.live,<PanelsTopLeft/>,openingComputer,panel==='live',true)}
+          {b && <ActionMenu label={tr('分享','Share')} trigger={<Share2 size={17}/>}>
+            {close => <button type="button" onClick={() => {close();void copyPrivateLink()}}>
+              <Copy size={15}/>{tr('复制私有链接','Copy private link')}
+            </button>}
+          </ActionMenu>}
         </header>
         <div
           ref={scroll}
@@ -1205,9 +1256,19 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                       <option value="ask">{tr('需要授权','Ask each time')}</option>
                     </select>
                   </label>}
-                {execution !== 'agent' && execution!=='cloud' && <span className={s.attach} onMouseDown={e => e.preventDefault()}>
-                  {icon(tr('添加附件', 'Attach file'), <Plus />, () => file.current?.click(),reading)}
-                </span>}
+                <span className={s.attach} onMouseDown={e => { if ((e.target as HTMLElement).closest('button[aria-expanded]')) e.preventDefault() }}>
+                  <ActionMenu label={tr('输入框操作','Composer actions')} trigger={<Plus size={18}/>}>
+                    {close => <>
+                      {execution!=='agent'&&execution!=='cloud'&&<button type="button" disabled={reading} onClick={() => {close();file.current?.click()}}>
+                        <Paperclip size={15}/>{tr('添加附件','Attach file')}
+                      </button>}
+                      {b?.knowledge&&!goal&&!['agent','cloud'].includes(execution)&&<button type="button" onClick={() => {close();setLibrary(true)}}>
+                        <FileText size={15}/>{tr('个人知识库','Knowledge base')}
+                      </button>}
+                      <button type="button" onClick={() => {close();open('skills')}}><Bookmark size={15}/>{headings.skills}</button>
+                    </>}
+                  </ActionMenu>
+                </span>
                 {b?.knowledge&&!goal&&!['agent','cloud'].includes(execution)&&icon(tr('个人知识库','Knowledge base'),<FileText/>,()=>setLibrary(!library),pickSource)}
                 {!live&&<label className={s.mode} title={tr('本次任务通知','Task notification')}>
                   <Bell size={15}/>{notify==='wechat'?tr('微信','WeChat'):notify==='feishu'?tr('飞书','Feishu'):null}
@@ -1288,11 +1349,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
           {icon(tr('切换全屏','Toggle full screen'),expanded?<Minimize2/>:<Maximize2/>,()=>expand(!expanded))}
           {icon(owner?tr('收起浏览器','Hide browser'):tr('关闭','Close'),<X/>,()=>open(null))}
         </header>
-        <nav className={s.detailNav} aria-label={tr('Bot 面板', 'Bot panels')}>
-          <button type="button" onClick={() => open('settings')}>{tr('详情', 'Details')}</button>
-          <button type="button" onClick={() => open('work')}>{tr('资料', 'Library')}</button>
-          <button type="button" aria-current="true" onClick={() => open('live')}>{tr('电脑', 'Computer')}</button>
-        </nav>
+        {panelTabs('computer')}
         <section className={s.live}>
           <LiveBrowser key={runtime+(key||'')} id={runtime} tr={tr} api={api}
             refresh={async()=>{await Promise.all([mutate(['bot',token,runtime]),updateRoster()])}}
@@ -1313,26 +1370,53 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
             onActivity={(rid,goal,activity)=>setBrowserState(prev=>({...prev,[rid]:{goal,activity}}))}
             onResult={(rid,answer)=>setLocalResults(prev=>({...prev,[rid]:answer}))} />
         </section>
+        {!expanded && <ResizeRail label={tr('调整详情面板大小','Resize details panel')} width={detailWidth} side="right" max={520} onWidth={setDetailWidth}/>}
       </aside>})}
       {panel && panel!=='live' && (
         <aside className={s.panel} data-large={expanded} data-live={panel==='interactive'||undefined} aria-label={headings[panel]}>
           <header>
             {panel === 'newGroup' && icon(headings.groups, <ArrowLeft/>, () => open('groups'))}
-            {(panel === 'schedule' || panel === 'file' || panel === 'skills') && icon(
-              tr('返回', 'Back'), <ArrowLeft/>, () => open(panel === 'schedule' ? 'routines' : 'work')
+            {((detailTab && panel !== 'activity' && panel !== 'work') || panel === 'tasks') && icon(
+              tr('返回', 'Back'), <ArrowLeft/>, () => open(panel === 'schedule' ? 'routines'
+                : panel === 'file' || panel === 'skills' ? 'work' : 'activity')
             )}
             <strong>{headings[panel]}</strong>
+            {panel === 'activity' && b && icon(tr('管理 Bot','Manage Bot'), <Settings2/>, () => open('settings'))}
             {icon(tr('切换全屏', 'Toggle full screen'), expanded ? <Minimize2 /> : <Maximize2 />, () =>
               expand(!expanded),
             )}
             {icon(tr('关闭', 'Close'), <X />, () => open(null))}
           </header>
-          {detailTab && b && <nav className={s.detailNav} aria-label={tr('Bot 面板', 'Bot panels')}>
-            <button type="button" aria-current={detailTab === 'settings'} onClick={() => open('settings')}>{tr('详情', 'Details')}</button>
-            <button type="button" aria-current={detailTab === 'work'} onClick={() => open('work')}>{tr('资料', 'Library')}</button>
-            <button type="button" aria-current={detailTab === 'computer'} onClick={() => open(canBrowse ? 'live' : 'interactive')}>{tr('电脑', 'Computer')}</button>
-          </nav>}
+          {detailTab && b && panelTabs(detailTab)}
           <section>
+            {panel === 'activity' && b && <>
+              <div className={s.detailProfile}><Face index={b.avatar} status={last?.status} size={42}/>
+                <div><strong>{b.name}</strong><small>{b.role || ('DeepSeek · ' + (b.model === 'pro' ? 'Pro' : 'Flash'))}</small></div>
+              </div>
+              <div className={s.detailSection}>
+                <small>{headings.routines}</small>
+                <button type="button" className={s.line} onClick={() => open('routines')}>
+                  <CalendarClock size={16}/><span>{headings.routines}</span><small>{info?.routines.length ?? 0}</small><ChevronRight size={15}/>
+                </button>
+                {info?.routines.slice(0,3).map(routine => <button type="button" key={routine.id} className={s.line} onClick={() => open('routines')}>
+                  <span><b>{routine.prompt}</b><small>{routine.paused ? tr('已暂停','Paused') : labels[routine.repeat] || routine.repeat}</small></span>
+                </button>)}
+              </div>
+              <div className={s.detailSection}>
+                <small>{tr('电脑','Computer')}</small>
+                <button type="button" className={s.line} onClick={openingComputer}>
+                  <Laptop size={16}/><span>{tr('Bot 的电脑','Bot computer')}</span><ChevronRight size={15}/>
+                </button>
+                {getDesktopBridge()?.computer && <button type="button" className={s.line} onClick={() => open('computer')}>
+                  <PanelsTopLeft size={16}/><span>{headings.computer}</span><ChevronRight size={15}/>
+                </button>}
+              </div>
+              <div className={s.detailSection}>
+                <button type="button" className={s.line} onClick={() => open('tasks')}>
+                  <ListChecks size={16}/><span>{headings.tasks}</span><ChevronRight size={15}/>
+                </button>
+              </div>
+            </>}
             {(panel === 'groups' || panel === 'newGroup') && <Groups key={panel} tr={tr}
               creating={panel === 'newGroup'} onNew={() => open('newGroup')} onNewBot={() => open('new')}
               bots={bots} rooms={rooms.data || []} api={api} roomError={rooms.error?.message}
@@ -1347,10 +1431,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                   choose(job.bot_id);open('interactive')
                 }else visitJob(job.bot_id,job.id,!!job.file)
               }}/>}
-            {panel==='settings'&&b&&<button type="button" className={s.line} onClick={() => open('routines')}>
-              <CalendarClock size={17}/>{headings.routines}<ChevronRight size={14}/>
-            </button>}
-            {panel==='settings'&&b&&<fieldset className={s.remoteSettings} disabled={busy}>
+            {panel==='apps'&&b&&<fieldset className={s.remoteSettings} disabled={busy}>
               <legend>{tr('允许私聊下发和停止任务','Private chat · run and stop tasks')}</legend>
               {(['wechat','feishu'] as const).map(channel=><label className={s.check} key={channel}>
                 <input type="checkbox" checked={!!info?.remote?.includes(channel)} onChange={e=>{
@@ -1362,6 +1443,14 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                 {savingChannel===channel&&<small role="status">{tr('保存中','Saving')}</small>}
               </label>)}
             </fieldset>}
+            {panel === 'apps' && b && <>
+              <button type="button" className={s.line} onClick={() => open('skills')}>
+                <Bookmark size={16}/>{headings.skills}<ChevronRight size={15}/>
+              </button>
+              <button type="button" className={s.line} onClick={() => open('routines')}>
+                <CalendarClock size={16}/>{tr('GitHub、邮件与 Webhook','GitHub, email and webhooks')}<ChevronRight size={15}/>
+              </button>
+            </>}
             {(panel === 'new' || (panel === 'settings' && b)) && (
               <ProfileForm
                 key={panel + id}
@@ -1651,6 +1740,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
               </>
             )}
           </section>
+          {!expanded && <ResizeRail label={tr('调整详情面板大小','Resize details panel')} width={detailWidth} side="right" max={520} onWidth={setDetailWidth}/>}
         </aside>
       )}
       {problem && (

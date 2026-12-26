@@ -178,11 +178,64 @@
   min-height: 0;
 }
 .roster {
+  position: relative;
   width: var(--roster-width);
   flex: none;
   background: var(--side);
   border-right: 1px solid var(--line);
 }
+.rosterFooter {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  padding: 6px 9px max(9px, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+}
+.app .rosterFooter .line { padding: 6px 8px; min-height: 34px; font-size: 13px; }
+.actionMenu { position: relative; display: flex; flex: none; align-items: center; }
+.actionMenu[data-open='true'] > button { background: var(--hover); }
+.menuContent {
+  position: absolute;
+  inset-block-start: calc(100% + 4px);
+  inset-inline-end: 0;
+  z-index: 8;
+  width: max-content;
+  min-width: 158px;
+  max-width: min(240px, calc(100vw - 24px));
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--field);
+  box-shadow: var(--shadow);
+}
+.attach .menuContent, .rosterFooter .menuContent {
+  inset-block: auto calc(100% + 4px);
+  inset-inline: 0 auto;
+}
+.app .menuContent button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  min-height: 33px;
+  border-radius: 5px;
+  font-size: 13px;
+  text-align: left;
+}
+.app .menuContent button:hover:not(:disabled) { background: var(--hover); }
+.resizeRail {
+  position: absolute;
+  inset-block: 0;
+  width: 7px;
+  z-index: 7;
+  cursor: col-resize;
+  touch-action: none;
+}
+.resizeRail[data-edge='left'] { inset-inline-end: -4px; }
+.resizeRail[data-edge='right'] { inset-inline-start: -4px; }
+.resizeRail:hover, .resizeRail:focus-visible { box-shadow: inset 3px 0 var(--accent); }
 .roster header {
   padding: 0 13px;
   border-bottom-color: transparent;
@@ -898,12 +951,19 @@
   opacity: 1;
 }
 .panel {
+  position: relative;
   width: var(--detail-width);
   flex: none;
   border-left: 1px solid var(--line);
   background: var(--field);
   z-index: 5;
 }
+.detailProfile { display: flex; align-items: center; gap: 9px; margin: 3px 0 12px; }
+.detailProfile small { overflow-wrap: anywhere; }
+.detailSection { padding: 8px 0; border-top: 1px solid var(--line); }
+.detailSection > small { padding-inline: 8px; }
+.detailSection .line > span { flex: 1; min-width: 0; }
+.detailSection .line b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .detailNav {
   flex: none;
   display: flex;
@@ -937,7 +997,7 @@
 .panel[data-live='true'] { animation: none; }
 .app .panel[data-hidden='true'] {display:none}
 @media(min-width:761px) {
-  .panel[data-live='true'][data-large='false'] { width: clamp(320px, 40%, 640px); }
+  .panel[data-live='true'][data-large='false'] { width: min(var(--detail-width), 55%); }
 }
 @media(max-width:1240px) {
   .app:has(.panel[data-live='true'][data-hidden='false']) .roster { display:none; }
@@ -1108,12 +1168,13 @@
 .mobile {
   display: none;
 }
-@media (max-width: 1020px) {
+@media (max-width: 1160px) {
   .app[data-panel='true'] .roster { display: none; }
   .app[data-panel='true'] .stream { padding-inline: 16px; }
   .app[data-panel='true'] .chat footer { padding-inline: 14px; }
 }
 @media (max-width: 760px) {
+  .resizeRail { display: none; }
   .roster {
     display: none;
   }
