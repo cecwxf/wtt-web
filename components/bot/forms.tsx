@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Check, Copy, ExternalLink, KeyRound, Trash2 } from 'lucide-react'
+import useSWR from 'swr'
 import { Api, Directory, Profile, Routine, Schedule, Tr, stages } from './model'
 import Face, { FacePicker } from './face'
 import s from './bot.module.css'
@@ -175,6 +176,11 @@ export function RoutineForm({ tr, api, finish, fail, id, prompt, mail }: Props &
   const [repo, setRepo] = useState('')
   const [event, setEvent] = useState('pr_ci')
   const [feishu, setFeishu] = useState(false)
+  const [privateRepo, setPrivateRepo] = useState(false)
+  const [connectURL,setConnectURL] = useState('')
+  const githubApp=useSWR<{available:boolean;connected:boolean;install_url:string}>(
+    trigger==='github'?['routine-github-app',api]:null,()=>api('/apps/github-private/status'),
+    {refreshInterval:connectURL?4000:0,revalidateOnFocus:true})
   const [sender, setSender] = useState('')
   const [subject, setSubject] = useState('')
   return (
@@ -186,6 +192,7 @@ export function RoutineForm({ tr, api, finish, fail, id, prompt, mail }: Props &
         try {
           await api('/' + id + '/routines', 'POST', webhook
             ? { repeat: trigger, prompt: draft.prompt.trim(), notify: trigger === 'github' && feishu ? 'feishu' : '',
+                github_private: trigger==='github' && privateRepo && !event.startsWith('issue_'),
                 filter_field: trigger === 'github' ? repo.trim() : trigger === 'email' ? sender.trim() : field.trim(),
                 filter_value: trigger === 'github' ? event : trigger === 'email' ? subject : field.trim() ? value : '' }
             : { ...draft, prompt: (target ? '/'+target+' ' : '') + draft.prompt.trim() })
@@ -231,6 +238,29 @@ export function RoutineForm({ tr, api, finish, fail, id, prompt, mail }: Props &
         <label className={s.check}><input type="checkbox" checked={feishu} onChange={e=>setFeishu(e.target.checked)}/>
           {tr('发送到已绑定的飞书私聊','Notify my connected Feishu chat')}
         </label>
+        {!event.startsWith('issue_')&&<>
+          <label className={s.check}><input type="checkbox" disabled={!githubApp.data?.available}
+            checked={privateRepo} onChange={e=>setPrivateRepo(e.target.checked)}/>
+            {tr('读取授权仓库的 PR diff 和 CI 日志片段','Read PR patches and CI log excerpts from authorized repos')}
+          </label>
+          {!githubApp.data?.available?<small>{tr('GitHub App 尚未配置','GitHub App not configured')}</small>:privateRepo&&<>
+            {!githubApp.data.connected&&<a className={s.sourceLink} href={githubApp.data.install_url} target="_blank" rel="noreferrer">
+              <ExternalLink size={14}/>{tr('在 GitHub 安装并选择仓库','Install on GitHub and choose repositories')}</a>}
+            <button type="button" className={s.line} disabled={busy} onClick={async()=>{
+              pending(true)
+              try{
+                const data=await api<{url:string}>('/apps/github-private','POST',{})
+                const url=new URL(data.url)
+                if(url.origin!=='https://www.ultraspace.ai'||url.pathname!=='/api/bot-oauth/github-private/start')throw Error('Invalid authorization URL')
+                setConnectURL(url.href)
+                window.open(url.href,'_blank','noopener,noreferrer')
+              }catch(e){fail(e)}finally{pending(false)}
+            }}><KeyRound size={14}/>{githubApp.data.connected?tr('重新授权 GitHub App','Reconnect GitHub App'):tr('授权 GitHub App','Authorize GitHub App')}</button>
+            {connectURL&&!githubApp.data.connected&&<a href={connectURL} target="_blank" rel="noreferrer">{tr('继续在浏览器授权','Continue in browser')}</a>}
+            <small>{tr('必要片段会发给 WTT 配置的模型分析；飞书只收状态和链接。',
+              'Selected excerpts go to the configured AI model. Feishu receives status and links only.')}</small>
+          </>}
+        </>}
       </> : trigger === 'email' ? <>
         <label>{tr('发件人（可选）', 'Sender (optional)')}
           <input type="email" value={sender} maxLength={160} onChange={e => setSender(e.target.value)}/>

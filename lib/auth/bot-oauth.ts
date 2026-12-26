@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server'
 
 export const BOT_APPS = [
-  'github', 'gmail', 'google-drive', 'google-calendar', 'slack', 'microsoft-365',
+  'github', 'github-private', 'gmail', 'google-drive', 'google-calendar', 'slack', 'microsoft-365',
 ] as const
 const GOOGLE_APPS = ['gmail', 'google-drive', 'google-calendar']
 const WTT = 'https://www.waxbyte.com'
