@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Trash2 } from 'lucide-react'
-import { Api, Directory, Profile, Schedule, Tr, stages } from './model'
+import { Api, Directory, Profile, Routine, Schedule, Tr, stages } from './model'
 import Face from './face'
 import s from './bot.module.css'
 
@@ -156,6 +156,9 @@ export function RoutineForm({ tr, api, finish, fail, id, prompt }: Props & { id:
   })
   const [busy, pending] = useState(false)
   const labels = stages(tr)
+  const [webhook, setWebhook] = useState(false)
+  const [field, setField] = useState('')
+  const [value, setValue] = useState('')
   return (
     <form
       className={s.form}
@@ -163,7 +166,9 @@ export function RoutineForm({ tr, api, finish, fail, id, prompt }: Props & { id:
         e.preventDefault()
         pending(true)
         try {
-          await api('/' + id + '/routines', 'POST', {...draft, prompt: (cloud ? '/cloud ' : '') + draft.prompt.trim()})
+          await api('/' + id + '/routines', 'POST', webhook
+            ? { repeat: 'webhook', prompt: draft.prompt.trim(), filter_field: field.trim(), filter_value: field.trim() ? value : '' }
+            : { ...draft, prompt: (cloud ? '/cloud ' : '') + draft.prompt.trim() })
           finish()
         } catch (err) {
           fail(err)
@@ -173,16 +178,33 @@ export function RoutineForm({ tr, api, finish, fail, id, prompt }: Props & { id:
       }}
     >
       <label>
+        {tr('触发方式', 'Trigger')}
+        <select value={webhook ? 'webhook' : 'time'} onChange={e => setWebhook(e.target.value === 'webhook')}>
+          <option value="time">{tr('定时', 'Schedule')}</option>
+          <option value="webhook">Webhook</option>
+        </select>
+      </label>
+      <label>
         {tr('任务', 'Task')}
         <textarea
           rows={5}
           required
-          maxLength={cloud?1200:3000}
+          maxLength={!webhook && cloud ? 1200 : 3000}
           autoFocus
           value={draft.prompt}
           onChange={(e) => set({ ...draft, prompt: e.target.value })}
         />
       </label>
+      {webhook ? <>
+        <label>
+          {tr('过滤字段（可选）', 'Filter field (optional)')}
+          <input value={field} maxLength={160} placeholder="build.status" onChange={e => setField(e.target.value)}/>
+        </label>
+        {field.trim() && <label>
+          {tr('匹配值', 'Expected value')}
+          <input value={value} maxLength={300} onChange={e => setValue(e.target.value)}/>
+        </label>}
+      </> : <>
       <label>
         <input type="checkbox" checked={cloud} onChange={e=>setCloud(e.target.checked)}/>
         {tr('云浏览器 · 只读公开网页','Cloud browser · Public pages only')}
@@ -206,9 +228,46 @@ export function RoutineForm({ tr, api, finish, fail, id, prompt }: Props & { id:
           onChange={(e) => set({ ...draft, time: e.target.value })}
         />
       </label>
+      </>}
       <button disabled={busy || !draft.prompt.trim()} className={s.primary}>
         {tr('创建例行任务', 'Create routine')}
       </button>
     </form>
   )
+}
+
+export function WebhookDetails({ tr, api, path, url, routine, refresh, fail }: Omit<Props, 'finish'> & {
+  path: string; url: string; routine: Routine; refresh: () => Promise<unknown>
+}) {
+  const [key, setKey] = useState('')
+  const [busy, setBusy] = useState(false)
+  return <details onToggle={e => { if (!e.currentTarget.open) setKey('') }}>
+    <summary>Webhook</summary>
+    <div className={s.form}>
+      <label>URL<input readOnly value={url} onFocus={e => e.currentTarget.select()}/></label>
+      <button type="button" className={s.line} onClick={() => void navigator.clipboard.writeText(url).catch(fail)}>
+        {tr('复制地址', 'Copy URL')}
+      </button>
+      {routine.filter_field && <small>{routine.filter_field} = {JSON.stringify(routine.filter_value ?? '')}</small>}
+      {key && <>
+        <label>Authorization<input readOnly value={'Bearer ' + key} onFocus={e => e.currentTarget.select()}/></label>
+        <small>{tr('密钥仅显示一次', 'Key shown once')}</small>
+        <button type="button" className={s.line}
+          onClick={() => void navigator.clipboard.writeText(key).catch(fail)}>
+          {tr('复制密钥', 'Copy key')}
+        </button>
+      </>}
+      <button type="button" className={s.line} disabled={busy} onClick={async () => {
+        if ((routine.key_active || key) &&
+            !confirm(tr('更换后旧密钥将立即失效。继续？', 'The old key will stop working immediately. Continue?'))) return
+        setBusy(true)
+        try {
+          const data = await api<{ key: string }>(path + '/rotate', 'POST')
+          setKey(data.key)
+          await refresh()
+        } catch (e) { fail(e) }
+        finally { setBusy(false) }
+      }}>{routine.key_active ? tr('更换密钥', 'Rotate key') : tr('生成密钥', 'Generate key')}</button>
+    </div>
+  </details>
 }

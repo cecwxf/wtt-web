@@ -54,14 +54,14 @@ import {
   Minimize2,
   RotateCw,
 } from 'lucide-react'
-import { CLIENT_WTT_API_BASE } from '@/lib/api/base-url'
+import { CLIENT_WTT_API_BASE, resolveWttUploadUrl } from '@/lib/api/base-url'
 import { useI18n } from '@/lib/i18n-provider'
 import { withoutChatPassword } from './private-login'
 import { active, Api, clock, Directory, Profile, Run, stages, Summary, Timeline, Tr } from './model'
 import Face from './face'
 import { Groups } from './groups'
 import { RoomChat, type Room } from './room'
-import { ProfileForm, RoutineForm } from './forms'
+import { ProfileForm, RoutineForm, WebhookDetails } from './forms'
 import s from './bot.module.css'
 
 const WorkspaceTools=dynamic(()=>import('@/components/desktop/managed-agent-tools').then(m=>m.ManagedAgentTools),{ssr:false})
@@ -851,7 +851,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
               <div className={s.shortcuts}>
                 <button onClick={() => { write(tr('生成一份 Markdown 文档：', 'Create a Markdown document: ')); composer.current?.focus() }}><FileText size={15}/>{tr('写文档', 'Write')}</button>
                 <button onClick={() => file.current?.click()}><Paperclip size={15}/>{tr('分析文件', 'Analyze')}</button>
-                <button onClick={() => open('schedule')}><CalendarClock size={15}/>{tr('定时任务', 'Schedule')}</button>
+                <button onClick={() => open('schedule')}><CalendarClock size={15}/>{tr('例行任务', 'Routine')}</button>
               </div>
             </div>
           )}
@@ -890,7 +890,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                   </small>}
                   {r.steps[0]?.name === 'routine' && (
                     <small>
-                      <Clock3 size={13} /> {labels.routine}
+                      <Clock3 size={13} /> {r.steps.some(step => step.name === 'webhook') ? labels.webhook : labels.routine}
                     </small>
                   )}
                   {r.action.computer&&getDesktopBridge()?.resident&&r.id===lastId?
@@ -990,7 +990,8 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                         )}
                         {r.action.data && (
                           <small>
-                            {labels[r.action.data.repeat]} · {r.action.data.time} · {r.action.data.zone}
+                            {r.action.data.repeat === 'webhook' ? labels.webhook
+                              : `${labels[r.action.data.repeat]} · ${r.action.data.time} · ${r.action.data.zone}`}
                           </small>
                         )}
                         {r.action.kind==='desktop_tool'?<pre className={s.writePreview}>{r.action.text}</pre>:<p>{r.action.text || r.action.data?.prompt}</p>}
@@ -1371,16 +1372,20 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                 {info?.routines.map((r) => (
                   <div key={r.id} className={s.item}>
                     <b>{r.prompt}</b>
-                    <small>
-                      {labels[r.repeat]} · {r.time} · {r.zone}
-                    </small>
+                    {r.repeat === 'webhook' ? (
+                      <WebhookDetails tr={tr} api={api} fail={fail} refresh={updateTimeline}
+                        routine={r} path={root + '/routines/' + r.id}
+                        url={resolveWttUploadUrl('/bot/webhooks/' + r.id)} />
+                    ) : <small>{labels[r.repeat]} · {r.time} · {r.zone}</small>}
                     <div className={s.row}>
                       <small>
                         {r.error
                           ? labels[r.error] || r.error
                           : r.paused
                             ? tr('已暂停', 'Paused')
-                            : new Date(r.due).toLocaleString()}
+                            : r.due
+                              ? new Date(r.due).toLocaleString()
+                              : r.key_active ? tr('已启用', 'Enabled') : tr('待生成密钥', 'No key')}
                       </small>
                       {icon(
                         r.paused ? tr('恢复', 'Resume') : tr('暂停', 'Pause'),
@@ -1414,7 +1419,8 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                   <strong>{labels[detail.action.kind]} · {detail.action.team?.name||detail.action.target?.name}</strong>
                   {detail.action.kind==='desktop_tool'?<pre className={s.writePreview}>{detail.action.text}</pre>:<p>{detail.action.text||detail.action.data?.prompt}</p>}
                   {detail.action.kind==='desktop_tool'&&detail.action.args?.content!==undefined&&<pre className={s.writePreview}>{detail.action.args.content}</pre>}
-                  {detail.action.data&&<small>{labels[detail.action.data.repeat]} · {detail.action.data.time} · {detail.action.data.zone}</small>}
+                {detail.action.data && <small>{detail.action.data.repeat === 'webhook' ? labels.webhook
+                  : `${labels[detail.action.data.repeat]} · ${detail.action.data.time} · ${detail.action.data.zone}`}</small>}
                   <div className={s.row}>
                     <button disabled={busy} onClick={()=>decision(detail,'cancel')}>{tr('拒绝','Decline')}</button>
                     <button disabled={busy||reviewId===detail.id} className={s.primary} onClick={()=>decision(detail,'approve')}>{detail.action.kind==='desktop_tool'?tr('在本机确认','Review on desktop'):tr('批准','Approve')}</button>

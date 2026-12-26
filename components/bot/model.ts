@@ -16,7 +16,11 @@ export type Summary = Pick<Profile, 'id' | 'name' | 'role' | 'avatar'> & {
   unread: boolean
   updated: string
 }
-export type Schedule = { time: string; zone: string; repeat: string; prompt: string }
+export type Schedule = {
+  time: string; zone: string; repeat: string; prompt: string
+  filter_field?: string; filter_value?: string
+}
+export type Routine = Schedule & { id: string; due: string | null; paused: boolean; error: string; key_active?: boolean }
 export type Run = {
   id: string
   prompt: string
@@ -65,7 +69,7 @@ export type Timeline = {
   profile: Profile
   runs: Run[]
   more: boolean
-  routines: (Schedule & { id: string; due: string; paused: boolean; error: string })[]
+  routines: Routine[]
 }
 export type Agent = { id: string; name: string; host: string; adapter: string; projects: boolean }
 export type Directory = { agents: Agent[]; projects: { id: string; name: string }[] }
@@ -122,6 +126,7 @@ export const stages = (tr: Tr): Record<string, string> => ({
   failed: tr('未完成', 'Failed'),
   cancelled: tr('已停止', 'Stopped'),
   routine: tr('例行任务', 'Routine'),
+  webhook: 'Webhook',
   form_plan: tr('分析表单', 'Review form'),
   computer_plan:tr('规划本机操作','Planning on Mac'),
   computer_review:tr('等待确认','Awaiting review'),
