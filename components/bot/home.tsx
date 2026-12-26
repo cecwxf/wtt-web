@@ -805,7 +805,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
           {canBrowse &&
             icon(headings.live, <PanelsTopLeft />, () => open(panel === 'live' ? null : 'live'), panel === 'live')}
           {icon(headings.work, <Laptop />, () => open(panel === 'work' ? null : 'work'), panel === 'work')}
-          {icon(
+          {b && icon(
             headings.routines,
             <CalendarClock />,
             () => open(panel === 'routines' ? null : 'routines'),
@@ -851,7 +851,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
               <div className={s.shortcuts}>
                 <button onClick={() => { write(tr('生成一份 Markdown 文档：', 'Create a Markdown document: ')); composer.current?.focus() }}><FileText size={15}/>{tr('写文档', 'Write')}</button>
                 <button onClick={() => file.current?.click()}><Paperclip size={15}/>{tr('分析文件', 'Analyze')}</button>
-                <button onClick={() => open('schedule')}><CalendarClock size={15}/>{tr('例行任务', 'Routine')}</button>
+                <button disabled={!b} onClick={() => open('schedule')}><CalendarClock size={15}/>{tr('例行任务', 'Routine')}</button>
               </div>
             </div>
           )}
@@ -1350,7 +1350,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                 }}
               />
             )}
-            {panel === 'schedule' && (
+            {panel === 'schedule' && b && (
               <RoutineForm
                 tr={tr}
                 api={api}
