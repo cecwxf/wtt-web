@@ -29,6 +29,7 @@ export type Run = {
   id: string
   request_id?:string
   reaction?:string
+  quote?:{id:string;text:string}
   prompt: string
   answer: string
   status: string

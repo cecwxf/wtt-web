@@ -211,6 +211,7 @@ interface WttDesktopBridge {
   visualWorkspace?:boolean
   resident?: <T>(bot:string,op:string,args?:unknown)=>Promise<T>
   botDevice?:()=>Promise<string|null>
+  openBotWindow?:(id:string)=>Promise<void>
   synthesizeSpeech?:(text:string,voice:string,rate:number)=>Promise<Uint8Array>
   sshCommands?:boolean
   revokeBotAccess?:(bot:string)=>Promise<void>
@@ -292,6 +293,7 @@ interface WttDesktopBridge {
 declare global {
   interface Window {
     wttDesktop?: WttDesktopBridge;
+    wttBotWindow?: {open:(id:string)=>Promise<void>; synthesizeSpeech?:WttDesktopBridge['synthesizeSpeech']}
   }
 }
 

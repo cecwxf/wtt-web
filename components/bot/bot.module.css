@@ -394,8 +394,35 @@
 .botRow:is(:hover,:focus-within) time { visibility:hidden; }
 .roster nav .groupName { font-size:12px; color:var(--quiet); min-height:30px; gap:5px; }
 .groupName[aria-expanded=false] svg:first-child { rotate:-90deg; }
-.chatHits > small { margin:10px 8px 4px; }
-.chatHits button > span { flex:1; }
+.app .palette {
+  padding:0; margin:12dvh auto auto; border-radius:16px; border:1px solid var(--line);
+  background:var(--field); color:var(--ink); box-shadow:0 18px 65px #0003;
+  width:min(540px,calc(100vw - 24px)); overflow:hidden;
+}
+.palette::backdrop { background:#0005; }
+.palette .searchField { background:none; margin:0; border:0; border-radius:0; padding:10px 14px; border-bottom:1px solid var(--line); }
+.palette .search { font-size:16px; }
+.palette [role=listbox] { padding:6px; overflow:auto; max-height:60dvh; }
+.palette [role=option] { display:flex; align-items:center; width:100%; gap:12px; padding:8px 12px; border-radius:8px; text-align:left; font-size:14px; }
+.palette [role=option] span:not(.face) { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.palette [role=option] > svg { width:30px; height:19px; color:var(--quiet); }
+.palette [role=option][aria-selected=true] { background:var(--select); }
+.palette [role=option]:hover { background:var(--hover); }
+.palette [role=status]:not(:empty) { padding:10px; }
+.quoteLine,.callBanner,.callBanner > button:first-child,.app .quote { display:flex; align-items:center; gap:8px; }
+.quoteLine { padding:4px; }
+.app .quote { border-left:3px solid var(--quiet); background:color-mix(in srgb,var(--ink) 6%,transparent);
+  color:var(--quiet); font-size:13px; padding:6px 10px; border-radius:6px; text-align:left; flex:1; }
+.quote span { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; overflow-wrap:anywhere; }
+.quote b { display:block; color:var(--ink); }
+.question .quote { margin-bottom:7px; width:100%; max-width:380px; }
+.app:has(> .callBanner) { padding-top:44px; }
+.callBanner { position:absolute; top:0; left:0; width:100%; height:44px; justify-content:center;
+  padding:4px 12px; z-index:50; background:var(--side); border-bottom:1px solid var(--line); font-size:13px; }
+.callBanner b { max-width:32vw; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.callBanner time { font-variant-numeric:tabular-nums; }
+.callBanner > button:first-child svg { color:#0aba78; }
+@media(max-width:480px){.callBanner button span {display:none}}
 .app .popup {
   margin:0; position:fixed; width:min(246px,calc(100vw - 16px)); max-height:calc(100dvh - 16px);
   border-radius:12px; border:1px solid var(--line); background:var(--field); color:var(--ink);
@@ -1181,11 +1208,19 @@
 .moreSettings .check { display:flex; }
 @media(prefers-reduced-motion:no-preference) {
   .faceDemo .face { animation:acknowledge .36s var(--ease); }
-  .faceDemo .character g,.welcome .character g { animation:blink 4.6s infinite; }
+  .faceDemo .character g,.welcome .character g,.identity .character g { animation:blink 4.6s infinite; transform-box:fill-box; transform-origin:center; }
+  .botRow:hover .character svg,.faceDemo .character svg { animation:nod .52s var(--ease); }
+  .botRow:hover .character g,.identity:hover .character g { translate:2px -2px; }
+  .character g { transition:translate .22s var(--ease); }
+  .face[data-motion=true][data-status=thinking] .character g { animation:look 1.8s ease-in-out infinite; }
+  .face[data-motion=true][data-status=waiting] .character g { animation:blink 3s ease-in-out infinite; }
+  .app .palette[open],.quoteLine,.callBanner { animation:appear .18s var(--ease); }
   .shapes button:hover .character { rotate:0deg; }
   .character { transition:rotate .2s var(--ease); }
   .newDialog[open] { animation:appear .17s var(--ease); }
 }
+@keyframes nod { 0%,100% {transform:translateY(0)} 40% {transform:translateY(-6%) rotate(12deg)} 72% {transform:translateY(2%) rotate(-4deg)} }
+@keyframes look { 0%,100% {translate:0 0} 45%,65% {translate:-12px 4px} }
 .faces {
   display: flex;
   justify-content: space-between;

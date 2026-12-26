@@ -8,7 +8,7 @@ import { signOut } from '@/lib/sign-out'
 import type { SettingsPage } from '@/components/ui/wtt-settings-modal'
 import { TemplatePanel } from './template'
 import { useBotVoice } from './voice'
-import {anchor, AnswerActions, Conversations, ChatHits, type Change} from './actions'
+import {anchor, AnswerActions, Conversations, BotSearch, type Change} from './actions'
 import dynamic from 'next/dynamic'
 import { getDesktopBridge, isDesktop } from '@/lib/desktop'
 import LiveBrowser, { type Flight, type Launch } from './live-browser'
@@ -249,7 +249,6 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
   const [compact, collapse] = useState(false)
   const [rosterWidth, setRosterWidth] = useState(280)
   const [detailWidth, setDetailWidth] = useState(320)
-  const searchBox = useRef<HTMLInputElement>(null)
   const [mode, setMode] = useState('auto')
   const [members,setMembers]=useState<string[]>([])
   const [monitor,setMonitor]=useState('0:1')
@@ -259,11 +258,10 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
   const [savingChannel,saveChannel]=useState('')
   const [refs,setRefs]=useState<{name:string;content:string;source?:string;partial?:boolean}[]>([])
   const [remoteURL,setRemoteURL]=useState('')
-  const [filter, search] = useState('')
+  const [quotes,setQuotes]=useState<Record<string,Run['quote']>>({})
   const [searching,setSearching]=useState(false)
   function showSearch(){
     setSearching(true)
-    requestAnimationFrame(()=>searchBox.current?.focus())
   }
   const [answerMenu,setAnswerMenu]=useState<{rid:string;point:ReturnType<typeof anchor>}>()
   const [error, warn] = useState('')
@@ -320,6 +318,17 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
   const bots = roster.data?.bots || []
   const rooms = useSWR<Room[]>(['bot-rooms', token], () => api('/rooms'))
   const id = selected || bots.find(item=>!item.hidden)?.id || bots[0]?.id
+  const quote=quotes[id]
+  function clearQuote(){
+    setQuotes(old=>{const next={...old};delete next[id];return next})
+  }
+  function original(rid:string){
+    const el=document.getElementById('bot-turn-'+rid)
+    if(!el)return visitJob(id,rid)
+    pin.current=false
+    inspect(rid)
+    el.scrollIntoView({block:'center'})
+  }
   const initialLink=useRef(false)
   useEffect(()=>{
     if(!roster.data||initialLink.current)return
@@ -391,7 +400,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
   const refresh = useCallback(async () => {
     await Promise.all([updateTimeline(), updateRoster()])
   }, [updateTimeline, updateRoster])
-  const voice=useBotVoice({bot:!room && roster.data?.paid ? b?.id || '' : '',token,tr,api,input:composer,value:draft,
+  const voice=useBotVoice({bot:!room && roster.data?.paid ? id || '' : '',token,tr,api,input:composer,value:draft,
     setValue:text=>{changeQuery();write(text)},refresh,fail,runs})
   const autoRun=access && access.bot===id ? access.run : ''
   const automatic=(r:Run)=>r.id===autoRun && r.action.kind==='desktop_tool'
@@ -500,7 +509,6 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
     show(next)
     menu(false)
     warn('')
-    search('')
     setSearching(false)
   }
   function visitRoom(next: string) {
@@ -610,6 +618,8 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
   }
   async function send(searchTerm?:string) {
     if(reading||includesSshPassword())return
+    if(quote&&(controlling||autoTeam||draft.trimStart().startsWith('/')||!['direct','auto'].includes(execution)))
+      return warn(tr('请在单个 Bot 对话中回复，或移除引用','Reply in a private Bot chat or remove the quote'))
     if(execution==='team'&&!members.length)return warn(tr('请选择协作 Bot','Choose collaborators'))
     if(!controlling && /^\/live(?:\s|$)/.test(draft.trim())){
       if(attachment||live)return warn(tr('请先结束当前任务或移除附件','Finish the active task or remove attachments first'))
@@ -618,7 +628,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
       write('')
       return
     }
-    if(!controlling && (/^\/computer(?:\s|$)/.test(draft.trim())||
+    if(!quote&&!controlling && (/^\/computer(?:\s|$)/.test(draft.trim())||
       (!goal&&!autoTeam&&getDesktopBridge()?.resident&&['direct','auto'].includes(execution)&&macTask(draft)))){
       if(!getDesktopBridge()?.computer)return warn(tr('需要 Mac 桌面版','Requires the Mac desktop app'))
       if(attachment)return warn(tr('请先移除附件','Remove attachments first'))
@@ -641,7 +651,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
     }
     if (!draft.trim() || live || busy || !b || (goal && (!group || attachment)) || (execution === 'agent' && attachment)) return
     if(execution==='cloud' && (attachment || !draft.includes('https://')))return warn(tr('请输入公开 HTTPS 网址，不要添加附件','Include a public HTTPS URL without attachments'))
-    const route=!autoTeam&&singleLocal&&canBrowse && getDesktopBridge()?.liveBrowser?.chat && !goal && ['auto','direct'].includes(execution) && browserRoute(draft)
+    const route=!quote&&!autoTeam&&singleLocal&&canBrowse && getDesktopBridge()?.liveBrowser?.chat && !goal && ['auto','direct'].includes(execution) && browserRoute(draft)
     if(route){
       if(owner||full) return warn(tr('已有浏览器任务，请先完成或停止','Another browser task is active'))
       if(draft.length>1200 || (attachment?.content.length||0)>8000) return warn(tr('浏览器指令最多 1200 字，参考附件最多 8000 字','Browser limit: 1200 characters, 8000 in attachments'))
@@ -668,11 +678,12 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
     }
     if(launch?.bot===id) return
     await act(async () => {
-      const desktop=!goal&&!autoTeam&&['auto','direct'].includes(execution)
+      const desktop=(!quote||getDesktopBridge()?.openBotWindow)&&!goal&&!autoTeam&&['auto','direct'].includes(execution)
         ? await getDesktopBridge()?.botDevice?.():null
       const body={
         ...(desktop?{desktop,platform:getDesktopBridge()?.platform,ssh_commands:getDesktopBridge()?.sshCommands}:{}),
         prompt: draft,
+        reply_to:quote?.id,
         mode: execution,
         members:execution==='team'?members:[],
         notify,
@@ -686,6 +697,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
         if(!bridge?.sendBotFull)throw Error(accessError)
         await bridge.sendBotFull(id,token,body)
       }else await api(root + '/send','POST',body)
+      clearQuote()
       write('')
       drafts.current.delete(id)
       team('')
@@ -769,7 +781,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
   const detailTab = panel === 'activity' || panel === 'settings' || panel === 'routines' || panel === 'schedule' ? 'activity'
     : panel === 'work' || panel === 'skills' || panel === 'file' ? 'work'
     : panel === 'interactive' || panel === 'computer' || panel === 'hosts' || panel === 'live' ? 'computer' : null
-  const compactComposer = !voice.active && !draft && !owner && !live && !refs.length && !reading && !goal
+  const compactComposer = !quote && !voice.active && !draft && !owner && !live && !refs.length && !reading && !goal
     && query === undefined && !pickSource && execution === 'auto'
   const problem =
     error ||
@@ -815,7 +827,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
       data-panel={!!panel && panel!=='new'}
       onKeyDown={(e) => {
         if (e.key === 'Escape') {
-          if(searching){search('');setSearching(false);return}
+          if(searching){setSearching(false);return}
           if(voice.active){ voice.stop(); return }
           open(null)
           menu(false)
@@ -834,9 +846,6 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
           }
         } else if ((key === 'k' && !e.shiftKey) || (key === 'f' && e.shiftKey)) {
           e.preventDefault()
-          open(null)
-          collapse(false)
-          if (matchMedia('(max-width: 760px)').matches) menu(true)
           showSearch()
         } else if (key === 'n' && !e.altKey && !busy) {
           e.preventDefault()
@@ -847,45 +856,31 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
         }
       }}
     >
+      {voice.banner(bots.find(x=>x.id===voice.owner)?.name||'Bot',()=>choose(voice.owner))}
+      {searching&&<BotSearch tr={tr} api={api} bots={bots} pick={choose} close={()=>setSearching(false)}
+        rooms={(rooms.data||[]).map(g=>({...g,open:()=>visitRoom(g.id)}))}
+        commands={[
+          {label:tr('设置','Settings'),open:()=>account('profile')},
+          {label:headings.apps,open:()=>open('apps')},
+          {label:headings.routines,open:()=>open('routines')},
+          {label:headings.settings,open:()=>open('settings')},
+          {label:headings.new,open:()=>open('new')},
+        ]} visit={(bot,rid)=>{visitJob(bot,rid);requestAnimationFrame(()=>document.getElementById('bot-turn-'+rid)?.scrollIntoView({block:'center'}))}}/>}
       <aside className={s.roster} data-open={drawer}>
         <header>
           <strong className={s.brand}><BotIcon size={17} /> WTT Bot</strong>
-          {icon(headings.search,<Search/>,()=>searching?(search(''),setSearching(false)):showSearch(),searching)}
+          {icon(headings.search,<Search/>,showSearch,searching)}
           {icon(headings.new, <Plus />, () => open('new'))}
           <span className={s.mobile}>{icon(tr('返回聊天', 'Back to chat'), <X />, () => menu(false))}</span>
         </header>
-        {searching && <label className={s.searchField}>
-          <Search size={15} aria-hidden />
-          <input
-            className={s.search}
-            ref={searchBox}
-            type="search"
-            aria-label={headings.search}
-            maxLength={100}
-            placeholder={tr('搜索 Bot、聊天、设置…','Search Bots, chats, settings…')}
-            value={filter}
-            onChange={(e) => search(e.target.value)}
-          />
-        </label>}
         <nav>
-          {rooms.data?.filter(g => g.name.toLowerCase().includes(filter.toLowerCase())).map(g =>
+          {rooms.data?.map(g =>
             <button key={g.id} aria-current={g.id === room} disabled={!!autoRun || !!owner} onClick={() => visitRoom(g.id)}>
               <span className={s.roomIcon}><Users size={19}/></span>
               <span><b>{g.name}</b><small>{g.members.length} Bot</small></span><time>{clock(g.updated)}</time>
             </button>)}
-          <Conversations bots={bots} tr={tr} current={room?'':id} busy={busy} filter={filter}
+          <Conversations bots={bots} tr={tr} current={room?'':id} busy={busy} filter=""
             pick={choose} change={organize} fail={fail}/>
-          {filter.trim() && <>
-            {[tr('设置','Settings'),headings.apps,headings.routines,headings.settings].map((label,i)=>
-              label.toLowerCase().includes(filter.trim().toLowerCase()) &&
-              <button key={i} className={s.groupName} onClick={()=>i===0?account('profile'):open(i===1?'apps':i===2?'routines':'settings')}>
-                <Settings size={14}/>{label}
-              </button>)}
-            <ChatHits filter={filter} api={api} bots={bots} tr={tr} visit={(bot,rid)=>{
-              visitJob(bot,rid)
-              requestAnimationFrame(()=>document.getElementById('bot-turn-'+rid)?.scrollIntoView({block:'center'}))
-            }}/>
-          </>}
           {!searching&&<div className={s.groupActions}>
             <button disabled={!!autoRun || !!owner} onClick={() => open('groups')}><Users size={17}/>{headings.groups}</button>
             <button type="button" aria-label={headings.newGroup} title={headings.newGroup} disabled={!!autoRun || !!owner} onClick={() => open('newGroup')}><Plus size={17}/></button>
@@ -988,6 +983,9 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
               <article id={'bot-turn-'+r.id} key={r.id} data-state={r.status} data-highlight={r.id===focus}>
                 <time>{clock(r.created)}</time>
                 <div className={s.question}>
+                  {r.quote&&<button className={s.quote} onClick={()=>original(r.quote!.id)}>
+                    <Reply size={14}/><span><b>{b.name}</b>{r.quote.text}</span>
+                  </button>}
                   {r.action.sender && <small>{tr('来自 ','From ')}{r.action.sender}</small>}
                   {r.filename && (
                     <small>
@@ -1152,9 +1150,8 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                       <AnswerActions tr={tr} run={r} point={answerMenu?.rid===r.id?answerMenu.point:undefined}
                         close={()=>setAnswerMenu(undefined)} fail={fail} react={symbol=>void reactTo(r,symbol)}
                         reply={()=>{
-                          const content=Array.from(r.answer).slice(0,4000).join('')
-                          if(append([{name:tr('引用','Reply')+'-'+r.id.slice(0,8)+'.txt',content,partial:content.length<r.answer.length}]))
-                            requestAnimationFrame(()=>composer.current?.focus())
+                          setQuotes(old=>({...old,[id]:{id:r.id,text:Array.from(r.answer).slice(0,240).join('')}}))
+                          requestAnimationFrame(()=>composer.current?.focus())
                         }}/>
                       <div className={s.utilities}>
                         {icon(
@@ -1267,10 +1264,15 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
               {!!refs.length&&<div className={s.refList}>{refs.map(item=>
                 <button type="button" key={item.name} aria-label={tr('移除 ','Remove ')+item.name} title={tr('移除 ','Remove ')+item.name} disabled={reading||busy}
                   onClick={()=>setRefs(refs.filter(x=>x!==item))}>
-                  {/^(引用|Reply)-[a-f0-9]{8}\.txt$/.test(item.name)?<><Reply size={14}/><span>{item.content.slice(0,80)}</span></>:
-                    <>{item.source?<FileText size={14}/>:<Paperclip size={14}/>}<span>{item.name}</span></>}
+                  {item.source?<FileText size={14}/>:<Paperclip size={14}/>}<span>{item.name}</span>
                   {item.partial&&tr(' · 节选',' · Excerpt')}<X size={13}/>
                 </button>)}</div>}
+              {quote&&<div className={s.quoteLine}>
+                <button type="button" className={s.quote} onClick={()=>original(quote.id)}>
+                  <Reply size={14}/><span><b>{b?.name}</b>{quote.text}</span>
+                </button>
+                {icon(tr('移除引用','Remove quote'),<X/>,clearQuote)}
+              </div>}
               {voice.bar}
               <div className={s.composeLine} hidden={voice.call}>
               <div className={s.input}>
@@ -1399,7 +1401,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                     </select>
                   </label>
                 )}
-                {live && singleLocal && !autoTeam && !['agent','cloud','team'].includes(execution) && draft.trim() && !goal && !browserRoute(draft) && !draft.trim().startsWith('/') &&
+                {live && !quote && singleLocal && !autoTeam && !['agent','cloud','team'].includes(execution) && draft.trim() && !goal && !browserRoute(draft) && !draft.trim().startsWith('/') &&
                   icon(tr('加入队列 · 独立执行','Queue Bot task'),<ListPlus/>,()=>void queue())}
                 {!busy && voice.inputButton}
                 {live && !controlling ? (
@@ -1415,7 +1417,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                   >
                     <Square size={14} fill="currentColor" />
                   </button>
-                ) : !busy && !draft && !refs.length && !owner && !reading && execution==='auto' && voice.callButton ? voice.callButton : (
+                ) : !busy && !quote && !draft && !refs.length && !owner && !reading && execution==='auto' && voice.callButton ? voice.callButton : (
                   <button
                     className={s.send}
                     disabled={voice.active || !draft.trim() || busy || !b || reading || (execution==='team'&&!members.length) || (goal && (!group || !!attachment))}

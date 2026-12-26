@@ -2,6 +2,8 @@ import {useEffect,useLayoutEffect,useRef,useState,type ReactNode,type MouseEvent
 import {Check, ChevronDown, Copy, Ellipsis, Eye, EyeOff, FolderInput, FolderPlus, Hash, Mail, MailOpen, Pencil, Pin, PinOff, Reply, SmilePlus, SquareArrowOutUpRight, Trash2} from 'lucide-react'
 import {active,clock,stages,type Summary,type Run,type Tr,type Api} from './model'
 import Face from './face'
+import {getDesktopBridge} from '@/lib/desktop'
+import {Search,Settings,Users,MessageSquare,X} from 'lucide-react'
 import s from './bot.module.css'
 
 type Point = {x:number;y:number}
@@ -99,7 +101,9 @@ export function Conversations({bots,tr,current,busy,pick,change,fail,filter}:Lis
         <button onClick={()=>{
           const url=new URL(location.pathname,location.origin)
           url.searchParams.set('bot','1');url.searchParams.set('bot_id',bot.id)
-          window.open(url.href,'_blank','noopener,noreferrer')
+          const native=getDesktopBridge()?.openBotWindow || window.wttBotWindow?.open
+          if(native)void native(bot.id).catch(fail)
+          else window.open(url.href,'_blank','noopener,noreferrer')
           setMenu(undefined)
         }}><SquareArrowOutUpRight/>{tr('新窗口','New window')}</button>
         <hr/>
@@ -146,22 +150,65 @@ export function AnswerActions({tr,run,point,close,reply,react,fail}:{tr:Tr;run:R
 }
 
 type Hit={bot_id:string; id:string; snippet:string; created:string}
-export function ChatHits({filter,api,tr,bots,visit}:{filter:string;api:Api;tr:Tr;bots:Summary[];visit:(bid:string,id:string)=>void}){
+export function BotSearch({bots,rooms,api,tr,close,pick,visit,commands}:{
+  bots:Summary[];rooms:{id:string;name:string;open:()=>void}[];api:Api;tr:Tr;close:()=>void
+  pick:(id:string)=>void;visit:(bid:string,id:string)=>void;commands:{label:string;open:()=>void}[]
+}){
+  const dialog=useRef<HTMLDialogElement>(null)
+  const [filter,setFilter]=useState('')
+  const [cursor,select]=useState(0)
   const [hits,setHits]=useState<Hit[]>()
   const [error,failed]=useState(false)
   useEffect(()=>{
+    const node=dialog.current!
+    node.showModal()
+    node.querySelector('input')?.focus()
+    return ()=>node.close()
+  },[])
+  const term=filter.trim().toLowerCase()
+  useEffect(()=>{
     let current=true
     setHits(undefined);failed(false)
-    if(filter.trim().length<2)return
-    const timer=setTimeout(()=>void api<Hit[]>('/search','POST',{query:filter.trim()})
-      .then(rows=>{if(current)setHits(rows)}).catch(()=>{if(current)failed(true)}),350)
+    if(term.length<2)return
+    const timer=setTimeout(()=>void api<Hit[]>('/search','POST',{query:term})
+      .then(rows=>{if(current)setHits(rows)}).catch(()=>{if(current)failed(true)}),300)
     return ()=>{current=false;clearTimeout(timer)}
-  },[filter,api])
-  if(filter.trim().length<2)return null
-  return <div className={s.chatHits}>
-    <small>{error?tr('聊天搜索失败','Search failed'):!hits?tr('正在搜索','Searching'):hits.length?tr('聊天','Chats'):tr('未找到聊天','No matching chats')}</small>
-    {hits?.map(hit=><button key={hit.id} onClick={()=>visit(hit.bot_id,hit.id)}>
-      <span><b>{bots.find(b=>b.id===hit.bot_id)?.name}</b><small>{hit.snippet}</small></span><time>{clock(hit.created)}</time>
-    </button>)}
-  </div>
+  },[term,api])
+  const items=[
+    ...bots.filter(b=>[b.name,b.section,b.role].some(t=>t?.toLowerCase().includes(term)))
+      .map(b=>({icon:<Face index={b.avatar} size={30}/>,label:b.name,sub:b.section||'Bot',open:()=>pick(b.id)})),
+    ...rooms.filter(r=>r.name.toLowerCase().includes(term)).map(r=>({icon:<Users/>,label:r.name,sub:tr('群聊','Group chat'),open:r.open})),
+    ...commands.filter(c=>c.label.toLowerCase().includes(term)).map(c=>({...c,icon:<Settings/>,sub:tr('快捷入口','Shortcut')})),
+    ...(hits||[]).map(h=>({icon:<MessageSquare/>,label:h.snippet,sub:(bots.find(b=>b.id===h.bot_id)?.name||'Bot')+' · '+clock(h.created),open:()=>visit(h.bot_id,h.id)}))
+  ]
+  const current=Math.min(cursor,items.length-1)
+  function run(i:number){if(items[i]){close();items[i].open()}}
+  return <dialog ref={dialog} className={s.palette} aria-label={tr('搜索','Search')} onCancel={close}
+    onClick={e=>{if(e.target===dialog.current)close()}}
+    onKeyDown={e=>{
+      e.stopPropagation()
+      if(e.nativeEvent.isComposing||!items.length)return
+      if(e.key==='Enter'&&e.target instanceof HTMLInputElement){e.preventDefault();run(current)}
+      if(e.key==='ArrowDown'||e.key==='ArrowUp'){
+        e.preventDefault()
+        const next=(current+items.length+(e.key==='ArrowUp'?-1:1))%items.length
+        select(next)
+        document.getElementById('bot-option-'+next)?.scrollIntoView({block:'nearest'})
+      }
+    }}>
+    <div className={s.searchField}>
+      <Search size={18}/>
+      <input type="search" className={s.search} maxLength={100} value={filter}
+        aria-label={tr('搜索','Search')} placeholder={tr('搜索 Bot、聊天、设置…','Search Bots, chats, settings…')}
+        aria-controls="bot-results" aria-activedescendant={current<0?undefined:'bot-option-'+current}
+        onChange={e=>{select(0);setHits(undefined);setFilter(e.target.value)}}/>
+      <button className={s.icon} onClick={close} aria-label={tr('关闭','Close')}><X size={16}/></button>
+    </div>
+    <div role="listbox" id="bot-results">
+      {items.map((item,i)=><button key={i} id={'bot-option-'+i} role="option" tabIndex={-1}
+        aria-selected={i===current} onClick={()=>run(i)}>{item.icon}<span>{item.label}<small>{item.sub}</small></span></button>)}
+      <small role="status">{error?tr('聊天搜索失败','Search failed'):term.length>=2&&!hits?tr('正在搜索','Searching'):
+        !items.length?tr('没有匹配结果','No results'):null}</small>
+    </div>
+  </dialog>
 }

@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState, type RefObject } from 'react'
+import useSWR from 'swr'
 import { AudioLines, Check, Captions, Mic, MicOff, PhoneOff, Settings2, X, SkipForward } from 'lucide-react'
 import { cleanSpeechText, getSpeechRuntime, type SpeechRuntimeEvent } from '@/lib/speech/runtime'
 import { type Tr, type Run, type Api, active } from './model'
@@ -31,7 +32,7 @@ export function useBotVoice(props:Props) {
   const [runId,track]=useState('')
   const [options,change]=useState({rate:1,voice:'',lang:''})
   const session=useRef({generation:0,phase:'idle' as Phase,call:false,muted:false,
-    base:'',from:0,to:0,started:0,timer:0,spoken:false})
+    owner:'',base:'',from:0,to:0,started:0,timer:0,spoken:false})
   const state=session.current
   const runtime=()=>getSpeechRuntime(false)!
   function move(next:Phase){ state.phase=next;setPhase(next) }
@@ -55,7 +56,7 @@ export function useBotVoice(props:Props) {
   }
   function fail(e:unknown){stop();latest.current.fail(typeof e==='string'?new Error(e):e)}
   async function say(answer:string){
-    const synthesize=getDesktopBridge()?.synthesizeSpeech
+    const synthesize=getDesktopBridge()?.synthesizeSpeech || window.wttBotWindow?.synthesizeSpeech
     if(!synthesize){runtime().speak(answer,{...options,system:true});return}
     const ctx=playback.current=new AudioContext()
     const voice=voices.find(v=>v.voiceURI===options.voice)?.name||''
@@ -82,7 +83,7 @@ export function useBotVoice(props:Props) {
   function listen(){
     if(state.muted){move('muted');return}
     move('starting')
-    const stream=capture.current=new OnlineSpeech(bot,latest.current.token,
+    const stream=capture.current=new OnlineSpeech(state.owner,latest.current.token,
       text=>handler.current({state:'final',text}),fail,move)
     void stream.start()
   }
@@ -96,6 +97,7 @@ export function useBotVoice(props:Props) {
     if(!bot||!ready||state.phase!=='idle')return
     state.generation++
     state.started=Date.now()
+    state.owner=bot
     tick(0); record([])
     calling(state.call=chat)
     state.base=latest.current.value
@@ -120,7 +122,7 @@ export function useBotVoice(props:Props) {
     move('waiting')
     record(old=>[...old,text])
     try{
-      const task=await latest.current.api<Run>('/'+bot+'/send','POST',{
+      const task=await latest.current.api<Run>('/'+state.owner+'/send','POST',{
         prompt:text,mode:'direct',request_id:crypto.randomUUID(),
       })
       if(state.generation!==generation)return
@@ -176,7 +178,11 @@ export function useBotVoice(props:Props) {
       window.removeEventListener('wtt-native-speech-ready',sync)
       window.speechSynthesis?.removeEventListener('voiceschanged',sync)
     }
-    // A voice turn belongs to exactly one Bot and cannot follow navigation.
+    // A call survives chat navigation, but not logout or navigation away from Bot.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[props.token])
+  useEffect(()=>{
+    if(!state.call && state.owner!==bot)stop()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   },[bot])
   useEffect(()=>{
@@ -184,7 +190,16 @@ export function useBotVoice(props:Props) {
     const timer=setInterval(()=>tick(Math.floor((Date.now()-state.started)/1000)),1000)
     return ()=>clearInterval(timer)
   },[call,state])
-  const reply=props.runs.find(run=>run.id===runId)
+  const detached=call && state.owner!==bot
+  const pending=useSWR<Run>(detached&&runId?['voice-run',props.token,state.owner,runId]:null,
+    ([,,id,rid]:string[])=>props.api<Run>('/'+id+'/runs/'+rid),{
+      refreshInterval:r=>r&&active(r.status)?1500:0,refreshWhenHidden:true,shouldRetryOnError:false,
+    })
+  useEffect(()=>{
+    if(detached&&runId&&pending.error)fail(pending.error)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[pending.error,detached,runId])
+  const reply=detached?pending.data:props.runs.find(run=>run.id===runId)
   useEffect(()=>{
     if(!reply || state.phase!=='waiting' || (active(reply.status)&&reply.status!=='approval'))return
     track('')
@@ -200,16 +215,16 @@ export function useBotVoice(props:Props) {
     void say(answer).catch(fail)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   },[reply])
-  const activeVoice=phase!=='idle'
+  const activeVoice=phase!=='idle'&&!detached
   const dictating=activeVoice&&!call
   const button=(label:string,icon:React.ReactNode,click:()=>void,selected=false)=>
     <button type="button" className={s.icon} title={label} aria-label={label} aria-pressed={selected} onClick={click}>{icon}</button>
   const labels={idle:'',starting:tr('连接中…','Connecting…'),listening:tr('正在听 · Cloudflare','Listening · Cloudflare'),recognizing:tr('识别中','Transcribing'),
     waiting:tr('思考中','Thinking'),speaking:tr('正在说话','Speaking'),muted:muted?tr('已静音','Muted'):'…'}
-  const inputButton=ready && !activeVoice && bot && <span className={s.voiceMic} onMouseDown={e=>e.preventDefault()}>
+  const inputButton=ready && !call && !activeVoice && bot && <span className={s.voiceMic} onMouseDown={e=>e.preventDefault()}>
     {button(tr('开始语音输入','Start voice input'),<Mic/>,()=>start(false))}
   </span>
-  const callButton=ready && bot && !activeVoice && !!window.speechSynthesis &&
+  const callButton=ready && bot && !call && !activeVoice && !!window.speechSynthesis &&
     <button className={s.send} type="button" onMouseDown={e=>e.preventDefault()} title={tr('发起语音聊天','Start voice chat')+' · Cloudflare Whisper'} aria-label={tr('发起语音聊天','Start voice chat')} onClick={()=>start(true)}><AudioLines size={18}/></button>
   const bar=activeVoice && <div className={s.voiceBar} data-phase={phase}>
     {transcript && <div className={s.transcript}>{turns.map((line,index)=><p key={index}>{line}</p>)}</div>}
@@ -239,6 +254,14 @@ export function useBotVoice(props:Props) {
       </>}
     </div>
   </div>
-  return {inputButton,callButton,bar,call,dictating,active:activeVoice,stop,
+  const banner=(name:string,back:()=>void)=>detached&&<div className={s.callBanner} data-phase={phase}>
+    <button type="button" aria-label={tr('返回通话','Return to call')} onClick={back}>
+      <AudioLines size={16}/><b>{name}</b><span>{labels[phase]}</span>
+      <time>{Math.floor(seconds/60)}:{String(seconds%60).padStart(2,'0')}</time>
+    </button>
+    {button(muted?tr('取消静音','Unmute'):tr('静音','Mute'),muted?<MicOff/>:<Mic/>,toggleMute,muted)}
+    <button type="button" className={s.hangup} aria-label={tr('挂断','Hang up')} onClick={stop}><PhoneOff size={16}/></button>
+  </div>
+  return {inputButton,callButton,bar,call:call&&!detached,owner:call?state.owner:'',banner,dictating,active:activeVoice,stop,
     dictate:()=>{if(!activeVoice)start(false);else if(dictating&&phase==='listening')void capture.current?.finish()}}
 }
