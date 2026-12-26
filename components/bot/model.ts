@@ -41,6 +41,7 @@ export type Run = {
   steps: { name: string; source?: string; at?: string; files?: string[]; url?: string; title?: string; shot?: string; chat?:boolean; child?:string; bot?:string; recipient?:string;resume?:string;summary?:string }[]
   artifact: { name?: string; content?: string }
   action: {
+    agent_model?:string
     cloud?:boolean
     round?:number
     resume?:string

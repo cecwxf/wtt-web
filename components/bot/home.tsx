@@ -7,6 +7,7 @@ import { useSession } from 'next-auth/react'
 import { signOut } from '@/lib/sign-out'
 import type { SettingsPage } from '@/components/ui/wtt-settings-modal'
 import { TemplatePanel } from './template'
+import { ToolApprovalPanel } from '@/components/ui/tool-approval-panel'
 import MemoryPanel from './memory'
 import { useBotVoice } from './voice'
 import {anchor, AnswerActions, Conversations, BotSearch, type Change} from './actions'
@@ -254,6 +255,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
   const [rosterWidth, setRosterWidth] = useState(280)
   const [detailWidth, setDetailWidth] = useState(320)
   const [mode, setMode] = useState('auto')
+  const [agentModel, setAgentModel] = useState('')
   const [members,setMembers]=useState<string[]>([])
   const [monitor,setMonitor]=useState('0:1')
   const [notify,setNotify]=useState('')
@@ -392,6 +394,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
   )
   const info = timeline.data
   const b = info?.profile
+  useEffect(()=>setAgentModel(''),[id,mode,b?.agent])
   useEffect(()=>{
     if(!b||room||b.id!==selected)return
     if(window.wttBotWindow?.selectBot)void window.wttBotWindow.selectBot(b.id).catch(fail)
@@ -726,6 +729,8 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
         reply_to:quote?.id,
         reply_side:quote?.side,
         mode: execution,
+        ...(execution==='agent' && agent?.adapter==='codex' && !b.workspace && agentModel.trim()
+          ? {agent_model:agentModel.trim()} : {}),
         members:execution==='team'?members:[],
         notify,
         ...(execution==='cloud'?{interval:Number(monitor.split(':')[0]),samples:Number(monitor.split(':')[1])}:{}),
@@ -737,6 +742,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
         await bridge.sendBotFull(id,token,body)
       }else await api(root + '/send','POST',body)
       clearQuote()
+      setAgentModel('')
       write('')
       drafts.current.delete(id)
       team('')
@@ -1154,6 +1160,8 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                         ) : null)}
                       </div>
                     )}
+                    {r.action.topic && r.status==='waiting' && r.steps.at(-1)?.name==='waiting_approval' &&
+                      <ToolApprovalPanel topicId={r.action.topic} accessToken={token || undefined} activeRun enabled/>}
                     {r.action.topic && r.status !== 'approval' ? (
                       <button className={s.taskLink} onClick={() => workspace(r)}>
                         <Laptop size={15}/>{r.action.target?.name || r.action.team?.name} · {tr('打开任务', 'Open task')}<ChevronRight size={14}/>
@@ -1162,7 +1170,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                       <div className={s.action}>
                         <b>
                           {labels[r.action.kind]} {r.action.target?.name} {r.action.target?.project}{' '}
-                          {r.action.team?.name}
+                          {r.action.team?.name}{r.action.agent_model && ' · '+r.action.agent_model}
                         </b>
                         {r.action.team && (
                           <small>
@@ -1266,6 +1274,10 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                   <button onClick={()=>{open('live');running.task.accept()}}>{tr('确认','Confirm')}</button>
                 </div>}
               </div>}
+              {execution==='agent' && agent?.adapter==='codex' && !b?.workspace &&
+                <input className={s.goal} aria-label={tr('本次 Codex 模型','Codex model for this task')}
+                  placeholder={tr('Codex 模型 · 默认跟随本机','Codex model · Local default')}
+                  maxLength={100} value={agentModel} onChange={e=>setAgentModel(e.target.value)} />}
               {goal && (
                 <select
                   className={s.goal}
