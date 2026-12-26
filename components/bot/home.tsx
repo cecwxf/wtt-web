@@ -18,6 +18,7 @@ import remarkGfm from 'remark-gfm'
 import {
   ArrowLeft,
   Bell,
+  Bot as BotIcon,
   Users,
   ArrowUp,
   Bookmark,
@@ -82,7 +83,6 @@ type Panel =
   | 'work'
   | 'file'
   | 'steps'
-  | 'search'
   | 'hosts'
   | 'skills'
   | null
@@ -690,13 +690,15 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
     directory.error?.message ||
     skills.error?.message ||
     teams.error?.message
-  const icon = (label: string, child: React.ReactNode, click: () => void, selected = false) => (
+  const icon = (label: string, child: React.ReactNode, click: () => void, selected?: boolean, running = false) => (
     <button
       type="button"
       className={s.icon}
       aria-label={label}
       title={label}
+      aria-pressed={selected}
       data-on={selected}
+      data-active={running || undefined}
       onClick={click}
     >
       {child}
@@ -706,7 +708,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
     <main
       className={s.app}
       data-folded={compact}
-      data-panel={!!panel && panel !== 'search'}
+      data-panel={!!panel}
       onKeyDown={(e) => {
         if (e.key === 'Escape') {
           open(null)
@@ -718,27 +720,24 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
       <aside className={s.roster} data-open={drawer}>
         <header>
           {icon(tr('返回 WTT', 'Back to WTT'), <ArrowLeft />, exit)}
-          <strong>WTT Bot</strong>
-          {icon(headings.search, <Search />, () => {
-            show(panel === 'search' ? null : 'search')
-            search('')
-          })}
+          <strong className={s.brand}><BotIcon size={17} /> WTT Bot</strong>
           {icon(headings.new, <Plus />, () => open('new'))}
         </header>
-        {panel === 'search' && (
+        <label className={s.searchField}>
+          <Search size={15} aria-hidden />
           <input
             className={s.search}
             type="search"
+            aria-label={headings.search}
             placeholder={headings.search}
-            autoFocus
             value={filter}
             onChange={(e) => search(e.target.value)}
           />
-        )}
+        </label>
         <nav>
           <div className={s.groupActions}>
             <button disabled={!!autoRun || !!owner} onClick={() => open('groups')}><Users size={17}/>{headings.groups}</button>
-            <button disabled={!!autoRun || !!owner} onClick={() => open('newGroup')}><Plus size={15}/>{headings.newGroup}</button>
+            <button type="button" aria-label={headings.newGroup} title={headings.newGroup} disabled={!!autoRun || !!owner} onClick={() => open('newGroup')}><Plus size={17}/></button>
           </div>
           {rooms.data?.filter(g => g.name.toLowerCase().includes(filter.toLowerCase())).map(g =>
             <button key={g.id} aria-current={g.id === room} disabled={!!autoRun || !!owner} onClick={() => visitRoom(g.id)}>
@@ -780,7 +779,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
       <section className={s.chat}>
         <header>
           <span className={s.fold}>{icon(tr('切换侧栏', 'Toggle sidebar'), <PanelLeft />, () => {
-            if (panel && panel !== 'search' && matchMedia('(max-width: 1100px)').matches) {
+            if (panel && matchMedia('(max-width: 1100px)').matches) {
               open(null)
               collapse(false)
             } else collapse(!compact)
@@ -803,7 +802,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
           {id&&getDesktopBridge()?.resident&&<ResidentStatus key={id} bot={id} tr={tr} show={()=>open('computer')}/>}
           {icon(headings.tasks,<ListChecks/>,()=>open(panel==='tasks'?null:'tasks'),panel==='tasks')}
           {canBrowse &&
-            icon(headings.live, <PanelsTopLeft />, () => open(panel === 'live' ? null : 'live'), panel === 'live')}
+            icon(headings.live, <PanelsTopLeft />, () => open(panel === 'live' ? null : 'live'), panel === 'live', !!running)}
           {icon(headings.work, <Laptop />, () => open(panel === 'work' ? null : 'work'), panel === 'work')}
           {b && icon(
             headings.routines,
@@ -911,7 +910,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                     title={labels[r.steps.at(-1)?.name || r.status]}
                     onClick={() => open('steps', r)}
                   >
-                    <Face index={b.avatar} status={r.status} size={34} />
+                    <Face index={b.avatar} status={r.status} size={34} motion={r.id === lastId} />
                   </button>
                   <div className={s.body}>
                     {(active(r.status) || (r.status === 'done' && r.steps.length > 2)) && (
@@ -1298,7 +1297,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
             onResult={(rid,answer)=>setLocalResults(prev=>({...prev,[rid]:answer}))} />
         </section>
       </aside>})}
-      {panel && panel !== 'search' && panel!=='live' && (
+      {panel && panel!=='live' && (
         <aside className={s.panel} data-large={expanded} data-live={panel==='interactive'||undefined}>
           <header>
             {panel === 'newGroup' && icon(headings.groups, <ArrowLeft/>, () => open('groups'))}

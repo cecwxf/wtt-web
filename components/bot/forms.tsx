@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Trash2 } from 'lucide-react'
+import { Check, Copy, ExternalLink, KeyRound, Trash2 } from 'lucide-react'
 import { Api, Directory, Profile, Routine, Schedule, Tr, stages } from './model'
 import Face from './face'
 import s from './bot.module.css'
@@ -267,29 +267,43 @@ export function WebhookDetails({ tr, api, path, url, routine, refresh, fail }: O
   path: string; url: string; routine: Routine; refresh: () => Promise<unknown>
 }) {
   const [key, setKey] = useState('')
+  const [copied, setCopied] = useState('')
   const [busy, setBusy] = useState(false)
   const github = routine.repeat === 'github'
   const labels = stages(tr)
-  return <details onToggle={e => { if (!e.currentTarget.open) setKey('') }}>
+  function copy(value: string, field: string) {
+    void navigator.clipboard.writeText(value).then(() => setCopied(field)).catch(fail)
+  }
+  return <details onToggle={e => { if (!e.currentTarget.open) { setKey(''); setCopied('') } }}>
     <summary>{labels[routine.repeat]}</summary>
     <div className={s.form}>
-      <label>URL<input readOnly value={url} onFocus={e => e.currentTarget.select()}/></label>
-      <button type="button" className={s.line} onClick={() => void navigator.clipboard.writeText(url).catch(fail)}>
-        {tr('复制地址', 'Copy URL')}
-      </button>
+      <small>URL</small>
+      <div className={s.fieldAction}>
+        <label><input aria-label="URL" readOnly value={url} onFocus={e => e.currentTarget.select()}/></label>
+        <button type="button" className={s.icon} title={tr('复制地址', 'Copy URL')}
+          aria-label={tr('复制地址', 'Copy URL')} onClick={() => copy(url,'url')}>
+          {copied === 'url' ? <Check size={16} /> : <Copy size={16} />}
+        </button>
+      </div>
       {github && routine.filter_field && <a target="_blank" rel="noreferrer"
+        className={s.sourceLink}
         href={'https://github.com/' + routine.filter_field + '/settings/hooks/new'}>
+        <ExternalLink size={14} />
         {tr('在 GitHub 添加 Webhook', 'Add webhook on GitHub')}
       </a>}
       {github ? <small>{routine.filter_field} · {labels[routine.filter_value || '']}</small>
         : routine.filter_field && <small>{routine.filter_field} = {JSON.stringify(routine.filter_value ?? '')}</small>}
       {key && <>
-        <label>{github ? 'Secret' : 'Authorization'}<input readOnly value={github ? key : 'Bearer ' + key} onFocus={e => e.currentTarget.select()}/></label>
+        <small>{github ? 'Secret' : 'Authorization'}</small>
+        <div className={s.fieldAction}>
+          <label><input aria-label={github ? 'Secret' : 'Authorization'} readOnly value={github ? key : 'Bearer ' + key}
+            onFocus={e => e.currentTarget.select()}/></label>
+          <button type="button" className={s.icon} title={tr('复制密钥', 'Copy key')}
+            aria-label={tr('复制密钥', 'Copy key')} onClick={() => copy(key,'key')}>
+            {copied === 'key' ? <Check size={16} /> : <Copy size={16} />}
+          </button>
+        </div>
         <small>{tr('密钥仅显示一次', 'Key shown once')}</small>
-        <button type="button" className={s.line}
-          onClick={() => void navigator.clipboard.writeText(key).catch(fail)}>
-          {tr('复制密钥', 'Copy key')}
-        </button>
       </>}
       <button type="button" className={s.line} disabled={busy} onClick={async () => {
         if ((routine.key_active || key) &&
@@ -298,10 +312,11 @@ export function WebhookDetails({ tr, api, path, url, routine, refresh, fail }: O
         try {
           const data = await api<{ key: string }>(path + '/rotate', 'POST')
           setKey(data.key)
+          setCopied('')
           await refresh()
         } catch (e) { fail(e) }
         finally { setBusy(false) }
-      }}>{routine.key_active ? tr('更换密钥', 'Rotate key') : tr('生成密钥', 'Generate key')}</button>
+      }}><KeyRound size={16} />{routine.key_active ? tr('更换密钥', 'Rotate key') : tr('生成密钥', 'Generate key')}</button>
     </div>
   </details>
 }
