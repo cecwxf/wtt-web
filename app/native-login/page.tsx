@@ -6,7 +6,7 @@ import { Suspense, useEffect, useState } from 'react'
 import { ArrowRight, Github, LoaderCircle, Smartphone, Twitter } from 'lucide-react'
 import { WttLogo } from '@/components/ui/wtt-logo'
 
-type Provider = 'github' | 'google' | 'twitter'
+type Provider = 'github' | 'google' | 'twitter' | 'wtt'
 const names = { github: 'GitHub', google: 'Google', twitter: 'X / Twitter' }
 
 function NativeLogin() {
@@ -14,6 +14,7 @@ function NativeLogin() {
   const ticket = query.get('request') || ''
   const { data: session, status } = useSession()
   const [provider, setProvider] = useState<Provider | null>(null)
+  const [bot,setBot] = useState(false)
   const [providers, setProviders] = useState<string[]>([])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -27,7 +28,7 @@ function NativeLogin() {
   useEffect(() => {
     const abort = new AbortController()
     let expiry: ReturnType<typeof setTimeout> | undefined
-    setProvider(null); setError(''); setExpired(false); setCallback('')
+    setProvider(null); setBot(false); setError(''); setExpired(false); setCallback('')
     if (!ticket || ticket.length > 2048 || query.getAll('request').length !== 1) {
       setError('Invalid login request'); return () => abort.abort()
     }
@@ -38,6 +39,7 @@ function NativeLogin() {
         const result = await response.json()
         if (abort.signal.aborted) return
         setProvider(result.provider)
+        setBot(result.bot===true)
         expiry = setTimeout(() => setExpired(true), Math.max(0, result.expiresAt - Date.now()))
       }).catch(reason => { if (!abort.signal.aborted) setError(reason.message) })
     void getProviders().then(result => { if (!abort.signal.aborted) setProviders(Object.keys(result || {})) })
@@ -62,7 +64,7 @@ function NativeLogin() {
   return <main className="flex min-h-[100dvh] items-center justify-center bg-white px-6 py-12 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100">
     <section className="w-full max-w-sm space-y-6">
       <WttLogo size={48} />
-      <div><h1 className="text-2xl font-semibold">{label('登录 WTT', 'Sign In to WTT')}</h1>
+      <div><h1 className="text-2xl font-semibold">{bot?label('登录 WTT Bot','Sign in to WTT Bot'):label('登录 WTT', 'Sign In to WTT')}</h1>
         <p className="mt-2 text-sm text-zinc-500">{label('授权此设备使用你的 WTT 账号', 'Authorize this device to use your WTT account')}</p></div>
       {error && <p role="alert" className="break-words text-sm leading-6 text-red-600 dark:text-red-400">{error}</p>}
       {expired && <p role="alert" className="text-sm text-red-600">{label('请求已过期，请返回 App 重新登录。', 'Request expired. Restart login from the app.')}</p>}
@@ -76,20 +78,20 @@ function NativeLogin() {
             </div>
             <button onClick={approve} disabled={busy || !!callback} className="flex min-h-11 w-full items-center justify-center gap-2 rounded-md bg-emerald-700 px-4 py-3 text-sm font-medium text-white disabled:opacity-50">
               {busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Smartphone className="h-4 w-4" />}
-              {label('确认并返回 WTT', 'Confirm and Return to WTT')}
+              {bot?label('打开 WTT Bot','Open WTT Bot'):label('确认并返回 WTT', 'Confirm and Return to WTT')}
             </button>
           </> : null}
-        {!callback && providers.includes(provider) && <button onClick={() => { void signIn(provider, { callbackUrl: returnPath }) }} disabled={busy || status === 'loading'}
+        {!callback && (provider==='wtt'?(['github','google','twitter'] as const):[provider]).filter(method=>providers.includes(method)).map(method=><button key={method} onClick={() => { void signIn(method, { callbackUrl: returnPath }) }} disabled={busy || status === 'loading'}
           className="flex min-h-11 w-full items-center justify-center gap-2 rounded-md border border-zinc-300 px-4 py-3 text-sm font-medium dark:border-zinc-700 disabled:opacity-50">
-          {provider === 'github' ? <Github className="h-4 w-4" /> : provider === 'twitter' ? <Twitter className="h-4 w-4" /> : <span aria-hidden="true" className="font-semibold">G</span>}
-          {label('使用', 'Continue with')} {names[provider]}
-        </button>}
+          {method === 'github' ? <Github className="h-4 w-4" /> : method === 'twitter' ? <Twitter className="h-4 w-4" /> : <span aria-hidden="true" className="font-semibold">G</span>}
+          {label('使用', 'Continue with')} {names[method]}
+        </button>)}
         {!callback && <a href={'/mobile/login?' + new URLSearchParams({ callbackUrl: returnPath })} className="flex min-h-10 items-center justify-center gap-2 text-sm text-zinc-500 hover:text-zinc-900 dark:hover:text-white">
           {label('使用手机号或其他账号', 'Use Phone or Another Account')}<ArrowRight className="h-4 w-4" />
         </a>}
       </>}
       {callback && <a href={callback} className="flex min-h-11 items-center justify-center gap-2 rounded-md bg-emerald-700 px-4 py-3 text-sm text-white">
-        <Smartphone className="h-4 w-4" />{label('返回 WTT App', 'Return to WTT App')}
+        <Smartphone className="h-4 w-4" />{bot?label('返回 WTT Bot','Return to WTT Bot'):label('返回 WTT App', 'Return to WTT App')}
       </a>}
     </section>
   </main>

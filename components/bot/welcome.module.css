@@ -1,0 +1,26 @@
+.screen {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  background: #fcfcfc;
+  color: #171719;
+  padding: 32px 22px;
+}
+:global(.dark) .screen { background: #141415; color: #f5f5f6; }
+.content { display: flex; flex-direction: column; align-items: center; gap: 17px; width: min(100%, 280px); text-align: center; animation: appear .25s ease-out; }
+.content h1 { font-size: 32px; line-height: 1.15; font-weight: 630; letter-spacing: 0; margin: 0; }
+.actions { display: grid; gap: 8px; width: min(100%, 224px); padding-top: 12px; }
+.primary,.secondary { display: flex; align-items: center; justify-content: center; gap: 9px; padding: 8px 12px; min-height: 44px; border-radius: 8px; font-size: 14px; font-weight: 540; }
+.primary { background: #19191b; color: #fff; }
+.primary:hover:not(:disabled) { background: #353538; }
+:global(.dark) .primary { background: #f2f2f3; color: #171719; }
+:global(.dark) .primary:hover:not(:disabled) { background: #d7d7da; }
+.primary:disabled { opacity: .68; }
+.secondary { color: inherit; opacity: .72; }
+.secondary:hover { opacity: 1; }
+.error { color: #a23a36; font-size: 13px; line-height: 1.45; }
+:global(.dark) .error { color: #f2a5a2; }
+.spin { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes appear { from { opacity:0; transform: translateY(5px); } to { opacity:1; transform: translateY(0); } }
+@media (prefers-reduced-motion: reduce) { .content,.spin { animation: none; } }

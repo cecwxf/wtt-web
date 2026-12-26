@@ -9,6 +9,7 @@ import type { SettingsPage } from '@/components/ui/wtt-settings-modal'
 import { TemplatePanel } from './template'
 import { Originals, Thumb, UploadLibrary, useUploads, type Reference } from './attachments'
 import {APP_MENTION,AppCatalog} from './apps'
+import BotWelcome from './welcome'
 import { ToolApprovalPanel } from '@/components/ui/tool-approval-panel'
 import MemoryPanel from './memory'
 import { useBotVoice } from './voice'
@@ -177,7 +178,7 @@ function Markdown({ text }: { text: string }) {
   )
 }
 
-export default function BotHome() {
+export default function BotHome({standalone=false}:{standalone?:boolean}={}) {
   const { data: session, status } = useSession()
   const [native, setNative] = useState('')
   const { locale } = useI18n()
@@ -190,6 +191,7 @@ export default function BotHome() {
     return () => window.removeEventListener('wtt-native-session-ready', sync)
   }, [])
   const token = session?.accessToken || native
+  if (!token && standalone) return <BotWelcome tr={tr} loading={status==='loading'}/>
   if (!token)
     return (
       <main className={s.center}>
@@ -206,10 +208,10 @@ export default function BotHome() {
         )}
       </main>
     )
-  return <Home key={token} token={token} tr={tr} />
+  return <Home key={token} token={token} tr={tr} standalone={standalone} />
 }
 
-function Home({ token, tr }: { token: string; tr: Tr }) {
+function Home({ token, tr, standalone }: { token: string; tr: Tr; standalone:boolean }) {
   const router = useRouter()
   const { data:session } = useSession()
   const userName = session?.user?.name || session?.user?.email || tr('我的账号','My account')
@@ -359,6 +361,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
     if(!roster.data||initialLink.current)return
     initialLink.current=true
     const query=new URLSearchParams(location.search)
+    if(standalone&&query.get('settings')==='profile')setSettings('profile')
     const shared = query.get('bot_template')
     if(shared && /^[a-f0-9-]{36}$/.test(shared)){
       setIncoming(shared)
@@ -374,7 +377,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
       select(target)
       if(rid&&/^[a-f0-9-]{36}$/.test(rid)){inspect(rid);show('steps')}
     }
-  },[roster.data,mainChatKey])
+  },[roster.data,mainChatKey,standalone])
   const occupied=Object.keys(slots).filter(k=>slots[k].launch||['running','approval','paused'].includes(slots[k].flight?.progress.phase||''))
   const parallel=getBotBridge()?.liveBrowser?.parallel
   const slot=slots[parallel?id:occupied[0]||id]||{}
@@ -979,10 +982,10 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
             {close => <>
               <button type="button" onClick={() => {close();account('profile')}}><UserRound size={15}/><span>{userName}</span></button>
               <button type="button" onClick={() => {close();account('membership')}}><Sparkles size={15}/>{tr('我的会员','Membership')}</button>
-              <button type="button" onClick={() => {close();exit()}}><ArrowLeft size={15}/>{tr('返回 WTT','Back to WTT')}</button>
+              {!standalone&&<button type="button" onClick={() => {close();exit()}}><ArrowLeft size={15}/>{tr('返回 WTT','Back to WTT')}</button>}
               <button type="button" onClick={() => {close();account('appearance')}}><Settings size={15}/>{tr('设置','Settings')}</button>
               <button type="button" disabled={!b} onClick={() => {close();open('settings')}}><Settings2 size={15}/>{headings.settings}</button>
-              <button type="button" onClick={() => {close();void signOut({callbackUrl:location.pathname.startsWith('/mobile')?'/mobile/login':'/login'})}}><LogOut size={15}/>{tr('退出登录','Sign out')}</button>
+              <button type="button" onClick={() => {close();void signOut({callbackUrl:standalone?'/bot':location.pathname.startsWith('/mobile')?'/mobile/login':'/login'})}}><LogOut size={15}/>{tr('退出登录','Sign out')}</button>
             </>}
           </ActionMenu>
           <button type="button" className={s.line} onClick={() => open('apps')}>

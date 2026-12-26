@@ -38,14 +38,15 @@ export async function POST(request: NextRequest, context: { params: { action: st
     if (!upstream.ok) return fail([401, 403, 409, 429].includes(upstream.status) ? upstream.status : 503, 'Login request is unavailable. Please restart from WTT.')
     const result = await upstream.json()
     if (action === 'inspect') {
-      if (!['github', 'google', 'twitter'].includes(result.provider) || result.callback_uri !== 'wtt://oauth'
+      if (!['github', 'google', 'twitter', 'wtt'].includes(result.provider) || !['wtt://oauth','wtt-bot://oauth'].includes(result.callback_uri)
         || !Number.isInteger(result.expires_at) || result.expires_at * 1000 <= Date.now()
         || result.expires_at * 1000 > Date.now() + 600_000) return fail(502, 'Invalid login response')
-      return NextResponse.json({ provider: result.provider, expiresAt: result.expires_at * 1000 }, { headers })
+      return NextResponse.json({ provider: result.provider, bot:result.callback_uri==='wtt-bot://oauth',
+        expiresAt: result.expires_at * 1000 }, { headers })
     }
     if (typeof result.callback_url !== 'string' || result.callback_url.length > 512) return fail(502, 'Invalid login response')
     const callback = new URL(result.callback_url)
-    if (callback.protocol !== 'wtt:' || callback.hostname !== 'oauth' || callback.pathname || callback.port
+    if (!['wtt:','wtt-bot:'].includes(callback.protocol) || callback.hostname !== 'oauth' || callback.pathname || callback.port
       || callback.username || callback.password || callback.hash || result.user_id !== userId
       || !Number.isInteger(result.expires_in) || result.expires_in < 1 || result.expires_in > 90
       || Array.from(callback.searchParams.keys()).sort().join(',') !== 'code,state'
