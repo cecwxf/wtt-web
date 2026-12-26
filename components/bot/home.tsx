@@ -8,6 +8,7 @@ import { signOut } from '@/lib/sign-out'
 import type { SettingsPage } from '@/components/ui/wtt-settings-modal'
 import { TemplatePanel } from './template'
 import { useBotVoice } from './voice'
+import {anchor, AnswerActions, Conversations, ChatHits, type Change} from './actions'
 import dynamic from 'next/dynamic'
 import { getDesktopBridge, isDesktop } from '@/lib/desktop'
 import LiveBrowser, { type Flight, type Launch } from './live-browser'
@@ -59,6 +60,8 @@ import {
   LogOut,
   UserRound,
   CopyPlus,
+  Ellipsis,
+  Reply,
   ShieldCheck,
   Square,
   Trash2,
@@ -71,10 +74,10 @@ import { CLIENT_WTT_API_BASE, resolveWttUploadUrl } from '@/lib/api/base-url'
 import { useI18n } from '@/lib/i18n-provider'
 import { withoutChatPassword } from './private-login'
 import { active, Api, clock, Directory, Profile, Run, stages, Summary, Timeline, Tr } from './model'
-import Face from './face'
+import Face, { avatarId } from './face'
 import { Groups } from './groups'
 import { RoomChat, type Room } from './room'
-import { ProfileForm, RoutineForm, WebhookDetails } from './forms'
+import { NewBotDialog, ProfileForm, RoutineForm, WebhookDetails } from './forms'
 import { ActionMenu, ResizeRail } from './navigation'
 import s from './bot.module.css'
 
@@ -257,6 +260,12 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
   const [refs,setRefs]=useState<{name:string;content:string;source?:string;partial?:boolean}[]>([])
   const [remoteURL,setRemoteURL]=useState('')
   const [filter, search] = useState('')
+  const [searching,setSearching]=useState(false)
+  function showSearch(){
+    setSearching(true)
+    requestAnimationFrame(()=>searchBox.current?.focus())
+  }
+  const [answerMenu,setAnswerMenu]=useState<{rid:string;point:ReturnType<typeof anchor>}>()
   const [error, warn] = useState('')
   const [busy, lock] = useState(false)
   const [reviewId,reviewing]=useState('')
@@ -310,7 +319,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
   })
   const bots = roster.data?.bots || []
   const rooms = useSWR<Room[]>(['bot-rooms', token], () => api('/rooms'))
-  const id = selected || bots[0]?.id
+  const id = selected || bots.find(item=>!item.hidden)?.id || bots[0]?.id
   const initialLink=useRef(false)
   useEffect(()=>{
     if(!roster.data||initialLink.current)return
@@ -492,6 +501,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
     menu(false)
     warn('')
     search('')
+    setSearching(false)
   }
   function visitRoom(next: string) {
     if (autoRun || owner) return
@@ -499,7 +509,33 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
     setRoom(next)
     collapse(false)
   }
+  async function organize(item:Summary,patch:Change){
+    if(busy)return
+    lock(true)
+    try{
+      if(patch==='delete')await api('/'+item.id,'DELETE')
+      else await api('/'+item.id+'/sidebar','PUT',patch)
+      const data=await updateRoster()
+      if(item.id===id){
+        if(patch==='delete'||patch.hidden){
+          const next=data?.bots.find(x=>!x.hidden&&x.id!==item.id)
+          if(patch==='delete'||next)choose(next?.id)
+        }else if(patch.name)await updateTimeline()
+      }
+    }catch(e){fail(e)}finally{lock(false)}
+  }
+  async function reactTo(run:Run,symbol:string){
+    try{
+      await api(root+'/runs/'+run.id+'/reaction','PUT',{symbol})
+      const replace=(r:Run)=>r.id===run.id?{...r,reaction:symbol}:r
+      prepend(rows=>rows.map(replace))
+      await updateTimeline(old=>old&&{...old,runs:old.runs.map(replace)},false)
+    }catch(e){fail(e)}
+  }
   function choose(next = '') {
+    const target=bots.find(item=>item.id===next)
+    if(target?.marked)void api('/'+next+'/sidebar','PUT',{marked:false}).then(()=>updateRoster()).catch(fail)
+    setAnswerMenu(undefined)
     setRoom('')
     changeQuery()
     if (id && draft) drafts.current.set(id, draft)
@@ -721,7 +757,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
   const fresh: Profile = {
     id: '',
     name: '',
-    avatar: bots.length % 8,
+    avatar: avatarId((bots.length * 5) % 13, (8 + bots.length * 7) % 12),
     role: '',
     model: 'flash',
     knowledge: false,
@@ -776,9 +812,10 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
       className={s.app}
       style={{ '--roster-width': rosterWidth + 'px', '--detail-width': detailWidth + 'px' } as CSSProperties}
       data-folded={compact}
-      data-panel={!!panel}
+      data-panel={!!panel && panel!=='new'}
       onKeyDown={(e) => {
         if (e.key === 'Escape') {
+          if(searching){search('');setSearching(false);return}
           if(voice.active){ voice.stop(); return }
           open(null)
           menu(false)
@@ -800,7 +837,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
           open(null)
           collapse(false)
           if (matchMedia('(max-width: 760px)').matches) menu(true)
-          requestAnimationFrame(() => searchBox.current?.focus())
+          showSearch()
         } else if (key === 'n' && !e.altKey && !busy) {
           e.preventDefault()
           if (!e.shiftKey || (!autoRun && !owner)) open(e.shiftKey ? 'newGroup' : 'new')
@@ -813,59 +850,46 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
       <aside className={s.roster} data-open={drawer}>
         <header>
           <strong className={s.brand}><BotIcon size={17} /> WTT Bot</strong>
+          {icon(headings.search,<Search/>,()=>searching?(search(''),setSearching(false)):showSearch(),searching)}
           {icon(headings.new, <Plus />, () => open('new'))}
           <span className={s.mobile}>{icon(tr('返回聊天', 'Back to chat'), <X />, () => menu(false))}</span>
         </header>
-        <label className={s.searchField}>
+        {searching && <label className={s.searchField}>
           <Search size={15} aria-hidden />
           <input
             className={s.search}
             ref={searchBox}
             type="search"
             aria-label={headings.search}
-            placeholder={headings.search}
+            maxLength={100}
+            placeholder={tr('搜索 Bot、聊天、设置…','Search Bots, chats, settings…')}
             value={filter}
             onChange={(e) => search(e.target.value)}
           />
-        </label>
+        </label>}
         <nav>
-          <div className={s.groupActions}>
-            <button disabled={!!autoRun || !!owner} onClick={() => open('groups')}><Users size={17}/>{headings.groups}</button>
-            <button type="button" aria-label={headings.newGroup} title={headings.newGroup} disabled={!!autoRun || !!owner} onClick={() => open('newGroup')}><Plus size={17}/></button>
-          </div>
           {rooms.data?.filter(g => g.name.toLowerCase().includes(filter.toLowerCase())).map(g =>
             <button key={g.id} aria-current={g.id === room} disabled={!!autoRun || !!owner} onClick={() => visitRoom(g.id)}>
               <span className={s.roomIcon}><Users size={19}/></span>
               <span><b>{g.name}</b><small>{g.members.length} Bot</small></span><time>{clock(g.updated)}</time>
             </button>)}
-          {bots
-            .filter((item) =>
-              (item.name + item.role + item.preview).toLowerCase().includes(filter.toLowerCase()),
-            )
-            .map((item) => (
-              <button
-                key={item.id}
-                aria-current={!room && item.id === id}
-                disabled={busy}
-                onClick={() => choose(item.id)}
-              >
-                <Face index={item.avatar} status={item.status} size={36} title={labels[item.status || '']} />
-                <span>
-                  <b>{item.name}</b>
-                  <small>
-                    {active(item.status) || item.status === 'failed'
-                      ? labels[item.status!]
-                      : /^Browser · \d+$/.test(item.preview || '')
-                        ? tr('已完成表单分析', 'Form reviewed')
-                        : (item.preview || item.role || 'DeepSeek').replace(/[*#`>_]/g, '')}
-                  </small>
-                </span>
-                <time>
-                  {clock(item.updated)}
-                  {item.unread && item.id !== id && <i />}
-                </time>
-              </button>
-            ))}
+          <Conversations bots={bots} tr={tr} current={room?'':id} busy={busy} filter={filter}
+            pick={choose} change={organize} fail={fail}/>
+          {filter.trim() && <>
+            {[tr('设置','Settings'),headings.apps,headings.routines,headings.settings].map((label,i)=>
+              label.toLowerCase().includes(filter.trim().toLowerCase()) &&
+              <button key={i} className={s.groupName} onClick={()=>i===0?account('profile'):open(i===1?'apps':i===2?'routines':'settings')}>
+                <Settings size={14}/>{label}
+              </button>)}
+            <ChatHits filter={filter} api={api} bots={bots} tr={tr} visit={(bot,rid)=>{
+              visitJob(bot,rid)
+              requestAnimationFrame(()=>document.getElementById('bot-turn-'+rid)?.scrollIntoView({block:'center'}))
+            }}/>
+          </>}
+          {!searching&&<div className={s.groupActions}>
+            <button disabled={!!autoRun || !!owner} onClick={() => open('groups')}><Users size={17}/>{headings.groups}</button>
+            <button type="button" aria-label={headings.newGroup} title={headings.newGroup} disabled={!!autoRun || !!owner} onClick={() => open('newGroup')}><Plus size={17}/></button>
+          </div>}
         </nav>
         <div className={s.rosterFooter}>
           <ActionMenu label={tr('账号菜单','Account menu')} trigger={<><span className={s.userBadge}>{Array.from(userName)[0]}</span><span>{userName}</span></>}>
@@ -961,7 +985,7 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
           )}
           {b &&
             runs.map((r) => (
-              <article key={r.id} data-state={r.status}>
+              <article id={'bot-turn-'+r.id} key={r.id} data-state={r.status} data-highlight={r.id===focus}>
                 <time>{clock(r.created)}</time>
                 <div className={s.question}>
                   {r.action.sender && <small>{tr('来自 ','From ')}{r.action.sender}</small>}
@@ -1017,7 +1041,11 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                   >
                     <Face index={b.avatar} status={r.status} size={34} motion={r.id === lastId} />
                   </button>
-                  <div className={s.body}>
+                  <div className={s.body} onContextMenu={e=>{
+                    if(r.status==='done'&&r.answer&&!window.getSelection()?.toString() &&
+                      !(e.target as Element).closest('a,button,input,textarea'))
+                      setAnswerMenu({rid:r.id,point:anchor(e)})
+                  }}>
                     {(active(r.status) || (r.status === 'done' && r.steps.length > 2)) && (
                       <button className={s.activity} data-active={active(r.status)}
                         disabled={panel==='live' && active(r.status) && r.steps[0]?.name==='browser_agent'}
@@ -1120,13 +1148,24 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                       </div>
                     )}
                     {r.answer && r.status === 'done' && (
+                      <>
+                      <AnswerActions tr={tr} run={r} point={answerMenu?.rid===r.id?answerMenu.point:undefined}
+                        close={()=>setAnswerMenu(undefined)} fail={fail} react={symbol=>void reactTo(r,symbol)}
+                        reply={()=>{
+                          const content=Array.from(r.answer).slice(0,4000).join('')
+                          if(append([{name:tr('引用','Reply')+'-'+r.id.slice(0,8)+'.txt',content,partial:content.length<r.answer.length}]))
+                            requestAnimationFrame(()=>composer.current?.focus())
+                        }}/>
                       <div className={s.utilities}>
                         {icon(
                           tr('复制', 'Copy'),
                           <Copy />,
                           () => void navigator.clipboard.writeText(r.answer).catch(fail),
                         )}
+                        <button type="button" className={s.icon} aria-label={tr('消息操作','Message actions')}
+                          title={tr('消息操作','Message actions')} onClick={e=>setAnswerMenu({rid:r.id,point:anchor(e)})}><Ellipsis/></button>
                       </div>
+                      </>
                     )}
                   </div>
                 </div>
@@ -1226,9 +1265,10 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
               </div>}
               {reading&&<small role="status">{tr('正在读取文件','Reading file')}</small>}
               {!!refs.length&&<div className={s.refList}>{refs.map(item=>
-                <button type="button" key={item.name} title={tr('移除 ','Remove ')+item.name} disabled={reading||busy}
+                <button type="button" key={item.name} aria-label={tr('移除 ','Remove ')+item.name} title={tr('移除 ','Remove ')+item.name} disabled={reading||busy}
                   onClick={()=>setRefs(refs.filter(x=>x!==item))}>
-                  {item.source?<FileText size={14}/>:<Paperclip size={14}/>}<span>{item.name}</span>
+                  {/^(引用|Reply)-[a-f0-9]{8}\.txt$/.test(item.name)?<><Reply size={14}/><span>{item.content.slice(0,80)}</span></>:
+                    <>{item.source?<FileText size={14}/>:<Paperclip size={14}/>}<span>{item.name}</span></>}
                   {item.partial&&tr(' · 节选',' · Excerpt')}<X size={13}/>
                 </button>)}</div>}
               {voice.bar}
@@ -1425,7 +1465,11 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
         </section>
         {!expanded && <ResizeRail label={tr('调整详情面板大小','Resize details panel')} width={detailWidth} side="right" max={520} onWidth={setDetailWidth}/>}
       </aside>})}
-      {panel && panel!=='live' && (
+      {panel==='new' && <NewBotDialog tr={tr} close={()=>open(null)}>
+        <ProfileForm tr={tr} api={api} directory={directory.data} initial={fresh} fail={fail}
+          cancel={()=>open(null)} finish={async next=>{await updateRoster();choose(next)}}/>
+      </NewBotDialog>}
+      {panel && panel!=='live' && panel!=='new' && (
         <aside className={s.panel} data-large={expanded} data-live={panel==='interactive'||undefined} aria-label={headings[panel]}>
           <header>
             {panel === 'newGroup' && icon(headings.groups, <ArrowLeft/>, () => open('groups'))}
@@ -1510,13 +1554,13 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
                 <CalendarClock size={16}/>{tr('GitHub、邮件与 Webhook','GitHub, email and webhooks')}<ChevronRight size={15}/>
               </button>
             </>}
-            {(panel === 'new' || (panel === 'settings' && b)) && (
+            {panel === 'settings' && b && (
               <ProfileForm
                 key={panel + id}
                 tr={tr}
                 api={api}
                 directory={directory.data}
-                initial={panel === 'new' ? fresh : b!}
+                initial={b}
                 fail={fail}
                 finish={async (next) => {
                   await roster.mutate()

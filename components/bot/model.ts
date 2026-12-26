@@ -14,6 +14,10 @@ export type Summary = Pick<Profile, 'id' | 'name' | 'role' | 'avatar'> & {
   status?: string
   preview?: string
   unread: boolean
+  section?: string
+  marked?: boolean
+  hidden?: boolean
+  pinned?: boolean
   updated: string
 }
 export type Schedule = {
@@ -23,6 +27,8 @@ export type Schedule = {
 export type Routine = Schedule & { id: string; due: string | null; paused: boolean; error: string; key_active?: boolean; email_address?: string }
 export type Run = {
   id: string
+  request_id?:string
+  reaction?:string
   prompt: string
   answer: string
   status: string

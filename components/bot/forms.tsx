@@ -1,10 +1,24 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Check, Copy, ExternalLink, KeyRound, Trash2 } from 'lucide-react'
 import { Api, Directory, Profile, Routine, Schedule, Tr, stages } from './model'
-import Face from './face'
+import Face, { FacePicker } from './face'
 import s from './bot.module.css'
 
 type Props = { tr: Tr; api: Api; finish: (id?: string) => void; fail: (error: unknown) => void }
+export function NewBotDialog({tr, close, children}: {tr:Tr; close:()=>void; children:React.ReactNode}) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  useEffect(()=>{
+    const el=dialog.current!
+    el.showModal()
+    el.querySelector('input')?.focus()
+    return ()=>el.close()
+  },[])
+  return <dialog ref={dialog} className={s.newDialog} aria-label={tr('创建新 Bot','Create new Bot')}
+    onCancel={close} onKeyDown={e=>e.stopPropagation()}>
+    <strong>{tr('创建新 Bot','Create new Bot')}</strong>
+    {children}
+  </dialog>
+}
 export function ProfileForm({
   tr,
   api,
@@ -12,7 +26,9 @@ export function ProfileForm({
   fail,
   initial,
   directory,
-}: Props & { initial: Profile; directory?: Directory }) {
+  cancel,
+}: Props & { initial: Profile; directory?: Directory; cancel?:()=>void }) {
+  const [error, setError] = useState('')
   const [draft, set] = useState(initial)
   const [busy, pending] = useState(false)
   const update = (data: Partial<Profile>) => set({ ...draft, ...data })
@@ -33,7 +49,8 @@ export function ProfileForm({
       )
       finish(result.id)
     } catch (e) {
-      fail(e)
+      if(cancel) setError(e instanceof Error ? e.message : tr('创建失败','Creation failed'))
+      else fail(e)
     } finally {
       pending(false)
     }
@@ -46,19 +63,7 @@ export function ProfileForm({
         void save()
       }}
     >
-      <div className={s.faces}>
-        {Array.from({ length: 8 }, (_, index) => (
-          <button
-            type="button"
-            key={index}
-            aria-label={tr('头像 ', 'Avatar ') + (index + 1)}
-            aria-pressed={draft.avatar === index}
-            onClick={() => update({ avatar: index })}
-          >
-            <Face index={index} size={29} />
-          </button>
-        ))}
-      </div>
+      <div className={s.faceDemo}><Face key={draft.avatar} index={draft.avatar} size={78}/></div>
       <label>
         {tr('名字', 'Name')}
         <input
@@ -69,6 +74,9 @@ export function ProfileForm({
           onChange={(e) => update({ name: e.target.value })}
         />
       </label>
+      <FacePicker tr={tr} value={draft.avatar} onChange={avatar=>update({avatar})}/>
+      <details className={s.moreSettings} open={!!draft.id}>
+      <summary>{tr('高级设置','Advanced settings')}</summary>
       <label>
         {tr('职责', 'Role')}
         <textarea
@@ -127,7 +135,10 @@ export function ProfileForm({
         />
         {tr('允许搜索个人知识库', 'Search personal knowledge')}
       </label>
+      </details>
+      {error && <small role="alert">{error}</small>}
       <div className={s.row}>
+        {cancel && <button type="button" disabled={busy} onClick={cancel}>{tr('取消','Cancel')}</button>}
         {draft.id && (
           <button
             type="button"
