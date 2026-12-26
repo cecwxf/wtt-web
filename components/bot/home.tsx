@@ -337,6 +337,8 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
     el.scrollIntoView({block:'center'})
   }
   const initialLink=useRef(false)
+  const accountId=session?.userId || session?.user?.id
+  const mainChatKey=accountId && getDesktopBridge() ? 'wtt.bot.main.'+accountId : ''
   useEffect(()=>{
     if(!roster.data||initialLink.current)return
     initialLink.current=true
@@ -347,12 +349,16 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
       show('template')
       return
     }
-    const target=query.get('bot_id'),rid=query.get('run_id')
-    if(target&&roster.data.bots.some(item=>item.id===target)){
+    const explicit=query.get('bot_id'),rid=query.get('run_id')
+    let target=explicit
+    if(!target&&mainChatKey){
+      try{target=localStorage.getItem(mainChatKey)}catch{}
+    }
+    if(target&&roster.data.bots.some(item=>item.id===target&&(explicit||!item.hidden))){
       select(target)
       if(rid&&/^[a-f0-9-]{36}$/.test(rid)){inspect(rid);show('steps')}
     }
-  },[roster.data])
+  },[roster.data,mainChatKey])
   const occupied=Object.keys(slots).filter(k=>slots[k].launch||['running','approval','paused'].includes(slots[k].flight?.progress.phase||''))
   const parallel=getBotBridge()?.liveBrowser?.parallel
   const slot=slots[parallel?id:occupied[0]||id]||{}
@@ -383,9 +389,12 @@ function Home({ token, tr }: { token: string; tr: Tr }) {
   const info = timeline.data
   const b = info?.profile
   useEffect(()=>{
-    if(!b||room||!window.wttBotWindow?.selectBot)return
-    void window.wttBotWindow.selectBot(b.id).catch(fail)
-  },[b?.id,room,fail])
+    if(!b||room||b.id!==selected)return
+    if(window.wttBotWindow?.selectBot)void window.wttBotWindow.selectBot(b.id).catch(fail)
+    else if(mainChatKey){
+      try{localStorage.setItem(mainChatKey,b.id)}catch{}
+    }
+  },[b?.id,selected,room,mainChatKey,fail])
   const canBrowse = !!(b && roster.data?.paid && getBotBridge()?.liveBrowser)
   const execution = goal ? 'auto' : mode==='cloud'||draft.trimStart().startsWith('/cloud ') ? 'cloud' : mode==='agent'&&!b?.agent?'direct':mode
   const autoTeam=execution==='auto'&&/^(?:请(?:用|让)?\s*)?(?:多\s*bot\s*协作|多智能体协作|bot team|team up)(?:[\s:：,，]|$)/i.test(draft.trim())
