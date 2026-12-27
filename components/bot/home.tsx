@@ -81,7 +81,9 @@ import { CLIENT_WTT_API_BASE, resolveWttUploadUrl } from '@/lib/api/base-url'
 import { useI18n } from '@/lib/i18n-provider'
 import { withoutChatPassword } from './private-login'
 import { active, Api, clock, Directory, Profile, Run, stages, Summary, Timeline, Tr, VoiceCall } from './model'
-import Face, { avatarId } from './face'
+import Face, { avatarId, avatarColor } from './face'
+import {accents,sendsMessage,usePreferences} from './preferences'
+import type {Section} from './settings'
 import { Groups } from './groups'
 import { RoomChat, type Room } from './room'
 import { NewBotDialog, ProfileForm, RoutineForm, WebhookDetails } from './forms'
@@ -93,6 +95,7 @@ const Hosts = dynamic(() =>
   import('@/components/desktop/account-hosts-panel').then((module) => module.AccountHostsPanel),
 )
 const AccountSettings = dynamic(() => import('@/components/ui/wtt-settings-modal').then(m=>m.WttSettingsModal))
+const BotSettings = dynamic(()=>import('./settings'))
 type Panel =
   | 'memories'
   | 'template'
@@ -211,7 +214,16 @@ export default function BotHome({standalone=false}:{standalone?:boolean}={}) {
   return <Home key={token} token={token} tr={tr} standalone={standalone} />
 }
 
-function Home({ token, tr, standalone }: { token: string; tr: Tr; standalone:boolean }) {
+function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; standalone:boolean }) {
+  const {prefs,update,dark}=usePreferences()
+  const language=prefs.language==='system'?(navigator.language.startsWith('zh')?'zh':'en'):prefs.language
+  const tr:Tr=language==='wtt'?inherited:(zh,en)=>language==='en'?en:zh
+  const [preferences,display]=useState<Section>()
+  function configure(section:Section='general'){
+    menu(false)
+    setSearching(false)
+    display(section)
+  }
   const router = useRouter()
   const { data:session } = useSession()
   const userName = session?.user?.name || session?.user?.email || tr('我的账号','My account')
@@ -361,7 +373,7 @@ function Home({ token, tr, standalone }: { token: string; tr: Tr; standalone:boo
     if(!roster.data||initialLink.current)return
     initialLink.current=true
     const query=new URLSearchParams(location.search)
-    if(standalone&&query.get('settings')==='profile')setSettings('profile')
+    if(standalone&&query.get('settings')==='profile')display('general')
     const shared = query.get('bot_template')
     if(shared && /^[a-f0-9-]{36}$/.test(shared)){
       setIncoming(shared)
@@ -475,8 +487,24 @@ function Home({ token, tr, standalone }: { token: string; tr: Tr; standalone:boo
   const refresh = useCallback(async () => {
     await Promise.all([updateTimeline(), updateRoster()])
   }, [updateTimeline, updateRoster])
-  const voice=useBotVoice({bot:!room && roster.data?.paid ? id || '' : '',token,tr,api,input:composer,value:draft,
+  const voice=useBotVoice({bot:!room && roster.data?.paid ? id || '' : '',token,tr,api,input:composer,value:draft,microphone:prefs.microphone,
     setValue:text=>{changeQuery();write(text)},refresh,fail,runs})
+  useEffect(()=>{
+    function keyboard(e:KeyboardEvent){
+      if(e.isComposing||!(e.metaKey||e.ctrlKey)||e.code!=='Comma'||settings||document.querySelector('dialog[open]'))return
+      e.preventDefault()
+      configure(e.shiftKey?'bot':'general')
+    }
+    window.addEventListener('keydown',keyboard)
+    const off=getBotBridge()?.onBotPreferences?.(page=>{
+      if(settings||document.querySelector('dialog[open]'))return
+      if(page==='quick'){
+        if(prefs.quickVoice&&voice.callButton&&!busy&&!draft&&!room&&!live&&!voice.active)voice.quickCall()
+        else composer.current?.focus()
+      }else configure(page==='bot'?'bot':'general')
+    })
+    return ()=>{off?.();window.removeEventListener('keydown',keyboard)}
+  })
   const autoRun=access && access.bot===id ? access.run : ''
   const automatic=(r:Run)=>r.id===autoRun && r.action.kind==='desktop_tool'
   const accessError=tr('完全授权已停止，请检查任务结果。','Full access stopped. Check the task result.')
@@ -931,10 +959,13 @@ function Home({ token, tr, standalone }: { token: string; tr: Tr; standalone:boo
     catch (error) { fail(error) }
   }
   const detailButton = () => open(detailTab ? null : 'activity')
+  const paint=accents[prefs.accent]||avatarColor(b?.avatar??avatarId(0,8))
+  const logout=()=>void signOut({callbackUrl:standalone?'/bot':location.pathname.startsWith('/mobile')?'/mobile/login':'/login'})
   return (
     <main
       className={s.app}
-      style={{ '--roster-width': rosterWidth + 'px', '--detail-width': detailWidth + 'px' } as CSSProperties}
+      data-dark={dark} data-motion={prefs.motion}
+      style={{ '--roster-width': rosterWidth + 'px', '--detail-width': detailWidth + 'px', '--paint':paint } as CSSProperties}
       data-folded={compact}
       data-panel={!!panel && panel!=='new'}
       onKeyDown={(e) => {
@@ -972,7 +1003,7 @@ function Home({ token, tr, standalone }: { token: string; tr: Tr; standalone:boo
       {searching&&<BotSearch tr={tr} api={api} bots={bots} pick={choose} close={()=>setSearching(false)}
         rooms={(rooms.data||[]).map(g=>({...g,open:()=>visitRoom(g.id)}))}
         commands={[
-          {label:tr('设置','Settings'),open:()=>account('profile')},
+          {label:tr('设置','Settings'),open:()=>configure()},
           {label:headings.apps,open:()=>open('apps')},
           {label:headings.routines,open:()=>open('routines')},
           {label:headings.settings,open:()=>open('settings')},
@@ -1001,22 +1032,22 @@ function Home({ token, tr, standalone }: { token: string; tr: Tr; standalone:boo
         <div className={s.rosterFooter}>
           <ActionMenu label={tr('账号菜单','Account menu')} trigger={<><span className={s.userBadge}>{Array.from(userName)[0]}</span><span>{userName}</span></>}>
             {close => <>
-              <button type="button" onClick={() => {close();account('profile')}}><UserRound size={15}/><span>{userName}</span></button>
+              <button type="button" onClick={() => {close();configure('account')}}><UserRound size={15}/><span>{userName}</span></button>
               <button type="button" onClick={() => {close();account('membership')}}><Sparkles size={15}/>{tr('我的会员','Membership')}</button>
               {!standalone&&<button type="button" onClick={() => {close();exit()}}><ArrowLeft size={15}/>{tr('返回 WTT','Back to WTT')}</button>}
-              <button type="button" onClick={() => {close();account('appearance')}}><Settings size={15}/>{tr('设置','Settings')}</button>
+              <button type="button" onClick={() => {close();configure()}}><Settings size={15}/>{tr('设置','Settings')}</button>
               <button type="button" disabled={!b} onClick={() => {close();open('settings')}}><Settings2 size={15}/>{headings.settings}</button>
-              <button type="button" onClick={() => {close();void signOut({callbackUrl:standalone?'/bot':location.pathname.startsWith('/mobile')?'/mobile/login':'/login'})}}><LogOut size={15}/>{tr('退出登录','Sign out')}</button>
+              <button type="button" onClick={() => {close();logout()}}><LogOut size={15}/>{tr('退出登录','Sign out')}</button>
             </>}
           </ActionMenu>
           <button type="button" className={s.line} onClick={() => open('apps')}>
             <Plug size={16}/>{headings.apps}
           </button>
-          {icon(tr('设置','Settings'),<Settings size={16}/>,()=>account('profile'))}
+          {icon(tr('设置','Settings'),<Settings size={16}/>,()=>configure())}
         </div>
         <ResizeRail label={tr('调整侧边栏大小','Resize sidebar')} width={rosterWidth} side="left" max={360} onWidth={setRosterWidth}/>
       </aside>
-      {room ? <RoomChat key={room} room={room} bots={bots} token={token} api={api} tr={tr}
+      {room ? <RoomChat key={room} room={room} bots={bots} token={token} api={api} tr={tr} prefs={prefs}
         back={() => { setRoom(''); open('groups'); void rooms.mutate() }} /> :
       <section className={s.chat} data-dropping={uploads.dragging}
         onDragOver={e=>{if(e.dataTransfer.types.includes('Files')){e.preventDefault();uploads.drag(true)}}}
@@ -1431,7 +1462,7 @@ function Home({ token, tr, standalone }: { token: string; tr: Tr; standalone:boo
                     e.target.value=''
                   }}
                 />
-                <textarea data-bot-input
+                <textarea data-bot-input spellCheck={prefs.spell}
                   onPaste={e=>{
                     const files=Array.from(e.clipboardData.files)
                     if(files.length){e.preventDefault();void uploads.add(files)}
@@ -1447,12 +1478,7 @@ function Home({ token, tr, standalone }: { token: string; tr: Tr; standalone:boo
                   onChange={(e) => {changeQuery();write(e.target.value)}}
                   onKeyDown={(e) => {
                     if(voice.dictating && e.key==='Enter'){e.preventDefault();return}
-                    if (
-                      e.key === 'Enter' &&
-                      !e.shiftKey &&
-                      !e.nativeEvent.isComposing &&
-                      !matchMedia('(pointer: coarse)').matches
-                    ) {
+                    if (sendsMessage(e,prefs.modifiedEnter)) {
                       e.preventDefault()
                       void send(query?.trim())
                     }
@@ -1557,6 +1583,10 @@ function Home({ token, tr, standalone }: { token: string; tr: Tr; standalone:boo
           )}
         </footer>
       </section>}
+      {preferences&&<BotSettings start={preferences} tr={tr} prefs={prefs} update={update} api={api} token={token}
+        user={userName} email={session?.user?.email} paid={!!roster.data?.paid} bots={bots} bot={room?undefined:b}
+        ask={ask} access={changeAccess} close={()=>display(undefined)} logout={logout}
+        panel={next=>{display(undefined);open(next)}} account={next=>{display(undefined);account(next)}}/>}
       {settings && <AccountSettings open onClose={()=>setSettings(undefined)} activePage={settings}
         onPageChange={setSettings} selectedAgentId={b?.agent || ''}
         agents={(directory.data?.agents || []).map(a=>({id:a.id,agent_id:a.id,display_name:a.name,is_primary:a.id===b?.agent}))}/>}

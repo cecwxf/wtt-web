@@ -4,6 +4,7 @@ import useSWR from 'swr'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import Face from './face'
+import {sendsMessage,type Preferences} from './preferences'
 import { active, clock, stages, type Api, type Summary, type Tr } from './model'
 import s from './bot.module.css'
 
@@ -14,7 +15,8 @@ type History = Room & { turns: Turn[]; more: boolean }
 const pending = (r: Reply) => active(r.status) || r.status === 'deferred'
 const running = (data?: History) => data?.turns.at(-1)?.replies.some(pending)
 
-export function RoomChat({ room, bots, tr, token, api, back }: {
+export function RoomChat({ room, bots, tr, token, api, back, prefs }: {
+  prefs: Preferences
   room: string; bots: Summary[]; token: string; api: Api; tr: Tr; back: () => void
 }) {
   const url = '/rooms/' + room
@@ -109,10 +111,10 @@ export function RoomChat({ room, bots, tr, token, api, back }: {
           </button>)}
         </div>
         <div className={s.input}>
-          <textarea value={draft} maxLength={12000} disabled={sending} rows={2} aria-label={tr('群消息','Group message')}
+          <textarea value={draft} spellCheck={prefs.spell} maxLength={12000} disabled={sending} rows={2} aria-label={tr('群消息','Group message')}
             placeholder={tr('发消息给 ','Message ') + (data?.name || '')} onChange={e => write(e.target.value)}
             onKeyDown={e => {
-              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !matchMedia('(pointer: coarse)').matches) {
+              if (sendsMessage(e,prefs.modifiedEnter)) {
                 e.preventDefault()
                 void send()
               }

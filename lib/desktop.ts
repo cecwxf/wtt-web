@@ -199,7 +199,10 @@ export interface DesktopRuntimeState {
 }
 
 export type NativeControl={pid:number;id:number;name:string;kind:string;label:string;checked?:boolean;value:string}
+export type BotDeviceSettings = {version:string;tray:boolean;login?:boolean;acceleration:boolean;restart:boolean;shortcut:string}
 interface WttDesktopBridge {
+  botPreferences?:(key?:string,value?:boolean|string)=>Promise<BotDeviceSettings>
+  onBotPreferences?:(cb:(page:string)=>void)=>()=>void
   computerLoop?:boolean
   localVision?:boolean
   sceneVision?:boolean
@@ -297,7 +300,7 @@ declare global {
   interface Window {
     wttDesktop?: WttDesktopBridge;
     wttBotWindow?: {open:(id:string)=>Promise<void>; selectBot?:(id:string)=>Promise<void>} &
-      Partial<Pick<WttDesktopBridge,'openBotWindow'|'synthesizeSpeech'|'botDevice'|'sshCommands'|'localDsh'|'revokeBotAccess'|
+      Partial<Pick<WttDesktopBridge,'botPreferences'|'onBotPreferences'|'openBotWindow'|'synthesizeSpeech'|'botDevice'|'sshCommands'|'localDsh'|'revokeBotAccess'|
         'sendBotFull'|'recoverBotTask'|'onBotAccess'|'stopBotTool'|'reviewBotTool'|'liveBrowser'|'platform'>>
   }
 }

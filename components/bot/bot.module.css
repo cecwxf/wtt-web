@@ -42,8 +42,10 @@
   --hover: #eeeeef;
   --select: #e9e9eb;
   --bubble: #ececef;
-  --accent: #6249a4;
-  --accent-soft: #eeebf6;
+  color-scheme: light;
+  --switch: color-mix(in srgb,var(--paint) 78%,#064daa);
+  --accent: color-mix(in srgb,var(--paint) 65%,#111);
+  --accent-soft: color-mix(in srgb,var(--paint) 12%,var(--bg));
   --field: #fff;
   --shadow: 0 2px 8px #0000000a, 0 12px 32px #00000006;
   --ease: cubic-bezier(.2,.75,.25,1);
@@ -67,7 +69,7 @@
   letter-spacing: 0;
   -webkit-font-smoothing: antialiased;
 }
-:global(.dark) .app {
+.app[data-dark=true] {
   --bg: #111;
   --side: #181818;
   --ink: #f1f1f1;
@@ -76,11 +78,16 @@
   --hover: #222224;
   --select: #29292c;
   --bubble: #29292b;
-  --accent: #c3adff;
-  --accent-soft: #2b2538;
+  --accent: color-mix(in srgb,var(--paint) 72%,#fff);
   --field: #1a1a1a;
   --shadow: 0 3px 14px #0003, 0 12px 32px #0002;
   color-scheme: dark;
+}
+.app[data-motion=false] .face,.app[data-motion=false] .face * {
+  animation:none!important;
+  transition:none!important;
+  --look-x:0!important;
+  --look-y:0!important;
 }
 .app * {
   min-width: 0;

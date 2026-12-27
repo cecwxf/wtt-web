@@ -11,7 +11,7 @@ import { getDesktopBridge } from '@/lib/desktop'
 import s from './bot.module.css'
 
 type Phase = 'idle'|'starting'|'listening'|'recognizing'|'waiting'|'speaking'|'muted'
-type Props = {bot:string; token:string; tr:Tr; api:Api; input:RefObject<HTMLTextAreaElement>; value:string
+type Props = {bot:string; token:string; tr:Tr; api:Api; input:RefObject<HTMLTextAreaElement>; value:string; microphone?:string
   setValue:(text:string)=>void; refresh:()=>Promise<void>; fail:(e:unknown)=>void; runs:Run[]}
 
 export function useBotVoice(props:Props) {
@@ -112,7 +112,7 @@ export function useBotVoice(props:Props) {
         if(!current())return
         if(next==='listening'&&state.call&&!state.callId)state.callId=crypto.randomUUID()
         move(next)
-      })
+      },latest.current.microphone)
     void stream.start()
   }
   function resume(){
@@ -325,5 +325,6 @@ export function useBotVoice(props:Props) {
     <button type="button" className={s.hangup} aria-label={tr('挂断','Hang up')} onClick={stop}><PhoneOff size={16}/></button>
   </div>
   return {inputButton,callButton,bar,call:call&&!detached,owner:call?state.owner:'',phase,banner,dictating,active:activeVoice,stop,
+    quickCall:()=>start(true),
     dictate:()=>{if(!activeVoice)start(false);else if(dictating&&phase==='listening')void capture.current?.finish()}}
 }

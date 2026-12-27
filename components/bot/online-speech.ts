@@ -15,7 +15,8 @@ export class OnlineSpeech {
   private timer?: number
 
   constructor(private bot:string, private token:string, private onText:(value:string)=>void,
-    private onError:(e:unknown)=>void, private onPhase:(phase:'listening'|'recognizing')=>void){}
+    private onError:(e:unknown)=>void, private onPhase:(phase:'listening'|'recognizing')=>void,
+    private microphone?:string){}
 
   async start(){
     try {
@@ -26,6 +27,7 @@ export class OnlineSpeech {
       try {await ctx.audioWorklet.addModule(url)} finally {URL.revokeObjectURL(url)}
       if(this.closed)return
       const stream=await navigator.mediaDevices.getUserMedia({audio:{
+        ...(this.microphone?{deviceId:{exact:this.microphone}}:{}),
         channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:true,
       }})
       if(this.closed){ stream.getTracks().forEach(t=>t.stop());return }

@@ -1,0 +1,59 @@
+.dialog {
+  margin:auto; padding:0; width:min(900px,calc(100vw - 48px)); height:min(760px,calc(100dvh - 96px));
+  max-width:none; max-height:none; overflow:hidden; background:var(--bg); color:var(--ink);
+  border:1px solid var(--line); border-radius:22px; font:inherit; font-size:14px;
+  box-shadow:0 22px 80px #0002; -webkit-app-region:no-drag;
+}
+.dialog::backdrop { background:rgb(0 0 0 / .62); }
+.layout { display:grid; grid-template-columns:216px minmax(0,1fr); height:100%; position:relative; }
+.layout nav {display:flex;flex-direction:column;gap:2px;padding:12px 12px 28px;border-right:1px solid var(--line)}
+.layout nav button,.layout button.close {display:flex;align-items:center;gap:10px;padding:0 10px;height:36px;border-radius:8px;white-space:nowrap;}
+.layout nav button[aria-current],.layout nav button:hover,.layout button.close:hover {background:var(--select)}
+.layout nav button[aria-current]{font-weight:600}
+.layout nav button:last-child {margin-top:auto;border-radius:32px;justify-content:center;background:var(--hover);height:33px}
+.layout nav button:last-child:hover,.layout nav button:last-child[aria-current]{background:var(--select)}
+.layout button.close {position:absolute;top:10px;right:10px;width:32px;height:32px;justify-content:center;padding:0;color:var(--quiet)}
+.content {padding:30px 32px 44px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.content h2 {font-size:22px;font-weight:600;margin:0 16px 26px;line-height:32px}
+.content section+section {margin-top:24px}
+.content h3 {font-size:13px;font-weight:500;color:var(--quiet);margin:0 16px 11px}
+.group {border-radius:24px;background:color-mix(in srgb,var(--ink) 6%,var(--bg));border:1px solid color-mix(in srgb,var(--ink) 12%,var(--bg));padding:0 16px;overflow:hidden}
+.group p {padding:14px 0;color:var(--quiet)}
+.group p[role=alert] {color:#dc5151}
+.group>*+* {border-top:1px solid color-mix(in srgb,var(--ink) 8%,transparent)}
+.row,.group button.link {min-height:59px;width:100%;display:flex;align-items:center;gap:10px;overflow-wrap:anywhere;text-align:left;padding:10px 0}
+.row>span:first-child,.link>span:first-child {flex:1;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.row>small,.link>small {text-align:right;max-width:55%}
+.link>svg {color:var(--quiet)}
+.group button.link:hover {color:var(--accent)}
+.select {display:flex;position:relative;align-items:center;max-width:58%}
+.select select {appearance:none;field-sizing:content;background:transparent;color:inherit;font:inherit;white-space:nowrap;text-overflow:ellipsis;cursor:pointer;
+  max-width:100%;border:1px solid color-mix(in srgb,var(--ink) 16%,transparent);border-radius:8px;padding:4px 26px 4px 9px;height:32px}
+.select select:hover {background:color-mix(in srgb,var(--ink) 5%,transparent)}
+.select select option {color:var(--ink);background:var(--bg)}
+.select svg {position:absolute;right:7px;pointer-events:none;color:var(--quiet)}
+.select i {position:absolute;left:9px;background:var(--paint);width:12px;height:12px;border-radius:50%;pointer-events:none}
+.select i+select {padding-left:26px}
+.row button.toggle {width:40px;height:24px;border-radius:16px;background:color-mix(in srgb,var(--ink) 15%,transparent);padding:2px;flex-shrink:0}
+.toggle::after {content:'';display:block;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 4px #0003}
+.row button.toggle[aria-checked=true] {background:var(--switch)}
+.toggle[aria-checked=true]::after {transform:translateX(16px)}
+.row kbd {display:inline-grid;place-items:center;border-radius:4px;min-width:20px;height:20px;background:var(--select);color:var(--quiet);font-size:12px;font-weight:500;padding:0 4px}
+@media(prefers-reduced-motion:no-preference){
+  .dialog[open]{animation:enter .15s ease-out}
+  .toggle::after,.toggle{transition:transform .16s ease,background .16s}
+}
+@keyframes enter {from{opacity:0;transform:scale(.98) translateY(4px)}}
+@media(max-width:760px){
+  .dialog {width:calc(100vw - 20px);height:calc(100dvh - 32px);border-radius:16px}
+  .layout{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
+  .layout nav{flex-direction:row;overflow:auto;scrollbar-width:none;padding:8px;border:none;border-bottom:1px solid var(--line);margin-right:44px}
+  .layout nav button {flex-shrink:0;gap:5px;padding:0 9px}
+  .layout nav button:last-child{margin:auto 0}
+  .content{padding:18px 12px 36px}
+  .content h2{font-size:20px;margin:0 10px 18px}
+  .content h3{margin-left:10px}
+  .group{border-radius:18px;padding:0 12px}
+  .row,.group button.link {min-height:52px;flex-wrap:wrap}
+  .row>span:first-child{min-width:80px}
+}

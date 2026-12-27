@@ -26,6 +26,7 @@ const shapes = [
 ]
 
 export const avatarId = (shape:number, color:number) => colors.length + shape * palette.length + color
+export const avatarColor = (value:number) => colors[value] ?? palette[(value-colors.length)%palette.length]?.[2] ?? '#2386ff'
 export function FacePicker({value, onChange, tr}: {value:number; onChange:(index:number)=>void; tr:Tr}) {
   const custom = value >= colors.length
   const shape = custom ? Math.floor((value - colors.length)/palette.length) : 0
