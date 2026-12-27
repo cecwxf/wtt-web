@@ -19,7 +19,7 @@ export function browserRoute(prompt: string) {
   const text = prompt.trim()
   // A local checkpoint, file search or job lookup is not a web query.
   if (!/https?:\/\/|上网|联网|官网|浏览器|网站|\b(?:online|website|browser)\b/i.test(text) &&
-    /压缩(?:当前)?(?:会话|上下文)|compact (?:this )?(?:session|context)|\b(?:background_shell|job_output|job_list|job_kill|mcp_call|mcp_list|parallel_analysis|local_read|local_write|grep|glob)\b/i.test(text)) return
+    /压缩(?:当前)?(?:会话|上下文)|compact (?:this )?(?:session|context)|\b(?:background_shell|job_output|job_list|job_kill|mcp_call|mcp_list|parallel_analysis|parallel_write|local_read|local_write|grep|glob)\b/i.test(text)) return
   // Explicit desktop delegation takes precedence over terms inside the CLI task.
   if (/\blocal_agent\b|(?:本机|本地|local)\s*(?:的\s*)?(?:codex|claude(?: code)?)\b/i.test(text)) return
   if (
