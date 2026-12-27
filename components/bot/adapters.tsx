@@ -5,7 +5,7 @@ import {getBotBridge} from '@/lib/desktop'
 import type { Tr,Api } from './model'
 import s from './adapters.module.css'
 
-export const adapters = { codex: 'Codex', claude: 'Claude Code', dsh: 'DSH', agy: 'AGY' } as const
+export const adapters = { codex: 'Codex', claude: 'Claude Code', dsh: 'DSH', agy: 'AGY', pi: 'Pi Agent', opencode: 'OpenCode' } as const
 export type Adapter = keyof typeof adapters
 export const adapterKeys = Object.keys(adapters) as Adapter[]
 export function isAdapter(value:string): value is Adapter {

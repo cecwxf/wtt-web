@@ -243,6 +243,8 @@ export const stages = (tr: Tr): Record<string, string> => ({
   timeout: tr('等待超时', 'Timed out'),
   dispatch: tr('派发未确认', 'Dispatch not confirmed'),
   agent: tr('Agent 不可用或执行失败', 'Agent unavailable or failed'),
+  cli_login: tr('本机 Agent 认证失败，请在终端中检查登录状态。','Local agent authentication failed. Check sign-in in your terminal.'),
+  cli_plugin: tr('OpenCode 启动失败，请检查本机插件是否与当前版本兼容。','OpenCode startup failed. Check plugin compatibility on this computer.'),
   length: tr('回复超出长度限制', 'Response too long'),
   once: tr('仅一次', 'Once'),
   weekdays: tr('工作日', 'Weekdays'),
