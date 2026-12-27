@@ -473,7 +473,11 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
       const bytes=Uint8Array.from(atob(data.split(',')[1]),c=>c.charCodeAt(0))
       await uploads.add([new File([bytes],'Screen-'+Date.now()+'.png',{type:'image/png'})])
       if(currentChat.current===id)composer.current?.focus()
-    }catch{warn(tr('未能截取选区，请检查系统录屏权限','Could not capture selection. Check screen recording permission.'))}
+    }catch{
+      warn(getBotBridge()?.platform==='win32'
+        ?tr('无法获取桌面，请解锁电脑，确认远程桌面已连接且未最小化。','Unlock Windows and keep the Remote Desktop window connected and visible.')
+        :tr('未能截取选区，请检查系统录屏权限','Could not capture selection. Check screen recording permission.'))
+    }
     finally{setSelecting(false)}
   }
   useEffect(()=>{
