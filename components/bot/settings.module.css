@@ -5,6 +5,9 @@
   box-shadow:0 22px 80px #0002; -webkit-app-region:no-drag;
 }
 .dialog::backdrop { background:rgb(0 0 0 / .62); }
+.confirmation{padding:16px 20px;border-top:1px solid var(--line)}
+.confirmation button{padding:7px 14px;border-radius:18px;background:var(--select);margin-right:8px}
+.confirmation button:last-child{background:var(--ink);color:var(--bg)}
 .layout { display:grid; grid-template-columns:216px minmax(0,1fr); height:100%; position:relative; }
 .layout nav {display:flex;flex-direction:column;gap:2px;padding:12px 12px 28px;border-right:1px solid var(--line)}
 .layout nav button,.layout button.close {display:flex;align-items:center;gap:10px;padding:0 10px;height:36px;border-radius:8px;white-space:nowrap;}

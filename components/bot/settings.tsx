@@ -136,6 +136,104 @@ function Invitations({tr,api,token,bot,panel}:Props){
   </>
 }
 
+type CloudSnapshot={bytes:number;entries:number}
+type CloudState={host:string|null;status?:string;minutes?:number;busy?:boolean;workspace:{
+  current?:CloudSnapshot;saved?:CloudSnapshot;saved_at?:string;revision?:string;can_restore:boolean;can_undo:boolean;legacy:boolean}}
+function CloudComputer({api,token,bot,tr,paid}:Props){
+  const path='/'+bot?.id+'/cloud-computer'
+  const {data,error,mutate}=useSWR<CloudState>(bot&&paid?['cloud-settings',token,path]:null,()=>api(path),{
+    revalidateOnFocus:false,shouldRetryOnError:false,
+  })
+  const [confirm,setConfirm]=useState<{key:string;title:string;detail:string;state:CloudState}>()
+  const [busy,lock]=useState(false)
+  const [message,note]=useState('')
+  const status=data?.status||''
+  const pending=['waking','starting','stopping'].includes(status)
+  useEffect(()=>{
+    if(!pending)return
+    let remaining=12
+    const timer=setInterval(()=>{void mutate();if(!--remaining)clearInterval(timer)},5000)
+    return ()=>clearInterval(timer)
+  },[pending,mutate])
+  if(!paid||!bot)return null
+  const workspace=data?.workspace
+  const label=(snap:CloudSnapshot)=>snap.entries+tr(' 项',' entries')+' · '+(snap.bytes/1024).toLocaleString(undefined,{maximumFractionDigits:1})+' KB'
+  const action=(key:string,title:string,detail:string)=><LinkRow label={title} go={()=>{
+    if(data&&!busy){note('');setConfirm({key,title,detail,state:data})}
+  }}/>
+  async function apply(){
+    if(!confirm||busy)return
+    lock(true);note('')
+    try{
+      const {key,state}=confirm
+      const next=await api<CloudState>(path,'POST',{action:key,revision:state.workspace.revision,host:state.host})
+      await mutate(next,false)
+      note(confirm.title+(['wake','sleep'].includes(key)?tr(' · 已提交',' · Requested'):tr(' · 已完成',' · Done')))
+    }catch(e){
+      note(e instanceof Error?e.message:tr('操作失败，请刷新','Could not complete. Refresh status.'))
+      void mutate()
+    }finally{lock(false);setConfirm(undefined)}
+  }
+  const labels:Record<string,string>={
+    running:tr('运行中','Running'),active:tr('运行中','Running'),ready:tr('就绪','Ready'),
+    sleeping:tr('休眠中','Sleeping'),stopped:tr('已停止','Stopped'),waking:tr('唤醒中','Waking'),
+    starting:tr('启动中','Starting'),stopping:tr('正在休眠','Stopping'),expired:tr('已过期','Expired'),
+  }
+  return <Group name={tr('云电脑','Cloud computer')}>
+    <LinkRow label={tr('主机状态','Host status')} detail={error?tr('重试','Retry'):!data?'…':!data.host?
+      tr('未开通','Not provisioned'):labels[status]||status} go={()=>{setConfirm(undefined);note('');void mutate()}}/>
+    {data?.host&&workspace&&<>
+      <Row label={tr('本月运行时间','This month')}>{data.minutes} min</Row>
+      <Row label={bot.name+tr(' · 工作目录',' · Workspace')}>{workspace.current?label(workspace.current):workspace.legacy?tr('旧版目录','Legacy'):tr('空','Empty')}</Row>
+      {workspace.saved&&<Row label={tr('恢复点','Recovery point')}><small>{workspace.saved_at&&new Date(workspace.saved_at).toLocaleString()} · {label(workspace.saved)}</small></Row>}
+      {confirm?<div className={s.confirmation}>
+        <strong>{confirm.title}</strong><p>{confirm.detail}</p>
+        <button type="button" disabled={busy} onClick={()=>setConfirm(undefined)}>{tr('取消','Cancel')}</button>
+        <button type="button" disabled={busy} onClick={()=>void apply()}>{busy?'…':tr('确认','Confirm')}</button>
+      </div>:!pending&&status!=='expired'&&<>
+        {workspace.current&&action('save',tr('保存恢复点','Save recovery point'),tr('仅保留当前 Bot 的一个手动恢复点，替换上一次保存。','Replace the saved recovery point for this Bot only.'))}
+        {workspace.can_restore&&action('restore',tr('恢复工作目录','Restore workspace'),tr('仅切换此 Bot 的云端文件，不更改对话。','Switch this Bot’s cloud files only. Chat history is unchanged.'))}
+        {workspace.current&&action('reset',tr('重置工作目录','Reset workspace'),tr('下次任务使用空目录，当前文件可撤销恢复。','Start with an empty workspace. The current files can be recovered with Undo.'))}
+        {workspace.can_undo&&action('undo',tr('撤销上次切换','Undo workspace switch'),tr('回到切换前的文件，之后的修改将丢失。','Revert to the previous files. Later changes will be lost.'))}
+        {data.busy?<p>{tr('云任务执行中','Cloud task in progress')}</p>:
+          ['sleeping','stopped'].includes(status)?action('wake',tr('唤醒云电脑','Wake cloud computer'),tr('账号下的 Bot 共用此主机，运行时会产生费用。','Bots share this host. Runtime charges may apply.')):
+          ['running','ready','active'].includes(status)&&action('sleep',tr('休眠云电脑','Sleep cloud computer'),tr('将备份并暂停整台主机，影响该账号的所有云 Agent 和预览。','Back up and suspend this shared host, including all cloud agents and previews.'))}
+      </>}
+    </>}
+    {message&&<p role="status">{message}</p>}
+  </Group>
+}
+
+function ToolRules({bot,tr}:{bot:Profile;tr:Tr}){
+  const get=getBotBridge()?.botRules
+  const [policy,setPolicy]=useState<Record<string,string>>()
+  const [error,warn]=useState(false)
+  const [busy,save]=useState(false)
+  useEffect(()=>{
+    let live=true
+    void get?.(bot.id).then(r=>{if(live)setPolicy(r)}).catch(()=>{if(live)warn(true)})
+    return ()=>{live=false}
+  },[bot.id,get])
+  async function change(group:string,rule:string){
+    if(!get||busy)return
+    warn(false);save(true)
+    try{setPolicy(await get(bot.id,group,rule))}catch{warn(true)}
+    finally{save(false)}
+  }
+  if(!get)return null
+  return <Group name={bot.name+tr(' · 本机工具例外',' · Local tool exceptions')}>
+    {policy&&[
+      ['read',tr('文件读取与搜索','Read and search')],['write',tr('文件写入与合并','Write and merge')],
+      ['command',tr('Shell 与后台进程','Shell and jobs')],['remote','SSH'],
+      ['agent',tr('本机 Agent','Local agents')],['mcp','MCP'],
+    ].map(([key,label])=><Choice key={key} label={label} value={policy[key]||'inherit'}
+      items={([['inherit',tr('跟随本机执行','Use local mode')],['ask',tr('始终询问','Always ask')],
+        ['deny',tr('禁止','Block')],...(key==='read'?[['allow',tr('无需询问','Allow reads')]]:[])] as [string,string][])}
+      change={value=>void change(key,value)}/>)}
+    {error&&<p role="alert">{tr('规则未更新','Rules not updated')}</p>}
+  </Group>
+}
+
 export default function BotSettings(props:Props){
   const {tr,start,close,user,email,paid,access,ask,bot,panel,account}=props
   const dialog=useRef<HTMLDialogElement>(null)
@@ -187,6 +285,7 @@ export default function BotSettings(props:Props){
           </Group>}
           <Group><LinkRow label={tr('新建 Bot','New Bot')} go={()=>panel('new')}/>
             {bot&&<LinkRow label={tr('连接应用','Connect apps')} go={()=>panel('apps')}/>}</Group>
+          <CloudComputer key={bot?.id} {...props}/>
         </>}
         {page==='permissions'&&<>
           <Group name={tr('这台电脑','This computer')}>
@@ -195,6 +294,7 @@ export default function BotSettings(props:Props){
             {bot&&getDesktopBridge()?.computer&&<LinkRow label={tr('电脑操作','Computer use')} go={()=>panel('computer')}/>}
             <LinkRow label={tr('我的电脑','My computers')} go={()=>panel('hosts')}/>
           </Group>
+          {bot&&<ToolRules key={bot.id} bot={bot} tr={tr}/>}
           {bot&&<Group name={bot.name}>
             <LinkRow label={tr('知识库访问','Knowledge access')} detail={bot.knowledge?tr('允许','Allow'):tr('关闭','Off')} go={()=>panel('settings')}/>
             <LinkRow label={tr('记忆与自动学习','Memory and learning')} go={()=>panel('memories')}/>
@@ -213,6 +313,7 @@ function General({tr,prefs:p,update,token}:Props){
   const [notice,notify]=useState('')
   const [checking,check]=useState(false)
   const [device,setDevice]=useState<BotDeviceSettings>()
+  const [recording,record]=useState(false)
   const [version,setVersion]=useState('')
   const [mics,setMics]=useState<MediaDeviceInfo[]>([])
   const [error,warn]=useState('')
@@ -238,7 +339,7 @@ function General({tr,prefs:p,update,token}:Props){
   async function native(key:string,value:boolean|string){
     warn('')
     try{setDevice(await bridge?.botPreferences?.(key,value))}
-    catch{warn(key==='shortcut'?tr('快捷键不可用，请选择其他组合','Shortcut unavailable. Choose another combination.'):
+    catch{warn(key==='shortcut'||key==='pointKey'?tr('快捷键不可用，请选择其他组合','Shortcut unavailable. Choose another combination.'):
       tr('未能更改系统设置','Could not change this system setting'))}
   }
   const build=device?.version||version
@@ -273,14 +374,31 @@ function General({tr,prefs:p,update,token}:Props){
         <kbd>{mac?'⌘':'Ctrl'}</kbd><kbd>↵</kbd></Toggle>
       <Choice label={tr('麦克风','Microphone')} value={p.microphone} change={microphone=>update({microphone})} items={choices}/>
     </Group>
+    {device?.point!==undefined&&<Group name={tr('划选屏幕提问','Point and Chat')}>
+      <Toggle label={tr('键盘快捷键','Keyboard shortcut')} value={device.point}
+        change={v=>void native('point',v)}/>
+      {device.pointKey&&<Row label={tr('快捷键组合','Key combination')}>
+        <button type="button" onClick={e=>{e.currentTarget.focus();record(true)}} onBlur={()=>record(false)}
+          onKeyDown={e=>{
+            if(!recording)return
+            e.preventDefault();e.stopPropagation()
+            if(e.key==='Escape'){record(false);return}
+            const key=e.code.replace(/^(Key|Digit)/,'')
+            if(!/^(Space|[A-Z0-9])$/.test(key)||!(e.altKey||(mac?e.metaKey:e.ctrlKey)))return
+            record(false)
+            void native('pointKey',[(mac?e.metaKey:e.ctrlKey)&&'CommandOrControl',e.altKey&&'Alt',e.shiftKey&&'Shift',key].filter(Boolean).join('+'))
+          }}><kbd>{recording?tr('按下组合键…','Press keys…'):device.pointKey.replace('CommandOrControl',mac?'⌘':'Ctrl').replace('Alt',mac?'⌥':'Alt').replace('Shift',mac?'⇧':'Shift').replaceAll('+',' + ')}</kbd></button>
+      </Row>}
+      <Toggle label={tr('划选后发起语音聊天','Start voice chat after selection')} value={p.pointVoice}
+        change={pointVoice=>update({pointVoice})}/>
+      {error&&<p role="alert">{error}</p>}
+    </Group>}
     {device&&<Group name={tr('快捷唤起','Quick Chat')}>
-      {device.point!==undefined&&<Toggle label={tr('划选屏幕提问','Point and Chat')} value={device.point}
-        change={v=>void native('point',v)}><kbd>{mac?'⌘ ⇧ 2':'Ctrl + Shift + 2'}</kbd></Toggle>}
       <Toggle label={tr('键盘快捷键','Keyboard shortcut')} value={!!device.shortcut} change={on=>void native('shortcut',on?'CommandOrControl+Shift+Space':'')}/>
       <Choice label={tr('快捷键组合','Key combination')} value={device.shortcut} change={v=>void native('shortcut',v)}
         items={[[ '',tr('关闭','Off')],['Alt+Space',mac?'⌥ Space':'Alt + Space'],['Alt+Shift+Space',mac?'⌥ ⇧ Space':'Alt + Shift + Space'],
           ['CommandOrControl+Shift+Space',mac?'⌘ ⇧ Space':'Ctrl + Shift + Space']]}/>
-      {error&&<p role="alert">{error}</p>}
+      {!device.pointKey&&error&&<p role="alert">{error}</p>}
       {device.login!==undefined&&<Toggle label={tr('登录时打开','Open at login')} value={device.login} change={v=>void native('login',v)}/>}
       <Toggle label={tr('快捷唤起时发起语音聊天','Start a voice chat on quick launch')} value={p.quickVoice} change={quickVoice=>update({quickVoice})}/>
       <Toggle label={mac?tr('在菜单栏中显示','Show in menu bar'):tr('在系统托盘中显示','Show in system tray')}

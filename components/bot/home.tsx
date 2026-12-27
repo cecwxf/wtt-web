@@ -462,6 +462,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const reading=uploads.reading
   const [selecting,setSelecting]=useState(false)
   const canSelect=standalone&&!!getBotBridge()?.botRegion&&!!b&&!room&&!busy&&!controlling&&!goal&&!reading&&!selecting&&!['agent','cloud','team'].includes(execution)
+  const pointFile=useRef<File>()
   const currentChat=useRef('')
   currentChat.current=room?'':id||''
   async function point(global=false){
@@ -471,7 +472,9 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
       const data=await getBotBridge()?.botRegion?.(tr('zh','en'),global)
       if(!data||currentChat.current!==id)return
       const bytes=Uint8Array.from(atob(data.split(',')[1]),c=>c.charCodeAt(0))
-      await uploads.add([new File([bytes],'Screen-'+Date.now()+'.png',{type:'image/png'})])
+      const file=new File([bytes],'Screen-'+Date.now()+'.png',{type:'image/png'})
+      if(prefs.pointVoice&&!refs.length&&!draft&&!quote&&!live)pointFile.current=file
+      await uploads.add([file])
       if(currentChat.current===id)composer.current?.focus()
     }catch{
       warn(getBotBridge()?.platform==='win32'
@@ -515,8 +518,17 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const refresh = useCallback(async () => {
     await Promise.all([updateTimeline(), updateRoster()])
   }, [updateTimeline, updateRoster])
+  const screenAttachment=refs.length===1&&attachment?.upload_id?{name:attachment.name,upload_id:attachment.upload_id}:undefined
   const voice=useBotVoice({bot:!room && roster.data?.paid ? id || '' : '',token,tr,api,input:composer,value:draft,microphone:prefs.microphone,
+    selection:screenAttachment,consumed:fileId=>setRefs(items=>items.filter(x=>x.upload_id!==fileId)),
     setValue:text=>{changeQuery();write(text)},refresh,fail,runs})
+  useEffect(()=>{
+    if(selecting||reading||!pointFile.current)return
+    const file=pointFile.current
+    pointFile.current=undefined
+    if(attachment?.preview===file&&screenAttachment&&prefs.pointVoice&&voice.callButton&&
+       !busy&&!draft&&!quote&&!live&&!room&&!voice.active&&document.hasFocus())voice.quickCall(screenAttachment)
+  })
   useEffect(()=>{
     function keyboard(e:KeyboardEvent){
       if(e.isComposing||!(e.metaKey||e.ctrlKey)||e.code!=='Comma'||settings||document.querySelector('dialog[open]'))return

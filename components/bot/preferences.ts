@@ -10,10 +10,11 @@ export type Preferences = {
   modifiedEnter:boolean
   microphone:string
   quickVoice:boolean
+  pointVoice:boolean
   motion:boolean
 }
 const defaults:Preferences={theme:'system',language:'wtt',accent:'bot',spell:true,
-  modifiedEnter:false,microphone:'',quickVoice:false,motion:true}
+  modifiedEnter:false,microphone:'',quickVoice:false,pointVoice:false,motion:true}
 function read():Preferences{
   try{
     const data=JSON.parse(localStorage.getItem(key)||'{}')

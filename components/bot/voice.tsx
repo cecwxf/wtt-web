@@ -12,6 +12,7 @@ import s from './bot.module.css'
 
 type Phase = 'idle'|'starting'|'listening'|'recognizing'|'waiting'|'speaking'|'muted'
 type Props = {bot:string; token:string; tr:Tr; api:Api; input:RefObject<HTMLTextAreaElement>; value:string; microphone?:string
+  selection?:{name:string;upload_id:string}; consumed:(id:string)=>void
   setValue:(text:string)=>void; refresh:()=>Promise<void>; fail:(e:unknown)=>void; runs:Run[]}
 
 export function useBotVoice(props:Props) {
@@ -32,6 +33,7 @@ export function useBotVoice(props:Props) {
   const [runId,track]=useState('')
   const [options,change]=useState({rate:1,voice:'',lang:''})
   const callAccount=useRef<Pick<Props,'api'|'token'>>()
+  const selection=useRef<Props['selection']>()
   const session=useRef({generation:0,phase:'idle' as Phase,call:false,muted:false,
     owner:'',callId:'',base:'',from:0,to:0,started:0,timer:0,spoken:false})
   const state=session.current
@@ -53,6 +55,7 @@ export function useBotVoice(props:Props) {
     move('idle')
     calling(state.call=false)
     callAccount.current=undefined
+    selection.current=undefined
     mute(state.muted=false)
     track(''); configure(false);read(false)
     capture.current?.cancel()
@@ -121,11 +124,12 @@ export function useBotVoice(props:Props) {
     window.clearTimeout(state.timer)
     if(!state.muted) state.timer=window.setTimeout(listen,350)
   }
-  function start(chat:boolean){
+  function start(chat:boolean,screen?:Props['selection']){
     if(!bot||!ready||state.phase!=='idle')return
     state.generation++
     state.started=Date.now()
     state.owner=bot
+    selection.current=screen
     if(chat)callAccount.current={api:latest.current.api,token:latest.current.token}
     tick(0); record([])
     calling(state.call=chat)
@@ -154,11 +158,18 @@ export function useBotVoice(props:Props) {
     move('waiting')
     record(old=>[...old,text])
     try{
+      const attachment=selection.current
+      if(attachment&&(latest.current.bot!==owner||latest.current.selection?.upload_id!==attachment.upload_id)){
+        stop();return
+      }
       const task=await account.api<Run>('/'+owner+'/send','POST',{
+        attachment,
         prompt:text,mode:'direct',request_id:crypto.randomUUID(),
         voice_call:state.callId || undefined,
       })
+      if(attachment)latest.current.consumed(attachment.upload_id)
       if(state.generation!==generation)return
+      selection.current=undefined
       track(task.id)
       await latest.current.refresh()
     } catch(e){if(state.generation===generation)fail(e)}
@@ -325,6 +336,6 @@ export function useBotVoice(props:Props) {
     <button type="button" className={s.hangup} aria-label={tr('挂断','Hang up')} onClick={stop}><PhoneOff size={16}/></button>
   </div>
   return {inputButton,callButton,bar,call:call&&!detached,owner:call?state.owner:'',phase,banner,dictating,active:activeVoice,stop,
-    quickCall:()=>start(true),
+    quickCall:(screen?:Props['selection'])=>start(true,screen),
     dictate:()=>{if(!activeVoice)start(false);else if(dictating&&phase==='listening')void capture.current?.finish()}}
 }
