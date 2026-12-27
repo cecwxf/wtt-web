@@ -7,6 +7,8 @@ import Face from './face'
 import type {Api,Profile,Summary,Tr} from './model'
 import {accents,type Preferences} from './preferences'
 import s from './settings.module.css'
+import dynamic from 'next/dynamic'
+const Terminal=dynamic(()=>import('@/components/ui/agent-terminal-modal').then(m=>m.AgentTerminalPane),{ssr:false})
 
 export type Section='general'|'account'|'usage'|'bot'|'permissions'|'vault'|'invite'
 type Panel='settings'|'new'|'apps'|'memories'|'routines'|'skills'|'template'|'computer'|'hosts'|'tasks'
@@ -15,7 +17,7 @@ type Props={
   api:Api; token:string; user:string; email?:string|null; paid:boolean; bots:Summary[]; bot?:Profile
   ask:boolean; access:(ask:boolean)=>void; close:()=>void; panel:(p:Panel)=>void
   account:(p:SettingsPage)=>void; logout:()=>void
-  detail?:SettingsPage; back:()=>void; accountContent:ReactNode
+  detail?:SettingsPage; back:()=>void; accountContent:ReactNode; computer?:ReactNode
 }
 
 function Group({name,children}:{name?:string;children:ReactNode}){
@@ -141,6 +143,7 @@ type CloudSnapshot={bytes:number;entries:number}
 type CloudState={host:string|null;status?:string;minutes?:number;busy?:boolean;workspace:{
   current?:CloudSnapshot;saved?:CloudSnapshot;saved_at?:string;revision?:string;can_restore:boolean;can_undo:boolean;legacy:boolean}}
 function CloudComputer({api,token,bot,tr,paid}:Props){
+  const [terminal,showTerminal]=useState(false)
   const path='/'+bot?.id+'/cloud-computer'
   const {data,error,mutate}=useSWR<CloudState>(bot&&paid?['cloud-settings',token,path]:null,()=>api(path),{
     revalidateOnFocus:false,shouldRetryOnError:false,
@@ -180,9 +183,14 @@ function CloudComputer({api,token,bot,tr,paid}:Props){
     sleeping:tr('休眠中','Sleeping'),stopped:tr('已停止','Stopped'),waking:tr('唤醒中','Waking'),
     starting:tr('启动中','Starting'),stopping:tr('正在休眠','Stopping'),expired:tr('已过期','Expired'),
   }
-  return <Group name={tr('云电脑','Cloud computer')}>
+  return <Group name={tr('我的云端电脑','My cloud computer')}>
     <LinkRow label={tr('主机状态','Host status')} detail={error?tr('重试','Retry'):!data?'…':!data.host?
       tr('未开通','Not provisioned'):labels[status]||status} go={()=>{setConfirm(undefined);note('');void mutate()}}/>
+    {data?.host&&['running','ready','active'].includes(status)&&<>
+      <LinkRow label={terminal?tr('关闭终端','Close terminal'):tr('打开终端','Open terminal')} go={()=>showTerminal(v=>!v)}/>
+      {terminal&&<Terminal key={data.host} agentId={data.host} agentName={tr('我的云端电脑','My cloud computer')}
+        compact token={token} className="h-80 min-w-0 overflow-hidden"/>}
+    </>}
     {data?.host&&workspace&&<>
       <Row label={tr('本月运行时间','This month')}>{data.minutes} min</Row>
       <Row label={bot.name+tr(' · 工作目录',' · Workspace')}>{workspace.current?label(workspace.current):workspace.legacy?tr('旧版目录','Legacy'):tr('空','Empty')}</Row>
@@ -296,6 +304,7 @@ export default function BotSettings(props:Props){
           </Group>}
           <Group><LinkRow label={tr('新建 Bot','New Bot')} go={()=>panel('new')}/>
             {bot&&<LinkRow label={tr('连接应用','Connect apps')} go={()=>panel('apps')}/>}</Group>
+          {bot&&props.computer}
           <CloudComputer key={bot?.id} {...props}/>
         </>}
         {page==='permissions'&&<>
@@ -303,7 +312,7 @@ export default function BotSettings(props:Props){
             {getBotBridge()?.sendBotFull&&<Choice label={tr('本机执行','Local execution')} value={ask?'ask':'allow'}
               items={[[ 'ask',tr('需要授权','Ask each time')],['allow',tr('允许','Allow')]]} change={value=>access(value==='ask')}/>}
             {bot&&getDesktopBridge()?.computer&&<LinkRow label={tr('电脑操作','Computer use')} go={()=>panel('computer')}/>}
-            <LinkRow label={tr('我的电脑','My computers')} go={()=>panel('hosts')}/>
+            <LinkRow label={tr('我的电脑','My computer')} go={()=>panel('hosts')}/>
           </Group>
           {bot&&<ToolRules key={bot.id} bot={bot} tr={tr}/>}
           {bot&&<Group name={bot.name}>

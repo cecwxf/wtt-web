@@ -1,0 +1,11 @@
+.settings {display:grid;gap:12px;min-width:0;padding:12px 0;font-size:14px}
+.tabs {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;padding:3px;background:color-mix(in srgb,currentColor 6%,transparent);border-radius:8px}
+.settings button {display:flex;align-items:center;justify-content:center;gap:6px;color:inherit;cursor:pointer;background:transparent;border:none;min-height:34px;padding:4px 8px;border-radius:6px;font-size:13px}
+.settings button:disabled {cursor:default;opacity:.6}
+.tabs button[aria-pressed=true] {background:var(--background,Canvas);color:var(--foreground,CanvasText);box-shadow:0 1px 4px #0002}
+.row,.row label {display:flex;align-items:center;justify-content:space-between;gap:8px}
+.row label {flex:1;min-width:0}
+.row label select {width:auto;max-width:60%;font:inherit;color:inherit;background:transparent;border:0;padding:6px}
+.row button:hover,.settings .ssh:hover {background:color-mix(in srgb,currentColor 6%,transparent)}
+.settings .ssh {overflow-wrap:anywhere;border:1px solid color-mix(in srgb,currentColor 12%,transparent)}
+.settings small {opacity:.75}

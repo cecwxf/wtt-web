@@ -221,6 +221,7 @@ interface WttDesktopBridge {
   resident?: <T>(bot:string,op:string,args?:unknown)=>Promise<T>
   botDevice?:()=>Promise<string|null>
   botAdapters?:()=>Promise<string[]>
+  botRemote?:(bot:string,op:'setup'|'detect'|'status')=>Promise<{id:string;host:string;username:string;port:number;adapters?:string[]}|null>
   recoverBotTask?:(bot:string,token:string,run:string)=>Promise<string|undefined>
   openBotWindow?:(id:string)=>Promise<void>
   selectBot?:(id:string)=>Promise<void>
@@ -308,7 +309,7 @@ declare global {
     wttDesktop?: WttDesktopBridge;
     wttBotWindow?: {open:(id:string)=>Promise<void>; selectBot?:(id:string)=>Promise<void>} &
       Partial<Pick<WttDesktopBridge,'botVault'|'botUpdate'|'botReady'|'onBotUpdate'|'botRegion'|'botPreferences'|'botRules'|'onBotPreferences'|'openBotWindow'|'synthesizeSpeech'|'botDevice'|'sshCommands'|'localDsh'|'revokeBotAccess'|
-        'botAdapters'|'sendBotFull'|'recoverBotTask'|'onBotAccess'|'stopBotTool'|'reviewBotTool'|'liveBrowser'|'platform'>>
+        'botAdapters'|'botRemote'|'sendBotFull'|'recoverBotTask'|'onBotAccess'|'stopBotTool'|'reviewBotTool'|'liveBrowser'|'platform'>>
   }
 }
 

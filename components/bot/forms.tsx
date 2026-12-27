@@ -3,7 +3,6 @@ import { Check, Copy, ExternalLink, KeyRound, Trash2 } from 'lucide-react'
 import useSWR from 'swr'
 import { Api, Directory, Profile, Routine, Schedule, Tr, stages } from './model'
 import Face, { FacePicker } from './face'
-import {AdapterOptions,defaultAdapter} from './adapters'
 import s from './bot.module.css'
 
 type Props = { tr: Tr; api: Api; finish: (id?: string) => void; fail: (error: unknown) => void }
@@ -31,7 +30,6 @@ export function ProfileForm({
   localAdapters,
   cancel,
 }: Props & { initial: Profile; directory?: Directory; localAdapters?:string[]; cancel?:()=>void }) {
-  const [adapter,selectAdapter]=useState(()=>initial.id?defaultAdapter(initial.id):'auto')
   const [error, setError] = useState('')
   const [draft, set] = useState(initial)
   const [busy, pending] = useState(false)
@@ -51,11 +49,6 @@ export function ProfileForm({
         remove ? 'DELETE' : id ? 'PUT' : 'POST',
         remove ? undefined : body,
       )
-      if(localAdapters && !remove && result.id){
-        const key='wtt.bot.adapter.'+result.id
-        if(adapter==='auto')localStorage.removeItem(key)
-        else localStorage.setItem(key,adapter)
-      }
       finish(result.id)
     } catch (e) {
       if(cancel) setError(e instanceof Error ? e.message : tr('创建失败','Creation failed'))
@@ -111,13 +104,7 @@ export function ProfileForm({
           <option value="pro">DeepSeek V4 Pro</option>
         </select>
       </label>
-      {localAdapters?<label>
-        {tr('本机执行 Agent','Local agent')}
-        <select value={adapter} onChange={e=>selectAdapter(e.target.value)}>
-          <option value="auto">{tr('自动选择','Auto')}</option>
-          <AdapterOptions available={localAdapters} tr={tr}/>
-        </select>
-      </label>:<label>
+      {!localAdapters&&<label>
         {tr('执行 Agent', 'Agent')}
         <select value={draft.agent} onChange={(e) => update({ agent: e.target.value, workspace: '' })}>
           <option value="">{tr('Bot 独立执行', 'Bot only')}</option>
