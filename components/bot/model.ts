@@ -97,7 +97,9 @@ export const active = (status?: string) =>
 export const stages = (tr: Tr): Record<string, string> => ({
   team_plan:tr('拆分任务','Planning'),team_work:tr('执行分工','Working'),team_assigned:tr('已分派','Assigned'),
   team_retry:tr('重新分配','Reassigned'),team_summary:tr('汇总成果','Combining'),team_check:tr('复核成果','Reviewing'),
-  team_failed:tr('协作未完成','Team incomplete'),budget:tr('已达到用量限制','Usage limit reached'),
+  team_failed:tr('协作未完成','Team incomplete'),
+  budget:tr('这次任务触发了当时的执行上限，不影响新对话。','This task reached its previous execution limit. New chats are unaffected.'),
+  browser_steps:tr('本次浏览器任务已达到操作步数上限。','This browser task reached its step limit.'),
   cloud_sleep:tr('等待下次检查','Scheduled'),cloud_checkpoint:tr('等待续跑','Resuming soon'),
   sleeping:tr('休眠中','Sleeping'),cloud_resume:tr('恢复检查','Resumed'),
   references:tr('参考资料','References'),excerpt:tr('按需补读','Read excerpt'),
