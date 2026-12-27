@@ -830,7 +830,7 @@
 }
 .composer[data-compact='true']:not(:focus-within) .attach { inset-inline-start: 0; }
 .composer[data-compact='true']:not(:focus-within) .send { inset-inline-end: 0; }
-.composer[data-compact='true']:not(:focus-within) .attach button,
+.composer[data-compact='true']:not(:focus-within) .attach button[aria-expanded],
 .composer[data-compact='true']:not(:focus-within) .send { width: 30px; height: 30px; }
 .attach { flex: none; display: flex; }
 .composeLine[hidden] {display:none}

@@ -1523,7 +1523,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                       <option value="ask">{tr('需要授权','Ask each time')}</option>
                     </select>
                   </label>}
-                <span className={s.attach} onMouseDown={e => { if ((e.target as HTMLElement).closest('button[aria-expanded]')) e.preventDefault() }}>
+                <span className={s.attach} onMouseDown={e => { if ((e.target as HTMLElement).closest('button')) e.preventDefault() }}>
                   <ActionMenu label={tr('输入框操作','Composer actions')} trigger={<Plus size={18}/>}>
                     {close => <>
                       {execution!=='agent'&&execution!=='cloud'&&<button type="button" disabled={reading} title={tr('最多 20 个附件，原件保留 30 天','Up to 20 files, originals retained for 30 days')} onClick={() => {close();file.current?.click()}}>
