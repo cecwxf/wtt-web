@@ -201,6 +201,31 @@
 }
 .app .rosterFooter .line { padding: 6px; width:auto; gap:5px; flex:none; min-height:34px; font-size:13px; }
 .rosterFooter .actionMenu { min-width:0; flex:1; }
+.rosterFooter[data-standalone=true] {
+  position:relative; gap:8px; border-top:0; padding:10px 16px max(16px,env(safe-area-inset-bottom));
+}
+.app .rosterFooter[data-standalone=true] .icon {
+  width:36px;height:36px;background:var(--field);border:1px solid var(--line);
+}
+.app .rosterFooter[data-standalone=true] .icon:hover {background:var(--select)}
+.app .rosterFooter[data-standalone=true] .icon[data-update] {
+  background:#126ed8;color:white;border-color:#ffffff18;
+}
+.app .rosterFooter[data-standalone=true] .icon[data-update]:hover {background:#095fc2}
+.app .rosterFooter[data-standalone=true] .userBadge {
+  width:36px;height:36px;background:var(--select);color:var(--ink);border:1px solid var(--line);font-size:14px;
+}
+.app .rosterFooter[data-standalone=true] .actionMenu > button {padding:0;gap:8px;font-size:14px}
+.updateNotice {
+  position:absolute;bottom:100%;inset-inline:12px;padding:10px 12px;background:var(--field);
+  color:var(--ink);border:1px solid var(--line);border-radius:12px;font-size:13px;box-shadow:var(--shadow);
+}
+@media(prefers-reduced-motion:no-preference){
+  .app[data-motion=true] .rosterFooter .icon {transition:background .2s,transform .15s}
+  .app[data-motion=true] .rosterFooter .icon:active {transform:scale(.94)}
+  .app[data-motion=true] .updating {animation:updateSpin 1s linear infinite}
+}
+@keyframes updateSpin {to{transform:rotate(360deg)}}
 .app .rosterFooter .actionMenu > button { width:100%; min-width:0; justify-content:flex-start; display:flex; gap:6px; padding:3px; font-size:13px; }
 .rosterFooter button span:last-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .userBadge { display:grid; place-items:center; flex:none; width:26px; height:26px; border-radius:50%; background:var(--ink); color:var(--bg); text-transform:uppercase; }

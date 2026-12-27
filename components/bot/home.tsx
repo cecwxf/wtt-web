@@ -15,7 +15,7 @@ import MemoryPanel from './memory'
 import { useBotVoice } from './voice'
 import {anchor, AnswerActions, Conversations, BotSearch, type Change} from './actions'
 import dynamic from 'next/dynamic'
-import { getBotBridge, getDesktopBridge, isDesktop } from '@/lib/desktop'
+import { getBotBridge, getDesktopBridge, isDesktop, type BotDeviceSettings } from '@/lib/desktop'
 import LiveBrowser, { type Flight, type Launch } from './live-browser'
 import {TaskBoard,ReviewFile} from './task-board'
 import {browserRoute} from './browser-route'
@@ -38,6 +38,9 @@ import {
   Brain,
   CalendarClock,
   Cloud,
+  CloudDownload,
+  Grid2x2Plus,
+  LoaderCircle,
   Check,
   ChevronRight,
   ChevronDown,
@@ -180,6 +183,56 @@ function Markdown({ text }: { text: string }) {
       </ReactMarkdown>
     </div>
   )
+}
+
+function UpdateOrSettings({tr,settings}: {tr:Tr;settings:()=>void}){
+  const bridge=getBotBridge()
+  const [device,setDevice]=useState<BotDeviceSettings>()
+  const [installing,setInstalling]=useState(false)
+  const [notice,tell]=useState('')
+  useEffect(()=>{
+    if(!bridge?.botPreferences||!bridge.botUpdate)return
+    let seq=0
+    const refresh=()=>{
+      const request=++seq
+      void bridge.botPreferences?.().then(next=>{if(request===seq)setDevice(next)}).catch(()=>{})
+    }
+    window.addEventListener('wtt-update-state',refresh)
+    window.addEventListener('focus',refresh)
+    refresh()
+    return ()=>{seq++;window.removeEventListener('wtt-update-state',refresh);window.removeEventListener('focus',refresh)}
+  },[bridge])
+  useEffect(()=>{
+    if(!notice)return
+    const timer=setTimeout(()=>tell(''),6000)
+    return ()=>clearTimeout(timer)
+  },[notice])
+  const version=device?.pending
+  const busy=installing||device?.updateState==='checking'||device?.updateState==='downloading'
+  const label=version?tr('更新：有新版本可用','Update: new version available'):tr('设置','Settings')
+  async function install(){
+    if(!bridge?.botUpdate||busy)return
+    setInstalling(true)
+    tell('')
+    try{
+      // Installation only consumes the signed local archive, never an account token.
+      await bridge.botUpdate('install','')
+      const next=await bridge.botPreferences?.()
+      setDevice(next)
+      if(next?.updateState==='blocked')tell(tr('请先保存草稿、结束任务或通话，并关闭工具窗口。','Save drafts, finish tasks or calls and close tool windows first.'))
+      else if(next?.updateState==='invalid')tell(tr('更新校验失败，请在设置中重新下载。','Verification failed. Download again in Settings.'))
+      else if(next?.pending)tell(tr('正在准备更新，如未重启请重试。','Preparing update. Retry if the app does not restart.'))
+    }catch{tell(tr('未能更新，请重试。','Update failed. Try again.'))}
+    finally{setInstalling(false)}
+  }
+  return <>
+    <button type="button" className={s.icon} data-update={version||undefined} aria-label={label}
+      title={version?tr('更新并重启 · ','Update and restart · ')+version:label}
+      disabled={!!version&&busy} aria-busy={!!version&&busy} onClick={version?install:settings}>
+      {version?(busy?<LoaderCircle className={s.updating}/>:<CloudDownload/>):<Settings/>}
+    </button>
+    {notice&&<div className={s.updateNotice} role="status">{notice}</div>}
+  </>
 }
 
 export default function BotHome({standalone=false}:{standalone?:boolean}={}) {
@@ -1103,7 +1156,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
             <button type="button" aria-label={headings.newGroup} title={headings.newGroup} disabled={!!autoRun || !!owner} onClick={() => open('newGroup')}><Plus size={17}/></button>
           </div>}
         </nav>
-        <div className={s.rosterFooter}>
+        <div className={s.rosterFooter} data-standalone={standalone}>
           <ActionMenu label={tr('账号菜单','Account menu')} trigger={<><span className={s.userBadge}>{Array.from(userName)[0]}</span><span>{userName}</span></>}>
             {close => <>
               <button type="button" onClick={() => {close();configure('account')}}><UserRound size={15}/><span>{userName}</span></button>
@@ -1114,10 +1167,15 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
               <button type="button" onClick={() => {close();logout()}}><LogOut size={15}/>{tr('退出登录','Sign out')}</button>
             </>}
           </ActionMenu>
+          {standalone?<><button type="button" className={s.icon} aria-label={headings.apps} title={headings.apps} onClick={()=>open('apps')}>
+            <Grid2x2Plus/>
+          </button>
+          <UpdateOrSettings tr={tr} settings={()=>configure()}/></>:<>
           <button type="button" className={s.line} onClick={() => open('apps')}>
             <Plug size={16}/>{headings.apps}
           </button>
           {icon(tr('设置','Settings'),<Settings size={16}/>,()=>configure())}
+          </>}
         </div>
         <ResizeRail label={tr('调整侧边栏大小','Resize sidebar')} width={rosterWidth} side="left" max={360} onWidth={setRosterWidth}/>
       </aside>
