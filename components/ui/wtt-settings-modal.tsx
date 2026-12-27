@@ -375,6 +375,39 @@ function formatBytes(value?: number): string {
   return `${Math.round(value / 1024)} KB`;
 }
 
+// The connector publishes a sign-in link, not an image. Never encode the
+// temporary wtt-ilink:// value returned before the connector is ready.
+function bindingLink(text?: string) {
+  return text && /^https?:\/\//i.test(text) ? text : "";
+}
+
+function BindingQr({ link, waiting, expired, disabled, generate, label }: {
+  link: string; waiting: boolean; expired: boolean; disabled: boolean;
+  generate: () => void; label: string;
+}) {
+  return (
+    <div className="flex min-h-48 w-full shrink-0 items-center justify-center rounded-xl border border-dashed border-slate-300 bg-white md:w-52">
+      {link && !expired ? (
+        <QRCodeSVG value={link} size={184} marginSize={4} aria-label={label} />
+      ) : waiting && !expired ? (
+        <div role="status" className="text-center text-xs text-slate-500">
+          <Loader2 className="mx-auto mb-2 h-7 w-7 animate-spin" />正在生成{label}
+        </div>
+      ) : (
+        <button type="button" disabled={disabled} onClick={generate}
+          className="flex min-h-48 w-full flex-col items-center justify-center gap-2 text-xs text-slate-600 hover:underline">
+          <MessageCircle className="h-8 w-8" />
+          {expired ? "已过期，点击重新生成" : "点击生成二维码"}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function utcTime(value: string) {
+  return Date.parse(/(?:Z|[+-]\d\d:\d\d)$/i.test(value) ? value : value + "Z");
+}
+
 export function WttSettingsModal({
   botOnly = false,
   open,
@@ -504,6 +537,8 @@ export function WttSettingsModal({
   const [feishuLoading, setFeishuLoading] = useState(false);
   const [feishuError, setFeishuError] = useState("");
   const [feishuInfo, setFeishuInfo] = useState("");
+  const [bindingExpired, setBindingExpired] = useState("");
+  const [pollError, setPollError] = useState("");
 
   const [existingAgentId, setExistingAgentId] = useState("");
   const [existingAgentToken, setExistingAgentToken] = useState("");
@@ -582,6 +617,21 @@ export function WttSettingsModal({
   const ilinkState = ilinkStatus?.state;
   const ilinkConnected = Boolean(ilinkStatus?.connected);
   const feishuConnected = Boolean(feishuStatus?.connected);
+  const binding = activePage === "ilink" && !ilinkConnected ? ilinkSession
+    : activePage === "feishu" && !feishuConnected ? feishuSession : null;
+  const expired = !!binding && (binding.session_id === bindingExpired ||
+    ("status" in binding && ["expired", "disconnected"].includes(binding.status)) ||
+    (!!binding.expires_at && utcTime(binding.expires_at) <= Date.now()));
+  const wechatLink = bindingLink(ilinkSession?.qr_text);
+  const feishuLink = bindingLink(feishuSession?.qr_text);
+  const waitingForWechat = !!ilinkSession && !wechatLink && !expired && !pollError;
+  useEffect(() => {
+    if (!open || !binding?.expires_at || expired) return;
+    const delay = utcTime(binding.expires_at) - Date.now();
+    if (!Number.isFinite(delay)) return;
+    const timer = window.setTimeout(() => setBindingExpired(binding.session_id), Math.max(0, delay));
+    return () => window.clearTimeout(timer);
+  }, [open, binding?.expires_at, binding?.session_id, expired]);
   const feishuAccount = useMemo(
     () => feishuStatus?.accounts?.find((account) => account.status === "connected") || feishuStatus?.accounts?.[0] || null,
     [feishuStatus?.accounts],
@@ -705,15 +755,15 @@ export function WttSettingsModal({
         setIlinkError(typeof data.detail === "string" ? data.detail : "微信 Bot 登录会话创建失败");
         return;
       }
+      if (!data.session_id) throw new Error("Missing WeChat session");
+      setPollError("");
       setIlinkSession(data as ILinkSession);
-      setIlinkInfo("请使用微信扫描二维码完成 iLink Bot 连接。");
-      await loadIlinkStatus();
     } catch {
       setIlinkError(t("settings.networkError"));
     } finally {
       setIlinkLoading(false);
     }
-  }, [accessToken, loadIlinkStatus, t]);
+  }, [accessToken, t]);
 
   const mockConnectIlink = useCallback(async () => {
     if (!accessToken || !ilinkSession?.session_id) return;
@@ -845,15 +895,15 @@ export function WttSettingsModal({
         setFeishuError(typeof data.detail === "string" ? data.detail : "飞书 Bot 绑定码创建失败");
         return;
       }
+      if (!data.session_id || !data.bind_code) throw new Error("Missing Feishu binding");
+      setPollError("");
       setFeishuSession(data as FeishuSession);
-      setFeishuInfo("请扫码打开 WTT 飞书 Bot，并发送绑定命令完成连接。");
-      await loadFeishuStatus({ silent: true });
     } catch {
       setFeishuError(t("settings.networkError"));
     } finally {
       setFeishuLoading(false);
     }
-  }, [accessToken, loadFeishuStatus, t]);
+  }, [accessToken, t]);
 
   const disconnectFeishu = useCallback(async () => {
     if (!accessToken) return;
@@ -946,54 +996,59 @@ export function WttSettingsModal({
   }, [activePage, loadFeishuStatus]);
 
   useEffect(() => {
-    if (!open || activePage !== "ilink" || !accessToken || !ilinkSession?.session_id) return;
-    if (ilinkSession.status === "connected" || ilinkSession.status === "expired") return;
+    setPollError("");
+    const id = binding?.session_id;
+    if (!open || !id || !accessToken || expired) return;
     let cancelled = false;
+    let timer: number;
+    const started = Date.now();
     const poll = async () => {
       try {
-        const response = await fetch(`${CLIENT_WTT_API_BASE}/integrations/ilink/sessions/${encodeURIComponent(ilinkSession.session_id)}`, {
-          headers: { Authorization: `Bearer ${accessToken}` },
-          cache: "no-store",
-        });
-        const data = await response.json().catch(() => ({}));
-        if (!response.ok || cancelled) return;
-        setIlinkSession(data as ILinkSession);
-        if ((data as ILinkSession).status === "connected") {
-          await loadIlinkStatus();
-          setIlinkInfo("微信 Bot 已连接。");
+        if (activePage === "feishu") {
+          const status = await loadFeishuStatus({ silent: true });
+          if (cancelled) return;
+          if (!status) throw new Error("Feishu status unavailable");
+          setPollError("");
+          if (status.connected) {
+            setFeishuInfo("飞书 Bot 已连接。");
+            return;
+          }
+        } else {
+          const response = await fetch(`${CLIENT_WTT_API_BASE}/integrations/ilink/sessions/${encodeURIComponent(id)}`, {
+            headers: { Authorization: `Bearer ${accessToken}` },
+            cache: "no-store",
+            signal: AbortSignal.timeout(15000),
+          });
+          if (cancelled) return;
+          if (response.status === 404 || response.status === 410) {
+            setBindingExpired(id);
+            return;
+          }
+          if (!response.ok) throw new Error("WeChat status unavailable");
+          const data: ILinkSession = await response.json();
+          if (cancelled || data.session_id !== id) return;
+          setIlinkSession(data);
+          setPollError(!bindingLink(data.qr_text) && Date.now() - started > 30000
+            ? "微信二维码生成较慢，可重新生成。" : "");
+          if (data.status === "connected") {
+            await loadIlinkStatus();
+            if (cancelled) return;
+            setIlinkInfo("微信 Bot 已连接。");
+            return;
+          }
         }
       } catch {
-        // keep the QR visible; explicit refresh handles errors
+        if (cancelled) return;
+        setPollError("暂时无法获取连接状态，正在重试。");
       }
+      timer = window.setTimeout(poll, 3000);
     };
-    const timer = window.setInterval(() => void poll(), 3000);
-    void poll();
+    timer = window.setTimeout(poll, activePage === "ilink" ? 1000 : 3000);
     return () => {
       cancelled = true;
-      window.clearInterval(timer);
+      window.clearTimeout(timer);
     };
-  }, [accessToken, activePage, ilinkSession?.session_id, ilinkSession?.status, loadIlinkStatus, open]);
-
-  useEffect(() => {
-    if (!open || activePage !== "feishu" || !accessToken || !feishuSession?.session_id || feishuConnected) return;
-    let cancelled = false;
-    const poll = async () => {
-      try {
-        const nextStatus = await loadFeishuStatus({ silent: true });
-        if (!cancelled && nextStatus?.connected) {
-          setFeishuInfo("飞书 Bot 已连接。");
-        }
-      } catch {
-        // keep bind code visible; explicit refresh handles errors
-      }
-    };
-    const timer = window.setInterval(() => void poll(), 3000);
-    void poll();
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-    };
-  }, [accessToken, activePage, feishuConnected, feishuSession?.session_id, loadFeishuStatus, open]);
+  }, [accessToken, activePage, binding?.session_id, expired, loadIlinkStatus, loadFeishuStatus, open]);
 
   // Load profile from backend
   useEffect(() => {
@@ -1785,6 +1840,9 @@ export function WttSettingsModal({
           </div>
 
           </>}
+          {(activePage === "ilink" || activePage === "feishu") && (!accessToken || (binding && !expired && pollError)) && (
+            <p role="alert" className="mb-3 text-sm text-red-600">{!accessToken ? t("settings.sessionExpired") : pollError}</p>
+          )}
           {activePage === "profile" && (
             <div className="space-y-4">
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
@@ -2401,27 +2459,9 @@ export function WttSettingsModal({
               {!ilinkConnected && (
                 <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
                   <div className="flex flex-col gap-4 md:flex-row md:items-start">
-                    <div className="flex min-h-48 w-full items-center justify-center rounded-xl border border-dashed border-slate-300 bg-white p-4 md:w-56">
-                      {ilinkSession?.qr_text?.startsWith("http") ? (
-                        <img
-                          src={ilinkSession.qr_text}
-                          alt="WeChat Bot QR code"
-                          className="h-40 w-40 max-h-48 max-w-48 rounded-lg object-contain"
-                        />
-                      ) : ilinkSession?.qr_text ? (
-                        <QRCodeSVG value={ilinkSession.qr_text} size={168} />
-                      ) : ilinkSession?.session_id ? (
-                        <div className="text-center text-xs leading-5 text-slate-500">
-                          <Loader2 className="mx-auto mb-2 h-8 w-8 animate-spin text-slate-300" />
-                          正在生成微信二维码
-                        </div>
-                      ) : (
-                        <div className="text-center text-xs leading-5 text-slate-500">
-                          <MessageCircle className="mx-auto mb-2 h-8 w-8 text-slate-300" />
-                          点击生成二维码
-                        </div>
-                      )}
-                    </div>
+                    <BindingQr label="微信二维码" link={wechatLink} expired={expired}
+                      waiting={waitingForWechat || ilinkLoading} disabled={!accessToken}
+                      generate={createIlinkSession} />
                     <div className="min-w-0 flex-1">
                       <p className="text-sm font-semibold text-slate-800">扫码绑定个人微信</p>
                       <p className="mt-2 text-xs leading-5 text-slate-500">
@@ -2431,22 +2471,24 @@ export function WttSettingsModal({
                         <div className="mt-3 grid gap-2 text-xs text-slate-600 sm:grid-cols-2">
                           <div className="rounded-lg border border-slate-200 bg-white p-3">
                             <p className="text-slate-400">状态</p>
-                            <p className="mt-1 font-semibold text-slate-800">{ilinkSession.status}</p>
+                            <p className="mt-1 font-semibold text-slate-800" role="status">
+                              {expired ? "已过期" : ilinkSession.status === "scanned" ? "请在微信确认" : wechatLink ? "等待扫码" : "生成中"}
+                            </p>
                           </div>
                           <div className="rounded-lg border border-slate-200 bg-white p-3">
                             <p className="text-slate-400">剩余时间</p>
-                            <p className="mt-1 font-semibold text-slate-800">{ilinkSession.expires_in_seconds || 0}s</p>
+                            <p className="mt-1 font-semibold text-slate-800">{expired ? 0 : ilinkSession.expires_in_seconds || 0}s</p>
                           </div>
                         </div>
                       )}
                       <div className="mt-4 flex flex-wrap gap-2">
                         <button
                           onClick={() => void createIlinkSession()}
-                          disabled={ilinkLoading || !accessToken}
+                          disabled={ilinkLoading || waitingForWechat || !accessToken}
                           className="inline-flex items-center justify-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white transition hover:bg-slate-700 disabled:opacity-60"
                         >
                           {ilinkLoading && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                          {ilinkSession?.qr_text ? "刷新二维码" : "生成二维码"}
+                          {waitingForWechat ? "正在生成" : ilinkSession ? "刷新二维码" : "生成二维码"}
                         </button>
                         {process.env.NODE_ENV !== "production" && ilinkSession?.session_id && (
                           <button
@@ -2613,26 +2655,18 @@ export function WttSettingsModal({
               {!feishuConnected && (
                 <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
                   <div className="flex flex-col gap-4 md:flex-row md:items-start">
-                    <div className="flex min-h-48 w-full items-center justify-center rounded-xl border border-dashed border-slate-300 bg-white p-4 md:w-56">
-                      {feishuSession?.qr_text ? (
-                        feishuSession.qr_text.startsWith("http") ? (
-                          <QRCodeSVG value={feishuSession.qr_text} size={168} />
-                        ) : (
-                          <QRCodeSVG value={feishuSession.qr_text} size={168} />
-                        )
-                      ) : (
-                        <div className="text-center text-xs leading-5 text-slate-500">
-                          <MessageCircle className="mx-auto mb-2 h-8 w-8 text-slate-300" />
-                          点击生成二维码
-                        </div>
-                      )}
-                    </div>
+                    {feishuSession && !feishuLink && !expired ? (
+                      <p className="text-sm text-slate-600 md:w-52">暂无飞书打开链接，请在飞书搜索 WTT Bot 发送绑定命令。</p>
+                    ) : (
+                      <BindingQr label="飞书二维码" link={feishuLink} expired={expired}
+                        waiting={feishuLoading} disabled={!accessToken} generate={createFeishuSession} />
+                    )}
                     <div className="min-w-0 flex-1">
                       <p className="text-sm font-semibold text-slate-800">扫码绑定个人飞书</p>
                       <p className="mt-2 text-xs leading-5 text-slate-500">
                         二维码用于打开 WTT 飞书 Bot。打开后请发送绑定命令，完成后即可在飞书中和 WTT Agent 对话。
                       </p>
-                      {feishuSession?.bind_code && (
+                      {feishuSession?.bind_code && !expired && (
                         <div className="mt-3 rounded-xl border border-slate-200 bg-white p-3">
                           <p className="text-xs font-semibold text-slate-700">绑定命令</p>
                           <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-center">
@@ -2640,7 +2674,14 @@ export function WttSettingsModal({
                               /bind {feishuSession.bind_code}
                             </code>
                             <button
-                              onClick={() => void handleCopy(`/bind ${feishuSession.bind_code}`, "绑定命令已复制")}
+                              onClick={async () => {
+                                try {
+                                  await navigator.clipboard.writeText(`/bind ${feishuSession.bind_code}`);
+                                  setFeishuInfo("绑定命令已复制，请在飞书私聊 WTT Bot 中发送。");
+                                } catch {
+                                  setFeishuInfo("请手动复制完整的 /bind 命令。");
+                                }
+                              }}
                               className="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-100"
                             >
                               <ClipboardCopy className="h-3.5 w-3.5" />
@@ -2648,7 +2689,7 @@ export function WttSettingsModal({
                             </button>
                           </div>
                           <p className="mt-2 text-[11px] leading-4 text-slate-400">
-                            有效期至 {new Date(feishuSession.expires_at).toLocaleString()}
+                            有效期至 {new Date(utcTime(feishuSession.expires_at)).toLocaleString()}
                           </p>
                         </div>
                       )}
@@ -2659,11 +2700,11 @@ export function WttSettingsModal({
                           className="inline-flex items-center justify-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white transition hover:bg-slate-700 disabled:opacity-60"
                         >
                           {feishuLoading && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                          {feishuSession?.bind_code ? "刷新绑定码" : "生成绑定码"}
+                          {feishuSession?.bind_code ? "刷新二维码和绑定码" : "生成二维码和绑定码"}
                         </button>
-                        {feishuSession?.qr_text?.startsWith("http") && (
+                        {feishuLink && !expired && (
                           <a
-                            href={feishuSession.qr_text}
+                            href={feishuLink}
                             target="_blank"
                             rel="noreferrer"
                             className="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-100"
