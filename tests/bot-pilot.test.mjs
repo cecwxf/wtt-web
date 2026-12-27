@@ -35,6 +35,8 @@ test('route a live task but leave existing tools, public screenshots and ordinar
   assert.equal(exports.browserRoute('请用本机 Codex 打开 WTT 的文件'),undefined)
   assert.equal(exports.browserRoute('只返回 WTT，不访问文件'),undefined)
   assert.equal(exports.browserRoute('统计 sample.xlsx 的价格合计'),undefined)
+  assert.equal(exports.browserRoute('请压缩当前会话，然后告诉我最新发布日'),undefined)
+  assert.equal(exports.browserRoute('用 grep 搜索目录中的版本号'),undefined)
   assert.equal(exports.browserRoute('搜索 macOS 发布日期，保存到文件').query,'macOS 发布日期')
   assert.equal(exports.outputName('请生成 prices.xlsx'),'prices.xlsx')
 })
