@@ -216,7 +216,7 @@ interface WttDesktopBridge {
   synthesizeSpeech?:(text:string,voice:string,rate:number)=>Promise<Uint8Array>
   sshCommands?:boolean
   localDsh?:boolean
-  revokeBotAccess?:(bot:string)=>Promise<void>
+  revokeBotAccess?:(bot:string,stopJobs?:boolean)=>Promise<void>
   sendBotFull?:(bot:string,token:string,body:object)=>Promise<string>
   onBotAccess?:(cb:(state:{bot:string;allowed:boolean;run:string;error:boolean;ask:boolean})=>void)=>()=>void
   stopBotTool?:(run:string)=>Promise<void>

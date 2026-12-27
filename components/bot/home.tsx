@@ -417,7 +417,7 @@ function Home({ token, tr, standalone }: { token: string; tr: Tr; standalone:boo
   },[b?.id,selected,room,mainChatKey,fail])
   const canBrowse = !!(b && roster.data?.paid && getBotBridge()?.liveBrowser)
   const cloudRequest=/^(?:\/sandbox |(?:请)?(?:在|用|使用)?(?:云端|云上|云沙箱|cloud sandbox|sandbox)(?:执行|运行|计算|处理|完成|[ :：,，]))/i.test(draft.trimStart())
-  const needsDevice=/(本机|本地|桌面|我的?电脑|\/Users\/|~\/|[A-Za-z]:\\|\b(?:local|desktop|ssh|codex|claude)\b)/i.test(draft)
+  const needsDevice=/(本机|本地|桌面|我的?电脑|\/Users\/|~\/|[A-Za-z]:\\|继续上次的?任务|恢复上次任务|resume last task|\b(?:local|desktop|ssh|codex|claude|job_list|job_output|job_kill|background_shell)\b)/i.test(draft)
   const portable=mode==='auto' && !needsDevice && !refs.length && !quote && !longText && !draft.trimStart().startsWith('/') &&
     /^(?:请)?(?:用\s*(?:bash|shell|node|jq|awk)\b|运行脚本|执行脚本|运行命令|执行命令|(?:run|execute)\s+(?:a\s+)?(?:bash|shell|node|script)\b)/i.test(draft.trimStart()) &&
     !/(?:\/[\w.-]+\/|https?:|密码|密钥|\b(?:token|key|password|secret)\b)/i.test(draft)
@@ -488,7 +488,7 @@ function Home({ token, tr, standalone }: { token: string; tr: Tr; standalone:boo
     return ()=>{
       off()
       setAccess(undefined)
-      void bridge.revokeBotAccess?.(id).catch(()=>{})
+      void bridge.revokeBotAccess?.(id,false).catch(()=>{})
     }
   },[id,token,room])
   function changeAccess(next:boolean){
@@ -589,7 +589,10 @@ function Home({ token, tr, standalone }: { token: string; tr: Tr; standalone:boo
     if(busy)return
     lock(true)
     try{
-      if(patch==='delete')await api('/'+item.id,'DELETE')
+      if(patch==='delete'){
+        await api('/'+item.id,'DELETE')
+        await getBotBridge()?.revokeBotAccess?.(item.id).catch(()=>{})
+      }
       else await api('/'+item.id+'/sidebar','PUT',patch)
       const data=await updateRoster()
       if(item.id===id){
@@ -1172,7 +1175,7 @@ function Home({ token, tr, standalone }: { token: string; tr: Tr; standalone:boo
                         {!['form_plan','browser_agent','cloud_live','computer_plan'].includes(r.steps[0]?.name) && icon(tr('重试', 'Retry'), <RotateCw />, () => {
                           if(r.action.cloud)setMode('cloud')
                           if(r.action.sandbox)setMode('sandbox')
-                          write(r.prompt)
+                          write(r.answer==='interrupted'?tr('继续上次任务','resume last task'):r.prompt)
                           composer.current?.focus()
                         })}
                       </div>
