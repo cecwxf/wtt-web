@@ -3,7 +3,7 @@ import { expect, test, type Page } from '@playwright/test'
 const bot = '31abf8a5-862e-42a6-8cd8-8f20754f2b03'
 const stamp = '2026-12-20T12:00:00Z'
 
-async function prepare(page: Page, dark: boolean) {
+async function prepare(page: Page, dark: boolean, extraBot?: string) {
   await page.addInitScript(({ dark }) => {
     localStorage.setItem('wtt-web.locale', 'en')
     localStorage.setItem('theme', dark ? 'dark' : 'light')
@@ -15,10 +15,11 @@ async function prepare(page: Page, dark: boolean) {
   await page.route('**/api/wtt/**', route => {
     const path = new URL(route.request().url()).pathname
     const profile = { id: bot, name: 'Atlas', avatar: 0, model: 'flash', updated: stamp }
+    const second = extraBot ? { ...profile, id: extraBot, name: 'Nova' } : null
     const json = path.endsWith('/bot/directory') ? { agents: [], projects: [] }
-      : path.endsWith('/bot') ? { paid: true, bots: [profile] }
-      : path.endsWith('/bot/' + bot) ? {
-          profile, more: false, routines: [
+      : path.endsWith('/bot') ? { paid: true, bots: second ? [profile, second] : [profile] }
+      : path.endsWith('/bot/' + bot) || (second && path.endsWith('/bot/' + second.id)) ? {
+          profile: second && path.endsWith('/bot/' + second.id) ? second : profile, more: false, routines: [
             { id: 'release', repeat: 'github', prompt: 'Summarize release issues', filter_field: 'wtt/release', filter_value: 'issue_opened' },
           ],
           runs: [{
@@ -154,4 +155,39 @@ test('voice controls stay under the pointer when the composer acquires focus',as
     await page.mouse.move(5,5)
     await page.mouse.up()
   }
+})
+
+test('voice switches to another Bot only on request and logs each call separately', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 })
+  const second = '55df4751-0588-40cc-bd8f-5482bfae3620'
+  const calls: Array<{ bot: string, id: string }> = []
+  await prepare(page, false, second)
+  await page.addInitScript(() => {
+    // An actual Web Audio stream, with no need for a physical test microphone.
+    navigator.mediaDevices.getUserMedia = async () => {
+      const audio = new AudioContext()
+      const stream = audio.createMediaStreamDestination().stream
+      const track = stream.getAudioTracks()[0]
+      const stop = track.stop.bind(track)
+      track.stop = () => { stop(); void audio.close() }
+      await audio.resume()
+      return stream
+    }
+  })
+  await page.route('**/api/wtt/bot/*/calls', async route => {
+    const segments = new URL(route.request().url()).pathname.split('/')
+    calls.push({ bot: segments[segments.length - 2], id: route.request().postDataJSON().id })
+    await route.fulfill({ json: {} })
+  })
+  await page.goto('/desktop?bot=1&bot_id=' + bot)
+  await page.getByRole('button', { name: 'Start voice chat', exact: true }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'Listening' })).toBeVisible()
+  await page.getByRole('navigation').getByText('Nova', { exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Return to call' })).toContainText('Atlas')
+  expect(calls).toHaveLength(0)
+  await page.getByRole('button', { name: 'Switch call to this Bot' }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'Listening' })).toBeVisible()
+  await page.getByRole('button', { name: 'Hang up' }).click()
+  await expect.poll(() => calls.map(call => call.bot)).toEqual([bot, second])
+  expect(new Set(calls.map(call => call.id)).size).toBe(2)
 })

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import {mutate} from 'swr'
-import { AudioLines, Check, Captions, Mic, MicOff, PhoneOff, Settings2, X, SkipForward } from 'lucide-react'
+import { ArrowRightLeft, AudioLines, Check, Captions, Mic, MicOff, PhoneOff, Settings2, X, SkipForward } from 'lucide-react'
 import { cleanSpeechText, getSpeechRuntime, type SpeechRuntimeEvent } from '@/lib/speech/runtime'
 import { type Tr, type Run, type Api, active } from './model'
 import { withoutChatPassword } from './private-login'
@@ -31,6 +31,7 @@ export function useBotVoice(props:Props) {
   const [turns,record]=useState<string[]>([])
   const [runId,track]=useState('')
   const [options,change]=useState({rate:1,voice:'',lang:''})
+  const callAccount=useRef<Pick<Props,'api'|'token'>>()
   const session=useRef({generation:0,phase:'idle' as Phase,call:false,muted:false,
     owner:'',callId:'',base:'',from:0,to:0,started:0,timer:0,spoken:false})
   const state=session.current
@@ -39,11 +40,11 @@ export function useBotVoice(props:Props) {
   function stop(){
     if(state.phase==='idle')return
     if(state.call&&state.callId){
-      const id=state.callId, owner=state.owner, {api,token}=latest.current
+      const id=state.callId, owner=state.owner, account=callAccount.current
       const seconds=Math.max(1,Math.round((Date.now()-state.started)/1000))
       state.callId=''
-      void api('/'+owner+'/calls','POST',{id,seconds}).then(()=>Promise.all([
-        mutate(['bot',token,owner]),mutate(['bots',token]),
+      void account?.api('/'+owner+'/calls','POST',{id,seconds}).then(()=>Promise.all([
+        mutate(['bot',account.token,owner]),mutate(['bots',account.token]),
       ])).catch(latest.current.fail)
     }
     const before=state.phase
@@ -51,6 +52,7 @@ export function useBotVoice(props:Props) {
     window.clearTimeout(state.timer)
     move('idle')
     calling(state.call=false)
+    callAccount.current=undefined
     mute(state.muted=false)
     track(''); configure(false);read(false)
     capture.current?.cancel()
@@ -91,8 +93,12 @@ export function useBotVoice(props:Props) {
   function listen(){
     if(state.muted){move('muted');return}
     move('starting')
-    const stream=capture.current=new OnlineSpeech(state.owner,latest.current.token,
-      text=>handler.current({state:'final',text}),fail,next=>{
+    const generation=state.generation
+    const current=()=>state.generation===generation && capture.current===stream
+    const stream=capture.current=new OnlineSpeech(state.owner,callAccount.current?.token ?? latest.current.token,
+      text=>{if(current())handler.current({state:'final',text})},
+      error=>{if(current())fail(error)},next=>{
+        if(!current())return
         if(next==='listening'&&state.call&&!state.callId)state.callId=crypto.randomUUID()
         move(next)
       })
@@ -109,6 +115,7 @@ export function useBotVoice(props:Props) {
     state.generation++
     state.started=Date.now()
     state.owner=bot
+    if(chat)callAccount.current={api:latest.current.api,token:latest.current.token}
     tick(0); record([])
     calling(state.call=chat)
     state.base=latest.current.value
@@ -126,6 +133,9 @@ export function useBotVoice(props:Props) {
   }
   async function submit(text:string){
     const generation=state.generation
+    const owner=state.owner
+    const account=callAccount.current
+    if(!account)return
     if(withoutChatPassword(text)!==undefined || text.startsWith('/')){
       fail(tr('请在输入框中检查指令','Please review the instruction in the composer'))
       return
@@ -133,7 +143,7 @@ export function useBotVoice(props:Props) {
     move('waiting')
     record(old=>[...old,text])
     try{
-      const task=await latest.current.api<Run>('/'+state.owner+'/send','POST',{
+      const task=await account.api<Run>('/'+owner+'/send','POST',{
         prompt:text,mode:'direct',request_id:crypto.randomUUID(),
         voice_call:state.callId || undefined,
       })
@@ -296,6 +306,10 @@ export function useBotVoice(props:Props) {
       <AudioLines size={16}/><b>{name}</b><span>{labels[phase]}</span>
       <time>{Math.floor(seconds/60)}:{String(seconds%60).padStart(2,'0')}</time>
     </button>
+    {bot&&button(tr('切换通话到当前 Bot','Switch call to this Bot'),<ArrowRightLeft/>,()=>{
+      stop()
+      start(true)
+    })}
     {button(muted?tr('取消静音','Unmute'):tr('静音','Mute'),muted?<MicOff/>:<Mic/>,toggleMute,muted)}
     <button type="button" className={s.hangup} aria-label={tr('挂断','Hang up')} onClick={stop}><PhoneOff size={16}/></button>
   </div>
