@@ -58,9 +58,16 @@ function Usage({tr,api,token,bots,panel}:Props){
 }
 
 function Connections({api,tr,token,panel,account}:Props){
+  const [errorVault,setError]=useState(false)
+  const bridge=getBotBridge()
   const {data,error,mutate}=useSWR<{id:string;connected:boolean}[]>(['bot-apps',token],()=>api('/apps'))
   const linked=data?.filter(item=>item.connected)
   return <>
+    {bridge?.botVault&&<Group name={tr('仅限这台电脑','On this computer')}>
+      <LinkRow label={tr('密码保险库','Password vault')} detail={tr('打开','Open')}
+        go={()=>{setError(false);void bridge.botVault?.(tr('zh','en')).catch(()=>setError(true))}}/>
+      {errorVault&&<p role="alert">{tr('本机账号尚未就绪，请稍后重试','Local account not ready. Try again.')}</p>}
+    </Group>}
     <Group name={tr('应用授权','App authorizations')}>
       {error?<LinkRow label={tr('加载失败，重试','Retry')} go={()=>void mutate()}/>:!data?<p>{tr('加载中…','Loading…')}</p>:
         !linked?.length?<p>{tr('没有已连接的应用','No connected apps')}</p>:
@@ -74,12 +81,66 @@ function Connections({api,tr,token,panel,account}:Props){
   </>
 }
 
+type Target={id:string;name:string}
+function Invitations({tr,api,token,bot,panel}:Props){
+  const {data,error,mutate}=useSWR<{teams:Target[];pending:(Target&{expires:string})[]}>(['bot-invites',token],()=>api('/invitations'))
+  const [team,choose]=useState('')
+  const [sent,show]=useState('')
+  const [code,enter]=useState('')
+  const [preview,view]=useState<{name:string;agents:Target[]}>()
+  const [agent,select]=useState('')
+  const [busy,wait]=useState(false)
+  const [msg,tell]=useState('')
+  const [copied,copy]=useState(false)
+  const target=data?.teams.find(t=>t.id===team)||data?.teams[0]
+  async function act(action:string,id?:string){
+    if(busy)return
+    wait(true);tell('');copy(false)
+    try{
+      const result=await api<{name:string;agents:Target[];code:string;id:string}>('/invitations','POST',{action,id,agent,code:code.trim()})
+      if(action==='preview'){view(result);select(result.agents[0]?.id||'')}
+      else if(action==='join'){
+        view(undefined);enter('');tell(tr('已加入，团队可在 WTT 群聊中查看','Joined. Open groups in WTT to see the team.'))
+      }else{
+        show(result.code||'')
+        void mutate()
+      }
+    }catch(e){tell(e instanceof Error?e.message:tr('请重试','Try again'))}
+    finally{wait(false)}
+  }
+  return <>
+    <Group name={tr('邀请加入我的团队','Invite to my team')}>
+      {error?<LinkRow label={tr('加载失败，重试','Retry')} go={()=>void mutate()}/>:!data?<p>{tr('加载中…','Loading…')}</p>:
+        target?<><Choice label={tr('团队或群聊','Team or group')} value={target.id} items={data.teams.map(t=>[t.id,t.name])}
+          change={v=>{choose(v);show('');copy(false)}}/>
+          <LinkRow label={tr('生成一次性邀请码','Create one-time invitation')} detail={tr('24 小时有效','24 hours')} go={()=>void act('create',target.id)}/>
+        </>:<p>{tr('暂无自己创建的 WTT 团队或群聊','No WTT teams or groups owned by you')}</p>}
+      {sent&&<Row label={tr('邀请码','Code')}><input className={s.code} readOnly value={sent} onFocus={e=>e.target.select()}/>
+        <button type="button" aria-label={tr('复制邀请码','Copy code')} onClick={()=>void navigator.clipboard.writeText(sent).then(()=>copy(true)).catch(()=>tell(tr('请手动复制','Copy manually')))}>
+          {copied?<Check size={16}/>:<Copy size={16}/>}</button></Row>}
+    </Group>
+    {!!data?.pending.length&&<Group name={tr('待接受','Pending')}>{data.pending.map(i=>
+      <LinkRow key={i.id} label={i.name} detail={new Date(i.expires).toLocaleString()+' · '+tr('撤销','Revoke')} go={()=>void act('revoke',i.id)}/>
+    )}</Group>}
+    <Group name={tr('加入团队','Join a team')}>
+      <Row label={tr('邀请码','Code')}><input className={s.code} maxLength={100} autoComplete="off" spellCheck={false}
+        aria-label={tr('输入邀请码','Enter code')} placeholder={tr('输入邀请码','Enter code')} value={code} disabled={busy}
+        onChange={e=>{view(undefined);enter(e.target.value);tell('')}}/></Row>
+      {!preview&&code.trim()&&<LinkRow label={tr('查看邀请','Preview invitation')} go={()=>void act('preview')}/>}
+      {preview&&<><Row label={tr('团队','Team')}>{preview.name}</Row>
+        {preview.agents.length?<><Choice label={tr('加入的 Agent','Join with')} value={agent} change={select} items={preview.agents.map(a=>[a.id,a.name])}/>
+          <LinkRow label={tr('确认加入','Confirm membership')} go={()=>void act('join')}/></>:<p>{tr('账号下没有可用 Agent','No available agent')}</p>}</>}
+    </Group>
+    {(busy||msg)&&<p role="status">{busy?tr('处理中…','Working…'):msg}</p>}
+    {bot&&<Group><LinkRow label={tr('分享 Bot 模板','Share Bot template')} detail={bot.name} go={()=>panel('template')}/></Group>}
+  </>
+}
+
 export default function BotSettings(props:Props){
   const {tr,start,close,user,email,paid,access,ask,bot,panel,account}=props
   const dialog=useRef<HTMLDialogElement>(null)
   const content=useRef<HTMLDivElement>(null)
   const [page,set]=useState(start)
-  const [copied,copy]=useState(false)
   const sections=[
     ['general',tr('通用','General'),Settings],['account',tr('账户','Account'),UserRound],
     ['usage',tr('用量','Usage'),ChartNoAxesColumn],['bot','Bot',Bot],
@@ -93,7 +154,6 @@ export default function BotSettings(props:Props){
   },[])
   useEffect(()=>set(start),[start])
   useEffect(()=>{content.current?.scrollTo(0,0)},[page])
-  const invite=new URL('/bot',location.origin).href
   return <dialog ref={dialog} className={s.dialog} aria-label={tr('WTT Bot 设置','WTT Bot settings')}
     onCancel={e=>{e.preventDefault();close()}} onKeyDown={e=>e.stopPropagation()}
     onClick={e=>{if(e.target===dialog.current)close()}}>
@@ -142,18 +202,16 @@ export default function BotSettings(props:Props){
           </Group>}
         </>}
         {page==='vault'&&<Connections {...props}/>}
-        {page==='invite'&&<Group name="WTT Bot">
-          <LinkRow label={copied?tr('已复制','Copied'):tr('复制加入链接','Copy invitation link')} detail={new URL(invite).host}
-            go={()=>void navigator.clipboard.writeText(invite).then(()=>copy(true)).catch(()=>window.prompt('WTT Bot',invite))}/>
-          {bot&&<LinkRow label={tr('分享 Bot 模板','Share Bot template')} detail={bot.name} go={()=>panel('template')}/>}
-        </Group>}
+        {page==='invite'&&<Invitations {...props}/>}
       </div>
       <button type="button" className={s.close} aria-label={tr('关闭对话框','Close dialog')} onClick={close}><X size={19}/></button>
     </div>
   </dialog>
 }
 
-function General({tr,prefs:p,update}:Props){
+function General({tr,prefs:p,update,token}:Props){
+  const [notice,notify]=useState('')
+  const [checking,check]=useState(false)
   const [device,setDevice]=useState<BotDeviceSettings>()
   const [version,setVersion]=useState('')
   const [mics,setMics]=useState<MediaDeviceInfo[]>([])
@@ -184,6 +242,16 @@ function General({tr,prefs:p,update}:Props){
       tr('未能更改系统设置','Could not change this system setting'))}
   }
   const build=device?.version||version
+  async function upgrade(){
+    if(checking)return
+    check(true);notify('')
+    try{
+      const pending=await bridge?.botUpdate?.(device?.pending?'install':'check',token)
+      setDevice(await bridge?.botPreferences?.())
+      if(!pending)notify(tr('已是最新版本','Up to date'))
+    }catch{notify(tr('更新失败，请重试','Update failed. Try again.'))}
+    finally{check(false)}
+  }
   const choices:[string,string][]=[['',tr('系统默认','System default')]]
   mics.forEach((m,i)=>choices.push([m.deviceId,m.label||tr('麦克风 ','Microphone ')+(i+1)]))
   if(p.microphone&&!mics.some(m=>m.deviceId===p.microphone))choices.push([p.microphone,tr('设备不可用','Unavailable')])
@@ -206,6 +274,8 @@ function General({tr,prefs:p,update}:Props){
       <Choice label={tr('麦克风','Microphone')} value={p.microphone} change={microphone=>update({microphone})} items={choices}/>
     </Group>
     {device&&<Group name={tr('快捷唤起','Quick Chat')}>
+      {device.point!==undefined&&<Toggle label={tr('划选屏幕提问','Point and Chat')} value={device.point}
+        change={v=>void native('point',v)}><kbd>{mac?'⌘ ⇧ 2':'Ctrl + Shift + 2'}</kbd></Toggle>}
       <Toggle label={tr('键盘快捷键','Keyboard shortcut')} value={!!device.shortcut} change={on=>void native('shortcut',on?'CommandOrControl+Shift+Space':'')}/>
       <Choice label={tr('快捷键组合','Key combination')} value={device.shortcut} change={v=>void native('shortcut',v)}
         items={[[ '',tr('关闭','Off')],['Alt+Space',mac?'⌥ Space':'Alt + Space'],['Alt+Shift+Space',mac?'⌥ ⇧ Space':'Alt + Shift + Space'],
@@ -216,7 +286,14 @@ function General({tr,prefs:p,update}:Props){
       <Toggle label={mac?tr('在菜单栏中显示','Show in menu bar'):tr('在系统托盘中显示','Show in system tray')}
         value={device.tray} change={v=>void native('tray',v)}/>
     </Group>}
-    {build&&<Group name={tr('版本','Version')}><Row label={'WTT Bot '+build}>
+    {build&&<Group name={tr('更新','Updates')}>
+      {device?.updates!==undefined&&<>
+        <Toggle label={tr('自动下载更新，重启时安装','Download updates and install on restart')} value={device.updates}
+          change={v=>void native('updates',v)}/>
+        <LinkRow label={checking?tr('正在检查…','Checking…'):device.pending?tr('重启并更新','Restart and update'):tr('检查更新','Check for updates')}
+          detail={device.pending||notice} go={()=>void upgrade()}/>
+      </>}
+      <Row label={'WTT Bot '+build}>
       <button type="button" title={tr('复制版本','Copy version')} aria-label={tr('复制版本','Copy version')}
         onClick={()=>void navigator.clipboard.writeText(build).then(()=>copy(true)).catch(()=>copy(false))}>{copied?<Check size={17}/>:<Copy size={17}/>}</button>
     </Row></Group>}

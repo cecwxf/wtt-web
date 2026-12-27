@@ -58,6 +58,7 @@ import {
   Laptop,
   Menu,
   Paperclip,
+  ScanLine,
   Pause,
   Play,
   Plus,
@@ -459,6 +460,29 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const live = active(last?.status)
   const uploads=useUploads(root,token,api,tr,refs,setRefs,warn,!!b&&!room&&!busy&&!controlling&&!goal&&!['agent','cloud'].includes(execution))
   const reading=uploads.reading
+  const [selecting,setSelecting]=useState(false)
+  const canSelect=standalone&&!!getBotBridge()?.botRegion&&!!b&&!room&&!busy&&!controlling&&!goal&&!reading&&!selecting&&!['agent','cloud','team'].includes(execution)
+  const currentChat=useRef('')
+  currentChat.current=room?'':id||''
+  async function point(global=false){
+    if(!canSelect)return warn(tr('请先打开空闲的 Bot 私聊','Open an idle Bot chat first'))
+    setSelecting(true)
+    try{
+      const data=await getBotBridge()?.botRegion?.(tr('zh','en'),global)
+      if(!data||currentChat.current!==id)return
+      const bytes=Uint8Array.from(atob(data.split(',')[1]),c=>c.charCodeAt(0))
+      await uploads.add([new File([bytes],'Screen-'+Date.now()+'.png',{type:'image/png'})])
+      if(currentChat.current===id)composer.current?.focus()
+    }catch{warn(tr('未能截取选区，请检查系统录屏权限','Could not capture selection. Check screen recording permission.'))}
+    finally{setSelecting(false)}
+  }
+  useEffect(()=>{
+    if(!standalone||!getDesktopBridge()?.botUpdate)return
+    const check=()=>void getDesktopBridge()?.botUpdate?.('auto',token).catch(()=>{})
+    const first=setTimeout(check,15000)
+    const timer=setInterval(check,6*60*60*1000)
+    return ()=>{clearTimeout(first);clearInterval(timer)}
+  },[standalone,token])
   const mention=/^@([a-z0-9-]*)$/i.exec(draft)?.[1]
   const appTurn=APP_MENTION.test(draft.trimStart())
   function attachApp(name:string){
@@ -498,7 +522,8 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     window.addEventListener('keydown',keyboard)
     const off=getBotBridge()?.onBotPreferences?.(page=>{
       if(settings||document.querySelector('dialog[open]'))return
-      if(page==='quick'){
+      if(page==='point')void point(true)
+      else if(page==='quick'){
         if(prefs.quickVoice&&voice.callButton&&!busy&&!draft&&!room&&!live&&!voice.active)voice.quickCall()
         else composer.current?.focus()
       }else configure(page==='bot'?'bot':'general')
@@ -1500,6 +1525,8 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                       {execution!=='agent'&&execution!=='cloud'&&<button type="button" disabled={reading} title={tr('最多 20 个附件，原件保留 30 天','Up to 20 files, originals retained for 30 days')} onClick={() => {close();file.current?.click()}}>
                         <Paperclip size={15}/>{tr('添加附件','Attach file')}
                       </button>}
+                      {standalone&&getBotBridge()?.botRegion&&<button type="button" disabled={!canSelect}
+                        onClick={()=>{close();void point()}}><ScanLine size={15}/>{tr('划选屏幕提问','Point and Chat')}</button>}
                       <button type="button" onClick={()=>{close();open('work')}}><FileText size={15}/>{tr('资料库','Library')}</button>
                       <button type="button" onClick={()=>{close();open('apps')}}><Plug size={15}/>{headings.apps}</button>
                       {b?.knowledge&&!goal&&!['agent','cloud'].includes(execution)&&<button type="button" onClick={() => {close();setLibrary(true)}}>

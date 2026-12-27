@@ -20,6 +20,7 @@
 .group {border-radius:24px;background:color-mix(in srgb,var(--ink) 6%,var(--bg));border:1px solid color-mix(in srgb,var(--ink) 12%,var(--bg));padding:0 16px;overflow:hidden}
 .group p {padding:14px 0;color:var(--quiet)}
 .group p[role=alert] {color:#dc5151}
+.row input.code{width:62%;padding:7px 10px;border-radius:8px;font:inherit;background:var(--bg);color:inherit;border:1px solid var(--line)}
 .group>*+* {border-top:1px solid color-mix(in srgb,var(--ink) 8%,transparent)}
 .row,.group button.link {min-height:59px;width:100%;display:flex;align-items:center;gap:10px;overflow-wrap:anywhere;text-align:left;padding:10px 0}
 .row>span:first-child,.link>span:first-child {flex:1;display:flex;align-items:center;gap:6px;flex-wrap:wrap}

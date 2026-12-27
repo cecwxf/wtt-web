@@ -199,8 +199,11 @@ export interface DesktopRuntimeState {
 }
 
 export type NativeControl={pid:number;id:number;name:string;kind:string;label:string;checked?:boolean;value:string}
-export type BotDeviceSettings = {version:string;tray:boolean;login?:boolean;acceleration:boolean;restart:boolean;shortcut:string}
+export type BotDeviceSettings = {version:string;tray:boolean;login?:boolean;acceleration:boolean;restart:boolean;shortcut:string;point?:boolean;updates?:boolean;pending?:string}
 interface WttDesktopBridge {
+  botVault?:(lang:string)=>Promise<void>
+  botUpdate?:(op:'auto'|'check'|'install',token:string)=>Promise<string>
+  botRegion?:(lang:string,global?:boolean)=>Promise<string|undefined>
   botPreferences?:(key?:string,value?:boolean|string)=>Promise<BotDeviceSettings>
   onBotPreferences?:(cb:(page:string)=>void)=>()=>void
   computerLoop?:boolean
@@ -300,7 +303,7 @@ declare global {
   interface Window {
     wttDesktop?: WttDesktopBridge;
     wttBotWindow?: {open:(id:string)=>Promise<void>; selectBot?:(id:string)=>Promise<void>} &
-      Partial<Pick<WttDesktopBridge,'botPreferences'|'onBotPreferences'|'openBotWindow'|'synthesizeSpeech'|'botDevice'|'sshCommands'|'localDsh'|'revokeBotAccess'|
+      Partial<Pick<WttDesktopBridge,'botVault'|'botUpdate'|'botRegion'|'botPreferences'|'onBotPreferences'|'openBotWindow'|'synthesizeSpeech'|'botDevice'|'sshCommands'|'localDsh'|'revokeBotAccess'|
         'sendBotFull'|'recoverBotTask'|'onBotAccess'|'stopBotTool'|'reviewBotTool'|'liveBrowser'|'platform'>>
   }
 }
