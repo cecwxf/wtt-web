@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState,type ReactNode} from 'react'
 import useSWR from 'swr'
-import {ArrowLeft,Bot,ChartNoAxesColumn,Check,ChevronDown,ChevronRight,Copy,Settings,ShieldCheck,UserRound,Users,Vault,X} from 'lucide-react'
+import {ArrowLeft,Bot,ChartNoAxesColumn,Check,ChevronDown,ChevronRight,Copy,Monitor,Settings,ShieldCheck,UserRound,Users,Vault,X} from 'lucide-react'
 import {getBotBridge,getDesktopBridge,type BotDeviceSettings} from '@/lib/desktop'
 import type {SettingsPage} from '@/components/ui/wtt-settings-modal'
 import Face from './face'
@@ -10,7 +10,7 @@ import s from './settings.module.css'
 import dynamic from 'next/dynamic'
 const Terminal=dynamic(()=>import('@/components/ui/agent-terminal-modal').then(m=>m.AgentTerminalPane),{ssr:false})
 
-export type Section='general'|'account'|'usage'|'bot'|'permissions'|'vault'|'invite'
+export type Section='general'|'account'|'usage'|'bot'|'devices'|'permissions'|'vault'|'invite'
 type Panel='settings'|'new'|'apps'|'memories'|'routines'|'skills'|'template'|'computer'|'hosts'|'tasks'
 type Props={
   start:Section; tr:Tr; prefs:Preferences; update:(v:Partial<Preferences>)=>void
@@ -259,6 +259,7 @@ export default function BotSettings(props:Props){
   const sections=[
     ['general',tr('通用','General'),Settings],['account',tr('账户','Account'),UserRound],
     ['usage',tr('用量','Usage'),ChartNoAxesColumn],['bot','Bot',Bot],
+    ['devices',tr('电脑','Computer'),Monitor],
     ['permissions',tr('权限','Permissions'),ShieldCheck],['vault',tr('保险库','Vault'),Vault],
     ['invite',tr('邀请队友','Invite teammates'),Users],
   ] as const
@@ -268,7 +269,10 @@ export default function BotSettings(props:Props){
     return ()=>el.close()
   },[])
   useEffect(()=>set(start),[start])
-  useEffect(()=>{content.current?.scrollTo(0,0)},[page,props.detail])
+  useEffect(()=>{
+    content.current?.scrollTo(0,0)
+    dialog.current?.querySelector('nav [aria-current]')?.scrollIntoView({block:'nearest',inline:'nearest'})
+  },[page,props.detail])
   return <dialog ref={dialog} className={s.dialog} aria-label={tr('WTT Bot 设置','WTT Bot settings')}
     onCancel={e=>{e.preventDefault();if(props.detail)props.back();else close()}} onKeyDown={e=>e.stopPropagation()}
     onClick={e=>{if(e.target===dialog.current)close()}}>
@@ -309,14 +313,23 @@ export default function BotSettings(props:Props){
           </Group>}
           <Group><LinkRow label={tr('新建 Bot','New Bot')} go={()=>panel('new')}/>
             {bot&&<LinkRow label={tr('连接应用','Connect apps')} go={()=>panel('apps')}/>}</Group>
+          <Group><LinkRow label={tr('电脑与云端管理','Manage computers')} go={()=>set('devices')}/></Group>
+        </>}
+        {page==='devices'&&<>
+          {bot&&props.computer}
+          <Group name={tr('这台电脑','This computer')}>
+            {getBotBridge()?.sendBotFull&&<Choice label={tr('本机执行','Local execution')} value={ask?'ask':'allow'}
+              items={[[ 'ask',tr('需要授权','Ask each time')],['allow',tr('允许','Allow')]]} change={value=>access(value==='ask')}/>}
+            {bot&&getDesktopBridge()?.computer&&<LinkRow label={tr('电脑操作','Computer use')} go={()=>panel('computer')}/>}
+            <LinkRow label={tr('我的电脑','My computer')} go={()=>panel('hosts')}/>
+          </Group>
           <CloudComputer key={bot?.id} {...props}/>
         </>}
         {page==='permissions'&&<>
           <Group name={tr('这台电脑','This computer')}>
             {getBotBridge()?.sendBotFull&&<Choice label={tr('本机执行','Local execution')} value={ask?'ask':'allow'}
               items={[[ 'ask',tr('需要授权','Ask each time')],['allow',tr('允许','Allow')]]} change={value=>access(value==='ask')}/>}
-            {bot&&getDesktopBridge()?.computer&&<LinkRow label={tr('电脑操作','Computer use')} go={()=>panel('computer')}/>}
-            <LinkRow label={tr('我的电脑','My computer')} go={()=>panel('hosts')}/>
+            <LinkRow label={tr('电脑与云端管理','Manage computers')} go={()=>set('devices')}/>
           </Group>
           {bot&&<ToolRules key={bot.id} bot={bot} tr={tr}/>}
           {bot&&<Group name={bot.name}>
