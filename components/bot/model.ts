@@ -149,6 +149,8 @@ export const stages = (tr: Tr): Record<string, string> => ({
   desktop_result:tr('已收到本机结果','Desktop result received'),
   interrupted:tr('任务已中断，24 小时内可在原设备发送“继续上次任务”。','Interrupted. Send “resume last task” on the original device within 24 hours.'),
   dsh_child:tr('子 Agent 正在使用工具','Subagent using tool'),
+  dsh_join:tr('子 Agent 已返回结果','Subagent returned results'),
+  dsh_child_compact:tr('压缩子 Agent 会话','Compacting subagent session'),
   dsh_writing:tr('子 Agent 正在写入','Subagent writing'),
   dsh_written:tr('文件回读结果','File verification'),
   parallel_write:tr('分工写入文件','Delegate file changes'),

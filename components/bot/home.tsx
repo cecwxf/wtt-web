@@ -497,6 +497,16 @@ function Home({ token, tr, standalone }: { token: string; tr: Tr; standalone:boo
   }
   const lastId = last?.id,
     lastStatus = last?.status
+  useEffect(()=>{
+    const bridge=getBotBridge()
+    if(!standalone||room||!id||!token||!lastId||!bridge?.recoverBotTask||
+      !(active(lastStatus)||lastStatus==='failed'))return
+    // Native code checks the previous process marker, device and account.
+    const timer=setTimeout(()=>{
+      void bridge.recoverBotTask?.(id,token,lastId).then(run=>run?refresh():undefined).catch(()=>{})
+    },750)
+    return ()=>clearTimeout(timer)
+  },[standalone,room,id,token,lastId,lastStatus,refresh])
   const sleeping=last?.steps.at(-1)?.name==='cloud_sleep'
   useEffect(() => {
     if (room) return
