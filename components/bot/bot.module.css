@@ -1156,10 +1156,14 @@
   inset: 0;
   width: 100%;
 }
-.panel section {
+.panel > section {
   padding: 12px 14px 24px;
   overflow-wrap: anywhere;
+  scrollbar-width: auto;
+  scrollbar-gutter: stable;
 }
+.panel > section::-webkit-scrollbar {width:12px}
+.panel > section::-webkit-scrollbar-thumb {border:3px solid transparent;border-radius:10px;background:color-mix(in srgb,var(--ink) 36%,transparent) padding-box}
 .panel[data-large='true'] section {
   width: min(100%, 840px);
   margin: auto;

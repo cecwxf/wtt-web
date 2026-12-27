@@ -13,15 +13,19 @@
 .confirmation{padding:16px 20px;border-top:1px solid var(--line)}
 .confirmation button{padding:7px 14px;border-radius:18px;background:var(--select);margin-right:8px}
 .confirmation button:last-child{background:var(--ink);color:var(--bg)}
-.layout { display:grid; grid-template-columns:216px minmax(0,1fr); height:100%; position:relative; }
-.layout nav {display:flex;flex-direction:column;gap:2px;padding:12px 12px 28px;border-right:1px solid var(--line)}
+.layout { display:grid; grid-template-columns:216px minmax(0,1fr); grid-template-rows:minmax(0,1fr); height:100%; position:relative; }
+.layout nav {display:flex;flex-direction:column;gap:2px;padding:12px 12px 28px;border-right:1px solid var(--line);min-height:0;overflow-y:auto}
+.layout nav button {flex-shrink:0}
 .layout nav button,.layout button.close {display:flex;align-items:center;gap:10px;padding:0 10px;height:36px;border-radius:8px;white-space:nowrap;}
 .layout nav button[aria-current],.layout nav button:hover,.layout button.close:hover {background:var(--select)}
 .layout nav button[aria-current]{font-weight:600}
 .layout nav button:last-child {margin-top:auto;border-radius:32px;justify-content:center;background:var(--hover);height:33px}
 .layout nav button:last-child:hover,.layout nav button:last-child[aria-current]{background:var(--select)}
 .layout button.close {position:absolute;top:10px;right:10px;width:32px;height:32px;justify-content:center;padding:0;color:var(--quiet)}
-.content {padding:30px 32px 44px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.content {min-height:0;min-width:0;padding:30px 32px 44px;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;touch-action:pan-y}
+.content::-webkit-scrollbar,.layout nav::-webkit-scrollbar {width:12px;height:10px}
+.content::-webkit-scrollbar-thumb,.layout nav::-webkit-scrollbar-thumb {border:3px solid transparent;border-radius:10px;background:color-mix(in srgb,var(--ink) 36%,transparent) padding-box}
+.content:focus-visible {outline:2px solid var(--quiet);outline-offset:-3px}
 .content h2 {font-size:22px;font-weight:600;margin:0 16px 26px;line-height:32px}
 .detail h2 {display:flex;align-items:center;gap:10px}
 .detail h2 button {display:grid;place-items:center;width:32px;height:32px;border-radius:50%;margin-left:-7px}
@@ -73,7 +77,7 @@
 @media(max-width:760px){
   .dialog {width:calc(100vw - 20px);height:calc(100dvh - 32px);border-radius:16px}
   .layout{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
-  .layout nav{flex-direction:row;overflow:auto;scrollbar-width:none;padding:8px;border:none;border-bottom:1px solid var(--line);margin-right:44px}
+  .layout nav{flex-direction:row;overflow:auto;padding:8px;border:none;border-bottom:1px solid var(--line);margin-right:44px}
   .layout nav button {flex-shrink:0;gap:5px;padding:0 9px}
   .layout nav button:last-child{margin:auto 0}
   .content{padding:18px 12px 36px}

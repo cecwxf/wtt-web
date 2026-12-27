@@ -47,6 +47,7 @@ export function useComputer(id:string,token:string,api:Api,enabled:boolean,tr:Tr
     return found.filter(k=>isAdapter(k)&&(k!=='dsh'||!!bridge?.botRemote))
   },options)
   const [setupError,error]=useState(false)
+  const [opening,setOpening]=useState(false)
   // After restart the page may be ready before the desktop has attached the account.
   // Retry only the local profile lookup; never replay a task or an SSH login.
   const ssh=useSWR(enabled&&id&&token&&place==='remote'&&bridge?.botRemote?['bot-ssh',id,token]:null,
@@ -119,15 +120,22 @@ export function useComputer(id:string,token:string,api:Api,enabled:boolean,tr:Tr
   const missing=agent!=='bot'&&!available.includes(agent)
   const names={local:tr('本机','Local'),cloud:tr('云端','Cloud'),remote:tr('远端','Remote')}
   return {place,agent,available,remote,local,names,missing,connection,connectionText,sshReady:!!bridge?.botRemote,
-    busy:detected.isValidating||ssh.isValidating,
+    busy:detected.isValidating||ssh.isValidating,opening,setupError,
     failed:!!(detected.error||ssh.error||setupError),
     choose:(place:Place)=>{error(false);save({...config,place})},
     select:(a:Agent)=>save({...config,agents:{...config.agents,[place]:a}}),
     refresh:async()=>{error(false);try{if(place==='remote')await ssh.mutate();await detected.mutate()}catch{error(true)}finally{if(place==='remote')retry.current()}},
     setup:async()=>{
+      if(opening)return
+      setOpening(true)
       error(false)
-      try{await bridge?.botRemote?.(id,'setup');await ssh.mutate()}
+      try{
+        await bridge?.botRemote?.(id,'setup')
+        const saved=await ssh.mutate()
+        if(saved&&saved.id===remote?.id)retry.current()
+      }
       catch{error(true)}
+      finally{setOpening(false)}
     }}
 }
 type LinkState='checking'|'online'|'offline'|'runtime'|'authorization'
@@ -146,9 +154,10 @@ export function ExecutionSettings({tr,c,change}:{tr:Tr;c:ReturnType<typeof useCo
       return <button type="button" key={p} aria-pressed={c.place===p}
         onClick={()=>{c.choose(p);change()}}><Icon size={15}/>{c.names[p]}</button>
     })}</div>
-    {c.place==='remote'&&<button className={s.ssh} type="button" disabled={!c.sshReady} onClick={()=>void c.setup()}>
+    {c.place==='remote'&&<button className={s.ssh} type="button" disabled={!c.sshReady||c.opening} onClick={()=>void c.setup()}>
       <RemoteDot c={c}/>
-      {c.remote?c.remote.username+'@'+c.remote.host+':'+c.remote.port:c.sshReady?tr('配置 SSH 连接','Configure SSH'):tr('请先升级桌面版','Update the desktop app')}</button>}
+      {c.opening?tr('正在配置 SSH…','Configuring SSH…'):c.remote?c.remote.username+'@'+c.remote.host+':'+c.remote.port:c.sshReady?tr('配置 SSH 连接','Configure SSH'):tr('请先升级桌面版','Update the desktop app')}</button>}
+    {c.place==='remote'&&c.setupError&&<small role="alert">{tr('未能打开 SSH 配置，请回到当前 Bot 窗口重试。','Could not open SSH settings. Focus this Bot window and try again.')}</small>}
     <div className={s.row}>
       <label>{tr('执行 Agent','Run with')}
         <select value={c.missing?'':c.agent} onChange={e=>{c.select(e.target.value as Agent);change()}}>

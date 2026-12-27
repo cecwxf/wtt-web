@@ -277,7 +277,8 @@ export default function BotSettings(props:Props){
         {sections.map(([id,title,Icon])=><button type="button" key={id} aria-current={page===id?'page':undefined}
           onClick={()=>{props.back();set(id)}}><Icon size={17}/>{title}</button>)}
       </nav>
-      <div className={s.content} ref={content}>
+      <div className={s.content} ref={content} tabIndex={0} role="region"
+        aria-label={props.detail?detailTitles[props.detail]:sections.find(item=>item[0]===page)?.[1]}>
         {props.detail?<div className={s.detail}>
           <h2><button type="button" onClick={props.back} aria-label={tr('返回','Back')} title={tr('返回','Back')}><ArrowLeft size={18}/></button>
             {detailTitles[props.detail]}</h2>
@@ -298,6 +299,7 @@ export default function BotSettings(props:Props){
         </>}
         {page==='usage'&&<Usage {...props}/>}
         {page==='bot'&&<>
+          {bot&&props.computer}
           {bot&&<Group name={tr('当前 Bot','Current Bot')}>
             <LinkRow label={<><Face index={bot.avatar} size={28}/>{bot.name}</>} detail={'DeepSeek '+(bot.model==='pro'?'Pro':'Flash')} go={()=>panel('settings')}/>
             <LinkRow label={tr('名称、头像与指令','Name, avatar and instructions')} go={()=>panel('settings')}/>
@@ -307,7 +309,6 @@ export default function BotSettings(props:Props){
           </Group>}
           <Group><LinkRow label={tr('新建 Bot','New Bot')} go={()=>panel('new')}/>
             {bot&&<LinkRow label={tr('连接应用','Connect apps')} go={()=>panel('apps')}/>}</Group>
-          {bot&&props.computer}
           <CloudComputer key={bot?.id} {...props}/>
         </>}
         {page==='permissions'&&<>
