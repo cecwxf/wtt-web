@@ -47,8 +47,12 @@ export function useComputer(id:string,token:string,api:Api,enabled:boolean,tr:Tr
     return found.filter(k=>isAdapter(k)&&(k!=='dsh'||!!bridge?.botRemote))
   },options)
   const [setupError,error]=useState(false)
-  const ssh=useSWR(enabled&&id&&place==='remote'&&bridge?.botRemote?['bot-ssh',id,token]:null,
-    async()=>await bridge?.botRemote?.(id,'status'),options)
+  // After restart the page may be ready before the desktop has attached the account.
+  // Retry only the local profile lookup; never replay a task or an SSH login.
+  const ssh=useSWR(enabled&&id&&token&&place==='remote'&&bridge?.botRemote?['bot-ssh',id,token]:null,
+    async()=>await bridge?.botRemote?.(id,'status'),{
+      ...options,shouldRetryOnError:true,errorRetryCount:5,errorRetryInterval:1000,
+    })
   const remote=place==='remote'?ssh.data:null
   const other=useSWR(enabled&&id&&(place==='cloud'||remote)?['bot-detected',id,token,place,remote?.id]:null,
     async()=>place==='cloud'?(await api<{adapters:string[]}>('/'+id+'/cloud-adapters')).adapters:
