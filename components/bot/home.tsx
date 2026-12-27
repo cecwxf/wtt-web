@@ -92,7 +92,7 @@ import { Groups } from './groups'
 import { RoomChat, type Room } from './room'
 import {destination,DispatchBar,useDispatch} from './dispatch'
 import { NewBotDialog, ProfileForm, RoutineForm, WebhookDetails } from './forms'
-import {adapterKeys,adapters,AdapterOptions,ExecutionSettings,useComputer,isAdapter} from './adapters'
+import {adapterKeys,adapters,AdapterOptions,ExecutionSettings,useComputer,isAdapter,RemoteDot} from './adapters'
 import { ActionMenu, ResizeRail } from './navigation'
 import s from './bot.module.css'
 
@@ -902,6 +902,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   }
   async function send(searchTerm?:string) {
     if(ssh&&!computer.remote)return warn(tr('请先配置 SSH 连接','Configure SSH first'))
+    if(ssh&&computer.connection&&computer.connection!=='online')return warn(computer.connectionText!)
     if(cli&&!available.includes(cli))return warn(tr('请重新检测执行 Agent','Check the selected agent again'))
     if((ssh||sandbox||cli)&&(/^[\/@]/.test(draft.trimStart())||controlling||quote))
       return warn(tr('请在所选电脑上发送独立任务，不带命令前缀或引用。','Send a standalone task without a prefix or quote.'))
@@ -1723,8 +1724,8 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                   requestAnimationFrame(()=>{ el?.focus(); el?.setSelectionRange(value.length, value.length+8) })
                 },draft.includes('https://'))}
                 {!goal && (
-                  <label className={s.mode}>
-                    {['sandbox','cloud'].includes(execution)?<Cloud size={15}/>:execution === 'agent' ? <Laptop size={15}/> : <Sparkles size={15}/>}
+                  <label className={s.mode} title={ssh?computer.connectionText:undefined}>
+                    {ssh&&computer.connection?<RemoteDot c={computer}/>:['sandbox','cloud'].includes(execution)?<Cloud size={15}/>:execution === 'agent' ? <Laptop size={15}/> : <Sparkles size={15}/>}
                     <span>{configured?computer.names[computer.place]+' · '+(computer.missing?'…':cli?adapters[cli]:'WTT Bot'):execution==='sandbox'?labels.sandbox:execution==='team'?tr('多 Bot 协作','Bot team'):execution==='cloud'?labels.cloud_browser:execution === 'direct' ? 'DeepSeek' : execution === 'auto' ? tr('自动', 'Auto') : agent?.name || 'Agent'}</span>
                     <ChevronDown size={13}/>
                     <select aria-label={tr('执行方式', 'Run with')} value={configured?(computer.missing?'':cli||'auto'):execution}

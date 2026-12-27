@@ -1,4 +1,4 @@
-import {useEffect,useState} from 'react'
+import {useEffect,useRef,useState} from 'react'
 import {Cloud,Laptop,Server,RotateCw} from 'lucide-react'
 import useSWR from 'swr'
 import {getBotBridge} from '@/lib/desktop'
@@ -57,21 +57,82 @@ export function useComputer(id:string,token:string,api:Api,enabled:boolean,tr:Tr
   const other=useSWR(enabled&&id&&(place==='cloud'||remote)?['bot-detected',id,token,place,remote?.id]:null,
     async()=>place==='cloud'?(await api<{adapters:string[]}>('/'+id+'/cloud-adapters')).adapters:
       (await bridge?.botRemote?.(id,'detect'))?.adapters||[],options)
+  const [link,setLink]=useState<{id:string;state:LinkState}>()
+  const retry=useRef<()=>void>(()=>{})
+  const rediscover=other.mutate
+  const ready=!!(other.data||other.error)
+  useEffect(()=>{
+    if(!remote?.monitor||!ready)return
+    const key=remote.id
+    let disposed=false,running=false,misses=0
+    let timer:ReturnType<typeof setTimeout>
+    let previous:LinkState=other.error?'offline':'checking'
+    const check=async()=>{
+      if(disposed||running||document.hidden)return
+      clearTimeout(timer)
+      running=true
+      let state:LinkState='offline'
+      try{
+        if(navigator.onLine){
+          const result=await getBotBridge()?.botRemote?.(id,'probe')
+          if(disposed)return
+          if(result?.id===key)state=result.state||'offline'
+          if(state==='online'&&previous==='offline'){
+            await rediscover()
+          }else if(state==='runtime'&&previous!=='runtime'){
+            await rediscover()
+            if(disposed)return
+            const next=await getBotBridge()?.botRemote?.(id,'probe')
+            state=next?.id===key?next.state||'offline':'offline'
+          }
+        }
+      }catch{state='offline'}
+      running=false
+      if(disposed)return
+      previous=state
+      setLink({id:key,state})
+      misses=state==='offline'?Math.min(misses+1,5):0
+      const ms=state==='authorization'?0:state==='online'?30000:Math.min(60000,3000*2**misses)
+      if(ms)timer=setTimeout(check,ms)
+    }
+    const resume=()=>{if(!document.hidden){setLink({id:key,state:'checking'});void check()}}
+    retry.current=resume
+    void check()
+    document.addEventListener('visibilitychange',resume)
+    window.addEventListener('online',resume)
+    window.addEventListener('offline',resume)
+    return ()=>{
+      disposed=true;clearTimeout(timer);retry.current=()=>{}
+      document.removeEventListener('visibilitychange',resume)
+      window.removeEventListener('online',resume)
+      window.removeEventListener('offline',resume)
+    }
+  },[id,remote?.id,remote?.monitor,ready,rediscover])
+  const connection:LinkState|undefined=remote?.monitor?(link?.id===remote.id?link.state:'checking'):undefined
+  const connectionText=connection&&({
+    online:tr('远端已连接','Remote connected'),checking:tr('正在检查连接','Checking connection'),
+    offline:tr('远端离线，正在重连','Offline, reconnecting'),runtime:tr('远端运行环境不可用','Runtime unavailable'),
+    authorization:tr('请检查 SSH 密钥和主机指纹','Check SSH key and host identity'),
+  })[connection]
   const detected=place==='local'?local:other
   const available=detected.error?[]:detected.data||[]
   const missing=agent!=='bot'&&!available.includes(agent)
   const names={local:tr('本机','Local'),cloud:tr('云端','Cloud'),remote:tr('远端','Remote')}
-  return {place,agent,available,remote,local,names,missing,sshReady:!!bridge?.botRemote,
+  return {place,agent,available,remote,local,names,missing,connection,connectionText,sshReady:!!bridge?.botRemote,
     busy:detected.isValidating||ssh.isValidating,
     failed:!!(detected.error||ssh.error||setupError),
     choose:(place:Place)=>{error(false);save({...config,place})},
     select:(a:Agent)=>save({...config,agents:{...config.agents,[place]:a}}),
-    refresh:async()=>{error(false);if(place==='remote')await ssh.mutate();await detected.mutate()},
+    refresh:async()=>{error(false);try{if(place==='remote')await ssh.mutate();await detected.mutate()}catch{error(true)}finally{if(place==='remote')retry.current()}},
     setup:async()=>{
       error(false)
       try{await bridge?.botRemote?.(id,'setup');await ssh.mutate()}
       catch{error(true)}
     }}
+}
+type LinkState='checking'|'online'|'offline'|'runtime'|'authorization'
+export function RemoteDot({c}:{c:ReturnType<typeof useComputer>}){
+  return c.connection?<i className={s.dot} data-connection={c.connection} role="img" aria-label={c.connectionText} title={c.connectionText}/>:null
 }
 export function AdapterOptions({available,files=false}:{available:string[];files?:boolean}){
   return <>{adapterKeys.filter(k=>available.includes(k)).map(key=>
@@ -86,6 +147,7 @@ export function ExecutionSettings({tr,c,change}:{tr:Tr;c:ReturnType<typeof useCo
         onClick={()=>{c.choose(p);change()}}><Icon size={15}/>{c.names[p]}</button>
     })}</div>
     {c.place==='remote'&&<button className={s.ssh} type="button" disabled={!c.sshReady} onClick={()=>void c.setup()}>
+      <RemoteDot c={c}/>
       {c.remote?c.remote.username+'@'+c.remote.host+':'+c.remote.port:c.sshReady?tr('配置 SSH 连接','Configure SSH'):tr('请先升级桌面版','Update the desktop app')}</button>}
     <div className={s.row}>
       <label>{tr('执行 Agent','Run with')}
@@ -97,6 +159,6 @@ export function ExecutionSettings({tr,c,change}:{tr:Tr;c:ReturnType<typeof useCo
       </label>
       <button type="button" disabled={c.busy} title={tr('重新检测','Check again')} onClick={()=>void c.refresh()}><RotateCw size={15}/></button>
     </div>
-    {c.failed&&<small role="status">{c.place==='cloud'?tr('未能检测，请确认云端电脑已唤醒。','Check that your cloud computer is awake.'):tr('连接失败，请重新检测。','Connection failed. Check again.')}</small>}
+    {c.connection&&c.connection!=='online'?<small role="status">{c.connectionText}</small>:c.failed&&<small role="status">{c.place==='cloud'?tr('未能检测，请确认云端电脑已唤醒。','Check that your cloud computer is awake.'):tr('连接失败，请重新检测。','Connection failed. Check again.')}</small>}
   </div>
 }

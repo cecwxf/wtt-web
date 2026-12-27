@@ -221,7 +221,7 @@ interface WttDesktopBridge {
   resident?: <T>(bot:string,op:string,args?:unknown)=>Promise<T>
   botDevice?:()=>Promise<string|null>
   botAdapters?:()=>Promise<string[]>
-  botRemote?:(bot:string,op:'setup'|'detect'|'status')=>Promise<{id:string;host:string;username:string;port:number;adapters?:string[]}|null>
+  botRemote?:(bot:string,op:'setup'|'detect'|'status'|'probe')=>Promise<{id:string;host:string;username:string;port:number;adapters?:string[];monitor?:boolean;state?:'online'|'offline'|'authorization'|'runtime'}|null>
   recoverBotTask?:(bot:string,token:string,run:string)=>Promise<string|undefined>
   openBotWindow?:(id:string)=>Promise<void>
   selectBot?:(id:string)=>Promise<void>

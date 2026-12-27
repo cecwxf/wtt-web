@@ -9,3 +9,7 @@
 .row button:hover,.settings .ssh:hover {background:color-mix(in srgb,currentColor 6%,transparent)}
 .settings .ssh {overflow-wrap:anywhere;border:1px solid color-mix(in srgb,currentColor 12%,transparent)}
 .settings small {opacity:.75}
+.dot {display:inline-block;flex:0 0 8px;height:8px;width:8px;border-radius:50%;background:#979da4}
+.dot[data-connection=online] {background:#22b467}
+.dot[data-connection=checking] {background:#daa136}
+.dot[data-connection=authorization],.dot[data-connection=runtime] {background:#e55745}
