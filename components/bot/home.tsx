@@ -91,6 +91,7 @@ import type {Section} from './settings'
 import { Groups } from './groups'
 import { RoomChat, type Room } from './room'
 import { NewBotDialog, ProfileForm, RoutineForm, WebhookDetails } from './forms'
+import {adapterKeys,adapters,AdapterOptions,defaultAdapter,isAdapter} from './adapters'
 import { ActionMenu, ResizeRail } from './navigation'
 import s from './bot.module.css'
 
@@ -185,39 +186,23 @@ function Markdown({ text }: { text: string }) {
   )
 }
 
-function BotComputers({tr,token,api,manage}: {tr:Tr;token:string;api:Api;manage?:()=>void}){
-  const bridge=getBotBridge()
-  const [expanded,expand]=useState(false)
-  const local=useSWR(['bot-local-device',token],async()=>Boolean(bridge?.localDsh && await bridge.botDevice?.()))
-  const directory=useSWR<Directory>(['bot-directory',token],()=>api('/directory'))
-  const platform=bridge?.platform==='win32'?'Windows':bridge?.platform==='darwin'?'macOS':'Linux'
-  const refreshing=local.isValidating||directory.isValidating
+function BotComputers({tr,available,refresh,checking,manage}: {tr:Tr;available:string[];refresh:()=>void;checking:boolean;manage?:()=>void}){
+  const platform=getBotBridge()?.platform
   return <>
     <div className={s.item}>
-      <strong>{tr('这台电脑','This computer')} · {platform}</strong>
-      <span role="status">{local.error?tr('无法读取本机状态','Local status unavailable'):
-        local.data===undefined?tr('检查中…','Checking…'):local.data?tr('本机 DSH 已就绪','Local DSH ready'):
-        tr('本机未就绪，请检查登录状态','Local runtime unavailable. Check your sign-in.')}</span>
-      <button type="button" className={s.line} disabled={refreshing}
-        onClick={()=>{void local.mutate();void directory.mutate()}}>
-        <RotateCw size={16}/>{refreshing?tr('刷新中…','Refreshing…'):tr('刷新','Refresh')}
+      <strong>{tr('这台电脑','This computer')} · {platform==='win32'?'Windows':platform==='darwin'?'macOS':'Linux'}</strong>
+      <button type="button" className={s.line} disabled={checking} onClick={refresh}>
+        <RotateCw size={16}/>{checking?tr('检测中…','Checking…'):tr('重新检测','Check again')}
       </button>
     </div>
-    <div className={s.item}>
-      <strong>{tr('账号下的 Agent','Account agents')}</strong>
-      {directory.error?<span role="alert">{tr('无法加载，请刷新','Could not load. Refresh to retry.')}</span>:
-        !directory.data?<small>{tr('加载中…','Loading…')}</small>:
-        !directory.data.agents.length?<small>{tr('暂无已绑定的 Agent','No linked agents')}</small>:
-        directory.data.agents.map(agent=><div key={agent.id}>{agent.name}
-          <small> {[agent.host,agent.adapter].filter(Boolean).join(' · ')}</small></div>)}
-      {manage&&<button className={s.line} type="button" onClick={manage}>
-        <Settings2 size={16}/>{tr('配置当前 Bot','Configure this Bot')}<ChevronRight size={15}/>
-      </button>}
-    </div>
-    <details onToggle={e=>expand(e.currentTarget.open)}>
-      <summary>{tr('WTT Desktop 主机授权','WTT Desktop enrollment')}</summary>
-      {expanded&&<Hosts standalone workspaceMode accessToken={token} onChanged={()=>void directory.mutate()}/>}
-    </details>
+    {adapterKeys.map(key=><div key={key} className={s.item} data-adapter={key}>
+      <strong>{adapters[key]}</strong>
+      <small>{available.includes(key)?key==='dsh'?tr('内置','Built in'):tr('已检测到','Detected'):
+        checking?tr('检测中…','Checking…'):tr('未检测到','Not detected')}</small>
+    </div>)}
+    {manage&&<button className={s.line} type="button" onClick={manage}>
+      <Settings2 size={16}/>{tr('配置当前 Bot','Configure this Bot')}<ChevronRight size={15}/>
+    </button>}
   </>
 }
 
@@ -445,6 +430,16 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const bots = roster.data?.bots || []
   const rooms = useSWR<Room[]>(['bot-rooms', token], () => api('/rooms'))
   const id = selected || bots.find(item=>!item.hidden)?.id || bots[0]?.id
+  const localUI=standalone && !!getBotBridge()?.botDevice
+  const detected=useSWR(localUI?['bot-adapters',token]:null,async()=>{
+    const bridge=getBotBridge()
+    if(bridge?.botAdapters)return bridge.botAdapters()
+    return bridge?.localDsh?['dsh']:[]
+  },{shouldRetryOnError:false})
+  const available=detected.data||[]
+  useEffect(()=>{
+    if(localUI && id)setMode(defaultAdapter(id))
+  },[localUI,id])
   const quote=quotes[id]
   function quotePrompt(run:Run){
     setQuotes(old=>({...old,[id]:{id:run.id,side:'prompt',text:Array.from(run.prompt).slice(0,240).join('')}}))
@@ -506,7 +501,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const root = '/' + id
   const timeline = useSWR<Timeline>(id && !room ? ['bot', token, id] : null, () => api(root))
   const directory = useSWR<Directory>(
-    settings || panel === 'settings' || panel === 'new' || panel === 'work' || timeline.data?.profile.agent ? ['bot-directory', token] : null,
+    settings || (!localUI && (panel === 'settings' || panel === 'new')) || panel === 'work' || timeline.data?.profile.agent ? ['bot-directory', token] : null,
     () => api('/directory'),
   )
   const teams = useSWR<{ id: string; name: string }[]>(goal ? ['bot-teams', token] : null, () =>
@@ -532,8 +527,10 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const portable=mode==='auto' && !needsDevice && !refs.length && !quote && !longText && !draft.trimStart().startsWith('/') &&
     /^(?:请)?(?:用\s*(?:bash|shell|node|jq|awk)\b|运行脚本|执行脚本|运行命令|执行命令|(?:run|execute)\s+(?:a\s+)?(?:bash|shell|node|script)\b)/i.test(draft.trimStart()) &&
     !/(?:\/[\w.-]+\/|https?:|密码|密钥|\b(?:token|key|password|secret)\b)/i.test(draft)
+  const selectedAdapter=localUI && isAdapter(mode) && !draft.trimStart().startsWith('/')?mode:undefined
+  const cli=selectedAdapter && selectedAdapter!=='dsh'?selectedAdapter:undefined
   const execution = goal ? 'auto' : draft.trimStart().startsWith('/sandbox ') || (mode==='auto' && cloudRequest && !needsDevice) ? 'sandbox'
-    : mode==='cloud'||draft.trimStart().startsWith('/cloud ') ? 'cloud' : mode==='agent'&&!b?.agent?'direct':mode
+    : mode==='cloud'||draft.trimStart().startsWith('/cloud ') ? 'cloud' : isAdapter(mode)||mode==='agent'&&!b?.agent?'direct':mode
   const autoTeam=!longText&&execution==='auto'&&/^(?:请(?:用|让)?\s*)?(?:多\s*bot\s*协作|多智能体协作|bot team|team up)(?:[\s:：,，]|$)/i.test(draft.trim())
   const pickSource=!!(library && b?.knowledge && !goal && !['agent','cloud'].includes(execution))
   const sources=useSWR<{sources:{id:string;filename:string}[]}>(pickSource?['personal-kb',token]:null,
@@ -828,7 +825,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     else if (id) drafts.current.delete(id)
     open(null)
     select(next)
-    setMode('auto')
+    setMode(localUI&&next?defaultAdapter(next):'auto')
     setNotify('');setMembers([]);setMonitor('0:1');setLibrary(false)
     write(drafts.current.get(next) || '')
     setAway(false)
@@ -896,6 +893,10 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     })
   }
   async function send(searchTerm?:string) {
+    if(selectedAdapter&&!available.includes(selectedAdapter))
+      return warn(tr('本机未检测到 ','Not detected on this computer: ')+adapters[selectedAdapter])
+    if(cli&&(refs.length||quote||draft.trimStart().startsWith('@')||controlling||draft.length>8000))
+      return warn(tr('本机 CLI 仅接收 8000 字以内的纯文本任务，请移除引用或切换到 DSH。','Local CLI requires plain text up to 8,000 characters. Remove references or switch to DSH.'))
     if(draft.length>250000 && Array.from(draft).length>250000)
       return warn(tr('超过 25 万字，请分段发送。原文已保留。','Over 250,000 characters. Split this message. Your draft is intact.'))
     if(longText && (refs.length || !['direct','auto'].includes(execution) || draft.trimStart().startsWith('/') || controlling))
@@ -911,7 +912,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
       write('')
       return
     }
-    if(!appTurn&&!longText&&!quote&&!controlling && (/^\/computer(?:\s|$)/.test(draft.trim())||
+    if(!cli&&!appTurn&&!longText&&!quote&&!controlling && (/^\/computer(?:\s|$)/.test(draft.trim())||
       (!goal&&!autoTeam&&getDesktopBridge()?.resident&&['direct','auto'].includes(execution)&&macTask(draft)))){
       if(!getDesktopBridge()?.computer)return warn(tr('需要桌面版','Requires the desktop app'))
       if(attachment)return warn(tr('请先移除附件','Remove attachments first'))
@@ -934,7 +935,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     }
     if (!draft.trim() || live || busy || !b || (goal && (!group || attachment)) || (execution === 'agent' && attachment)) return
     if(execution==='cloud' && (attachment || !draft.includes('https://')))return warn(tr('请输入公开 HTTPS 网址，不要添加附件','Include a public HTTPS URL without attachments'))
-    const route=!attachment?.upload_id&&!draft.startsWith('@')&&!longText&&!quote&&!autoTeam&&singleLocal&&canBrowse && getBotBridge()?.liveBrowser?.chat && !goal && ['auto','direct'].includes(execution) && browserRoute(draft)
+    const route=!cli&&!attachment?.upload_id&&!draft.startsWith('@')&&!longText&&!quote&&!autoTeam&&singleLocal&&canBrowse && getBotBridge()?.liveBrowser?.chat && !goal && ['auto','direct'].includes(execution) && browserRoute(draft)
     if(route){
       if(owner||full) return warn(tr('已有浏览器任务，请先完成或停止','Another browser task is active'))
       if(draft.length>1200 || (attachment?.content.length||0)>8000) return warn(tr('浏览器指令最多 1200 字，参考附件最多 8000 字','Browser limit: 1200 characters, 8000 in attachments'))
@@ -979,7 +980,10 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
         if(!desktop && !portable && (!standalone || needsDevice))
           throw Error(tr('本机账号校验未完成，草稿已保留，请稍后重试。','Desktop sign-in unavailable. Draft kept; please retry.'))
       }
+      if(selectedAdapter&&!appTurn&&(!desktop||!bridge?.sendBotFull||!bridge.localDsh))
+        throw Error(tr('本机执行未就绪，草稿已保留。','Local execution unavailable. Draft kept.'))
       const body={
+        ...(cli?{local_adapter:cli}:{}),
         ...(desktop?{desktop,platform:getBotBridge()?.platform,ssh_commands:getBotBridge()?.sshCommands}:{}),
         prompt: draft,
         reply_to:quote?.id,
@@ -1700,9 +1704,9 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                 {!goal && (
                   <label className={s.mode}>
                     {['sandbox','cloud'].includes(execution)?<Cloud size={15}/>:execution === 'agent' ? <Laptop size={15}/> : <Sparkles size={15}/>}
-                    <span>{execution==='sandbox'?labels.sandbox:execution==='team'?tr('多 Bot 协作','Bot team'):execution==='cloud'?labels.cloud_browser:execution === 'direct' ? 'DeepSeek' : execution === 'auto' ? tr('自动', 'Auto') : agent?.name || 'Agent'}</span>
+                    <span>{selectedAdapter?adapters[selectedAdapter]:execution==='sandbox'?labels.sandbox:execution==='team'?tr('多 Bot 协作','Bot team'):execution==='cloud'?labels.cloud_browser:execution === 'direct' ? 'DeepSeek' : execution === 'auto' ? tr('自动', 'Auto') : agent?.name || 'Agent'}</span>
                     <ChevronDown size={13}/>
-                    <select aria-label={tr('执行方式', 'Run with')} value={execution}
+                    <select aria-label={tr('执行方式', 'Run with')} value={selectedAdapter||execution} data-local-adapter={cli}
                       onChange={e => {
                         changeQuery()
                         if (e.target.value === 'settings') open('settings')
@@ -1711,17 +1715,20 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                       }}>
                       <option value="auto">{tr('自动选择', 'Auto')}</option>
                       <option value="sandbox">{labels.sandbox} · Sandbox</option>
-                      <option value="direct">DeepSeek · {labels.direct}</option>
+                      {localUI?<optgroup label={tr('本机 Agent','Local agents')}>
+                        <AdapterOptions available={available} tr={tr} files={!!refs.length}/>
+                      </optgroup>:<option value="direct">DeepSeek · {labels.direct}</option>}
+                      {localUI&&!selectedAdapter&&execution==='direct'&&<option value="direct">DeepSeek</option>}
                       {bots.length>1&&<option value="team">{tr('多 Bot 协作','Bot team')}</option>}
                       <option value="cloud" disabled={!!attachment}>{labels.cloud_browser} · {tr('公开网页，只读','Public pages, read only')}</option>
                       <option value="interactive">{headings.interactive}</option>
                       {getDesktopBridge()?.computer&&<option value="computer">{headings.computer}</option>}
-                      {agent && <option value="agent" disabled={!!attachment}>{agent.name} · {agent.host || tr('派给 Agent', 'Delegate')}</option>}
+                      {!localUI && agent && <option value="agent" disabled={!!attachment}>{agent.name} · {agent.host || tr('派给 Agent', 'Delegate')}</option>}
                       <option value="settings">{tr('配置执行 Agent…', 'Set up Agent…')}</option>
                     </select>
                   </label>
                 )}
-                {live && !quote && singleLocal && !autoTeam && !['agent','cloud','team','sandbox'].includes(execution) && draft.trim() && !goal && !browserRoute(draft) && !draft.trim().startsWith('/') &&
+                {live && !cli && !quote && singleLocal && !autoTeam && !['agent','cloud','team','sandbox'].includes(execution) && draft.trim() && !goal && !browserRoute(draft) && !draft.trim().startsWith('/') &&
                   icon(tr('加入队列 · 独立执行','Queue Bot task'),<ListPlus/>,()=>void queue())}
                 {!busy && voice.inputButton}
                 {live && !controlling ? (
@@ -1796,7 +1803,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
         {!expanded && <ResizeRail label={tr('调整详情面板大小','Resize details panel')} width={detailWidth} side="right" max={520} onWidth={setDetailWidth}/>}
       </aside>})}
       {panel==='new' && <NewBotDialog tr={tr} close={()=>open(null)}>
-        <ProfileForm tr={tr} api={api} directory={directory.data} initial={fresh} fail={fail}
+        <ProfileForm tr={tr} api={api} directory={directory.data} localAdapters={localUI?available:undefined} initial={fresh} fail={fail}
           cancel={()=>open(null)} finish={async next=>{await updateRoster();choose(next)}}/>
       </NewBotDialog>}
       {panel && panel!=='live' && panel!=='new' && (
@@ -1900,6 +1907,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                 tr={tr}
                 api={api}
                 directory={directory.data}
+                localAdapters={localUI?available:undefined}
                 initial={b}
                 fail={fail}
                 finish={async (next) => {
@@ -2100,7 +2108,8 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
               </>
             )}
             {panel === 'hosts' && (standalone ? (
-              <BotComputers tr={tr} token={token} api={api} manage={b?()=>open('settings'):undefined}/>
+              <BotComputers tr={tr} available={available} checking={detected.isValidating}
+                refresh={()=>void detected.mutate()} manage={b?()=>open('settings'):undefined}/>
             ) : (
               <Hosts standalone workspaceMode accessToken={token} onChanged={() => void directory.mutate()} />
             ))}
@@ -2113,7 +2122,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                 <button type="button" className={s.line} onClick={() => open('skills')}>
                   <Bookmark size={17}/>{headings.skills}<ChevronRight size={14}/>
                 </button>
-                {b?.agent&&<WorkspaceTools agentId={b.agent} token={token||undefined} workspaceId={b.workspace} agentName={agent?.name}
+                {b?.agent&&<WorkspaceTools agentId={b.agent} token={token||undefined} workspaceId={b.workspace} agentName={localUI?'Agent':agent?.name}
                   onAttach={!reading&&!busy&&!goal&&!['agent','cloud'].includes(execution)?(name,text,partial)=>{
                     if(append([{name:name.slice(0,160),content:text.slice(0,32000),partial:partial||text.length>32000}]))open(null)
                   }:undefined}/>}
@@ -2133,7 +2142,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                 )}
                 <button className={s.line} onClick={() => open('settings')}>
                   <Laptop size={18} />
-                  {agent
+                  {localUI ? tr('配置执行 Agent','Set up Agent') : agent
                     ? [agent.name, agent.host].filter(Boolean).join(' · ')
                     : tr('连接 Agent', 'Connect Agent')}
                   <ChevronRight size={15} />
@@ -2182,7 +2191,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                   {detail.artifact.name}
                 </button>
                 {b?.agent&&b.workspace&&detail.artifact.content&&<WorkspaceTools key={detail.id} agentId={b.agent}
-                  token={token||undefined} workspaceId={b.workspace} agentName={agent?.name}
+                  token={token||undefined} workspaceId={b.workspace} agentName={localUI?'Agent':agent?.name}
                   report={{name:'WTT-'+detail.id.slice(0,12)+'.md',text:detail.artifact.content,
                     workspace:directory.data?.projects.find(p=>p.id===b.workspace)?.name||b.workspace}}/>}
                 <ReviewFile key={detail.id} api={api} bot={id} bots={bots} run={detail} tr={tr} fail={fail} sent={()=>{open('tasks');void refresh()}}/>
