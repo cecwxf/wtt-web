@@ -144,8 +144,14 @@ function Snapshot({ api, path, title, tr }: { api: Api; path: string; title: str
     : <div className={s.loading} role="status" aria-label={tr('载入截图', 'Loading snapshot')}/>
 }
 
+function remoteTurn(run:Run){return run.steps.some(s=>s.remote_ssh)}
+function stepLabel(run:Run,key:string,labels:Record<string,string>){
+  const names:Record<string,string>={desktop:'ssh',desktop_running:'remote_running',desktop_result:'remote_result',local_agent:'remote_agent',desktop_tool:'remote_shell'}
+  return labels[remoteTurn(run)?names[key]||key:key]||key
+}
 function stateLabel(run: Run, labels: Record<string, string>) {
   const step = run.steps.at(-1)
+  if(remoteTurn(run)&&run.status==='waiting')return labels.remote_running
   if(active(run.status)&&run.action.crew) return labels[run.action.phase==='planning'?'team_plan':
     run.action.phase==='working'?'team_work':run.action.phase==='synthesis'?'team_summary':'team_check']
   if(active(run.status)&&run.action.computer)return labels[step?.name||'']||'Computer Use'
@@ -691,14 +697,14 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     lastStatus = last?.status
   useEffect(()=>{
     const bridge=getBotBridge()
-    if(!standalone||room||!id||!token||!lastId||!bridge?.recoverBotTask||
+    if(!standalone||room||!id||!token||!lastId||!bridge?.recoverBotTask||computer.place!=='local'||
       !(active(lastStatus)||lastStatus==='failed'))return
     // Native code checks the previous process marker, device and account.
     const timer=setTimeout(()=>{
       void bridge.recoverBotTask?.(id,token,lastId).then(run=>run?refresh():undefined).catch(()=>{})
     },750)
     return ()=>clearTimeout(timer)
-  },[standalone,room,id,token,lastId,lastStatus,refresh])
+  },[standalone,room,id,token,lastId,lastStatus,refresh,computer.place])
   const sleeping=last?.steps.at(-1)?.name==='cloud_sleep'
   useEffect(() => {
     if (room) return
@@ -1065,7 +1071,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     interactive:tr('云端接管','Cloud control'),
     computer:tr('操作本机','Computer use'),
     skills: tr('常用指令', 'Skills'),
-    hosts: tr('本机与 Agent', 'Computer & Agents'),
+    hosts: tr('我的电脑', 'My computer'),
     new: tr('新建 Bot', 'New Bot'),
     groups: tr('群聊', 'Group chats'),
     newGroup: tr('新建群聊', 'New group chat'),
@@ -1376,7 +1382,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                 <div className={s.reply}>
                   <button
                     className={s.avatar}
-                    title={labels[r.steps.at(-1)?.name || r.status]}
+                    title={stepLabel(r,r.steps.at(-1)?.name || r.status,labels)}
                     onClick={() => open('steps', r)}
                   >
                     <Face index={b.avatar} status={r.status} size={34} motion={r.id === lastId} />
@@ -1391,7 +1397,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                         disabled={panel==='live' && active(r.status) && r.steps[0]?.name==='browser_agent'}
                         onClick={() => open('steps', r)}>
                         {active(r.status) && r.status !== 'approval' && <span className={s.pulse} aria-hidden><i/><i/><i/></span>}
-                        {automatic(r) ? tr('本机执行中','Running locally') : active(r.status) && browserState[r.id]?.activity || stateLabel(r,labels)}
+                        {automatic(r) ? remoteTurn(r)?labels.remote_running:tr('本机执行中','Running locally') : active(r.status) && browserState[r.id]?.activity || stateLabel(r,labels)}
                         <ChevronRight size={13} />
                       </button>
                     )}
@@ -1452,7 +1458,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                     ) : r.action.kind && r.status !== 'cancelled' && (
                       <div className={s.action}>
                         <b>
-                          {labels[r.action.kind]} {r.action.target?.name} {r.action.target?.project}{' '}
+                          {stepLabel(r,r.action.kind,labels)} {r.action.target?.name} {r.action.target?.project}{' '}
                           {r.action.team?.name}{r.action.agent_model && ' · '+r.action.agent_model}
                         </b>
                         {r.action.team && (
@@ -1688,7 +1694,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                   </ActionMenu>
                 </span>
                 {b?.knowledge&&!goal&&!['agent','cloud'].includes(execution)&&icon(tr('个人知识库','Knowledge base'),<FileText/>,()=>setLibrary(!library),pickSource)}
-                {!live&&<label className={s.mode} title={tr('本次任务通知','Task notification')}>
+                {!live&&!(sandbox&&cli)&&<label className={s.mode} title={tr('本次任务通知','Task notification')}>
                   <Bell size={15}/>{notify==='wechat'?tr('微信','WeChat'):notify==='feishu'?tr('飞书','Feishu'):null}
                   <select aria-label={tr('本次任务通知','Task notification')} value={notify} onChange={e=>setNotify(e.target.value)}>
                     <option value="">{tr('不通知','No alerts')}</option><option value="wechat">{tr('微信私聊','WeChat DM')}</option>
@@ -2033,7 +2039,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                   }}>
                     <div className={s.stepName}>
                       {item.shot ? <Globe2 size={15}/> : ['failed','unavailable','cancelled'].includes(item.name) ? <X size={15}/> : i === detail.steps.length-1 && active(detail.status) ? <Clock3 size={15}/> : <Check size={15}/>}
-                      {labels[item.name] || item.name}
+                      {stepLabel(detail,item.name,labels)}{item.adapter&&isAdapter(item.adapter)?' · '+adapters[item.adapter]:''}
                       <time>{item.at && clock(item.at)}</time>
                     </div>
                     {item.summary&&<p>{item.summary}</p>}
@@ -2209,7 +2215,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                 <ReviewFile key={detail.id} api={api} bot={id} bots={bots} run={detail} tr={tr} fail={fail} sent={()=>{open('tasks');void refresh()}}/>
                 {!!detail.artifact.content&&<button className={s.line} onClick={()=>{
                   const content=detail.artifact.content!
-                  if(append([{name:detail.artifact.name!,content:content.slice(0,32000),partial:content.length>32000}])){setMode('direct');open(null)}
+                  if(append([{name:detail.artifact.name!,content:content.slice(0,32000),partial:content.length>32000}])){setMode(localUI?'auto':'direct');open(null)}
                 }}><Paperclip size={15}/>{tr('作为下一条消息的附件','Attach to next message')}</button>}
                 {detail.action.cloud || detail.steps[0]?.name==='browser_agent' ?
                   <div className={s.localAnswer}>{detail.artifact.content}</div>:

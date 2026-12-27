@@ -39,7 +39,7 @@ export type Run = {
   created: string
   updated: string
   model: string
-  steps: { name: string; device?: string; source?: string; at?: string; files?: string[]; url?: string; title?: string; shot?: string; chat?:boolean; child?:string; bot?:string; recipient?:string;resume?:string;summary?:string;automatic?:boolean;previous?:string;origin?:string }[]
+  steps: { name: string; remote_ssh?:boolean; adapter?:string; device?: string; source?: string; at?: string; files?: string[]; url?: string; title?: string; shot?: string; chat?:boolean; child?:string; bot?:string; recipient?:string;resume?:string;summary?:string;automatic?:boolean;previous?:string;origin?:string }[]
   artifact: { name?: string; content?: string }
   action: {
     github?:{repository:string;kind:string;title:string;url:string;branch?:string;number?:number;conclusion?:string}
@@ -147,6 +147,13 @@ export const stages = (tr: Tr): Record<string, string> => ({
   desktop_tool:tr('本机操作','Desktop tool'),
   desktop_running:tr('正在本机执行','Running on desktop'),
   desktop_result:tr('已收到本机结果','Desktop result received'),
+  remote_shell:tr('远端执行','Remote execution'),
+  remote_running:tr('正在远端执行','Running remotely'),
+  remote_result:tr('已收到远端结果','Remote result received'),
+  remote_agent:tr('调用远端 Agent','Run remote agent'),
+  cloud_agent:tr('调用云端 Agent','Run cloud agent'),
+  cloud_login:tr('云端 Agent 未登录或授权失效，请在我的云端电脑的终端中登录。','Sign in to the agent in My cloud computer → Terminal.'),
+  cloud_timeout:tr('云端 Agent 超时，请检查终端中的执行状态。','Cloud agent timed out. Check its status in the terminal.'),
   interrupted:tr('任务已中断，24 小时内可在原设备发送“继续上次任务”。','Interrupted. Send “resume last task” on the original device within 24 hours.'),
   dsh_child:tr('子 Agent 正在使用工具','Subagent using tool'),
   dsh_join:tr('子 Agent 已返回结果','Subagent returned results'),
