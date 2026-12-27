@@ -47,7 +47,7 @@ function Editor({initial, tr, incoming, published, api, bot, finish, current, ed
   const [selected, select] = useState<string[]>([])
   const [status, notice] = useState('')
   const [busy, lock] = useState(false)
-  const url = location.origin + '/desktop?bot=1&bot_template=' + published
+  const url = location.origin + (location.pathname==='/bot'?'/bot?':'/desktop?bot=1&') + 'bot_template=' + published
   const readonly = current && !incoming
   const selectedItem = (key:string) => readonly || selected.includes(key)
   const options = (items:string[], type:string) => items.map((text,index)=>{

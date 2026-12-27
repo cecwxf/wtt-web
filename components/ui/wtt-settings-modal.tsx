@@ -117,6 +117,7 @@ interface FeishuStatus {
 }
 
 interface WttSettingsModalProps {
+  botOnly?: boolean;
   open: boolean;
   onClose: () => void;
   activePage: SettingsPage;
@@ -375,6 +376,7 @@ function formatBytes(value?: number): string {
 }
 
 export function WttSettingsModal({
+  botOnly = false,
   open,
   onClose,
   activePage,
@@ -1325,8 +1327,8 @@ export function WttSettingsModal({
         body: JSON.stringify({
           plan,
           billing_mode: billingMode,
-          success_url: `${window.location.origin}/upgrade?checkout=success`,
-          cancel_url: `${window.location.origin}/upgrade?checkout=cancelled`,
+          success_url: `${window.location.origin}${botOnly ? "/bot" : "/upgrade"}?checkout=success`,
+          cancel_url: `${window.location.origin}${botOnly ? "/bot" : "/upgrade"}?checkout=cancelled`,
         }),
       });
       const data = await response.json().catch(() => ({}));
@@ -1340,7 +1342,8 @@ export function WttSettingsModal({
         setCheckoutStatus("pending");
         return;
       }
-      window.location.href = data.url;
+      if (botOnly) window.open(data.url, "_blank", "noopener,noreferrer");
+      else window.location.href = data.url;
     } catch {
       setCheckoutError(t("settings.networkError"));
     } finally {
@@ -1697,17 +1700,18 @@ export function WttSettingsModal({
   }, [open, activePage, mobileLoginSession?.session_id, session?.accessToken]);
 
   if (!open) return null;
+  if (botOnly && !["profile","membership","notifications","privacy","ilink","feishu"].includes(activePage)) return null;
 
   return (
     <div
-      className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-900/20 p-4 backdrop-blur-sm"
-      onClick={onClose}
+      className={botOnly ? undefined : "fixed inset-0 z-[90] flex items-center justify-center bg-slate-900/20 p-4 backdrop-blur-sm"}
+      onClick={botOnly ? undefined : onClose}
     >
       <div
-        className="flex h-[86vh] w-full max-w-5xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+        className={botOnly ? undefined : "flex h-[86vh] w-full max-w-5xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"}
         onClick={(e) => e.stopPropagation()}
       >
-        <aside className="hidden w-64 shrink-0 border-r border-slate-200 bg-slate-50 md:block">
+        {!botOnly && <aside className="hidden w-64 shrink-0 border-r border-slate-200 bg-slate-50 md:block">
           <div className="border-b border-slate-200 px-4 py-5">
             <p className="text-sm font-semibold text-slate-800">
               {t("settings.center")}
@@ -1736,9 +1740,10 @@ export function WttSettingsModal({
               );
             })}
           </nav>
-        </aside>
+        </aside>}
 
-        <section className="min-w-0 flex-1 overflow-y-auto p-5 sm:p-6">
+        <section className={botOnly ? undefined : "min-w-0 flex-1 overflow-y-auto p-5 sm:p-6"}>
+          {!botOnly && <>
           <div className="mb-5 flex items-start justify-between gap-3">
             <div>
               <h2 className="text-xl font-semibold text-slate-800">
@@ -1779,6 +1784,7 @@ export function WttSettingsModal({
             </select>
           </div>
 
+          </>}
           {activePage === "profile" && (
             <div className="space-y-4">
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
@@ -1887,6 +1893,7 @@ export function WttSettingsModal({
                 )}
               </div>
 
+              {!botOnly && <>
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
                 <p className="mb-2 text-xs uppercase tracking-wide text-slate-400">
                   {t("settings.linkedAgent")}
@@ -1968,6 +1975,7 @@ export function WttSettingsModal({
                   </p>
                 )}
               </div>
+              </>}
             </div>
           )}
 
@@ -1978,7 +1986,7 @@ export function WttSettingsModal({
                   <div>
                     <p className="text-sm font-semibold text-slate-800">账户升级</p>
                     <p className="mt-1 text-xs leading-5 text-slate-500">
-                      Pro 可申请云 Agent，并解锁技术面试、教育和高考板块。当前统一使用月度支付，支付成功后开通 1 个月。
+                      {botOnly ? "WTT Bot Pro · 按月付费，支付成功后开通 1 个月。" : "Pro 可申请云 Agent，并解锁技术面试、教育和高考板块。当前统一使用月度支付，支付成功后开通 1 个月。"}
                     </p>
                   </div>
                   <button
@@ -1998,6 +2006,7 @@ export function WttSettingsModal({
                       {isTrialPlan ? "PRO TRIAL" : (billing?.entitlement?.plan || "free").toUpperCase()}
                     </p>
                   </div>
+                  {!botOnly && <>
                   <div className="rounded-lg border border-slate-200 bg-white p-3">
                     <p className="text-slate-400">连续请求</p>
                     <p className="mt-1 font-semibold text-slate-800">
@@ -2010,10 +2019,11 @@ export function WttSettingsModal({
                       {billingUsage.monthly_count}/{billing?.entitlement?.limits?.monthly_limit || 0}
                     </p>
                   </div>
+                  </>}
                 </div>
                 {isTrialPlan && (
                   <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
-                    {formatTrialText(billing?.entitlement?.ends_at)}。试用结束后将自动回到 Free，转为正式 Pro 后可继续使用 Cloud Agent、Arena 和 Studio。
+                    {formatTrialText(billing?.entitlement?.ends_at)}。试用结束后将自动回到 Free{botOnly ? "。" : "，转为正式 Pro 后可继续使用 Cloud Agent、Arena 和 Studio。"}
                   </div>
                 )}
               </div>
@@ -2024,7 +2034,7 @@ export function WttSettingsModal({
                 </p>
               )}
 
-              {hasCloudAgentRecord && !isPaidPlan && (
+              {!botOnly && hasCloudAgentRecord && !isPaidPlan && (
                 <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
                   你已经创建过 Cloud Agent，但当前 Pro 会员已到期。请续费后继续使用云端 Agent、技术面试、教育和高考板块。
                 </div>
@@ -2094,12 +2104,12 @@ export function WttSettingsModal({
                         </span>
                       )}
                     </div>
-                    <div className="mt-3 space-y-1 text-xs text-slate-500">
+                    {!botOnly && <div className="mt-3 space-y-1 text-xs text-slate-500">
                       <p>{item.window}</p>
                       <p>{item.monthly}</p>
                       <p>云 Agent + 技术面试 + 教育板块 + 高考板块</p>
                       <p>DeepSeek + Claude Code 请求额度：30 次连续请求，本月共 500 次</p>
-                    </div>
+                    </div>}
                     {!isFormalPaidPlan ? (
                       <div className="mt-4 grid gap-2">
                         <button
@@ -2120,12 +2130,12 @@ export function WttSettingsModal({
                 ))}
               </div>
 
-              <a
+              {!botOnly && <a
                 href="/upgrade"
                 className="block rounded-xl border border-indigo-200 bg-indigo-50 p-4 text-sm font-semibold text-indigo-700 transition hover:bg-indigo-100"
               >
                 打开完整升级页面
-              </a>
+              </a>}
             </div>
           )}
 

@@ -234,6 +234,11 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const [settings, setSettings] = useState<SettingsPage>()
   const [incoming, setIncoming] = useState('')
   function account(page:SettingsPage){
+    if(standalone){
+      configure(page==='ilink'||page==='feishu'?'vault':'account')
+      setSettings(page)
+      return
+    }
     if (!session && location.pathname.startsWith('/mobile')) return router.push('/mobile/settings')
     menu(false)
     setSettings(page)
@@ -378,6 +383,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     initialLink.current=true
     const query=new URLSearchParams(location.search)
     if(standalone&&query.get('settings')==='profile')display('general')
+    if(standalone&&query.has('checkout'))account('membership')
     const shared = query.get('bot_template')
     if(shared && /^[a-f0-9-]{36}$/.test(shared)){
       setIncoming(shared)
@@ -940,6 +946,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     })
   }
   function workspace(run: Run) {
+    if(standalone)return open('steps',run)
     const { topic, team } = run.action
     const target = run.action.target || (team && { id: team.planner, workspace: '' })
     if (!topic || !target) return
@@ -1653,10 +1660,14 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
         </footer>
       </section>}
       {preferences&&<BotSettings start={preferences} tr={tr} prefs={prefs} update={update} api={api} token={token}
+        detail={standalone?settings:undefined} back={()=>setSettings(undefined)}
+        accountContent={standalone&&settings?<AccountSettings key={settings} open botOnly activePage={settings}
+          onClose={()=>setSettings(undefined)} onPageChange={account} selectedAgentId={b?.agent||''}
+          agents={(directory.data?.agents||[]).map(a=>({id:a.id,agent_id:a.id,display_name:a.name,is_primary:a.id===b?.agent}))}/>:null}
         user={userName} email={session?.user?.email} paid={!!roster.data?.paid} bots={bots} bot={room?undefined:b}
-        ask={ask} access={changeAccess} close={()=>display(undefined)} logout={logout}
-        panel={next=>{display(undefined);open(next)}} account={next=>{display(undefined);account(next)}}/>}
-      {settings && <AccountSettings open onClose={()=>setSettings(undefined)} activePage={settings}
+        ask={ask} access={changeAccess} close={()=>{setSettings(undefined);display(undefined)}} logout={logout}
+        panel={next=>{display(undefined);open(next)}} account={next=>{if(!standalone)display(undefined);account(next)}}/>}
+      {!standalone && settings && <AccountSettings open onClose={()=>setSettings(undefined)} activePage={settings}
         onPageChange={setSettings} selectedAgentId={b?.agent || ''}
         agents={(directory.data?.agents || []).map(a=>({id:a.id,agent_id:a.id,display_name:a.name,is_primary:a.id===b?.agent}))}/>}
       {runtimes.map(runtime=>{
@@ -1932,7 +1943,8 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                 <small>
                   {detail.steps.some(step=>step.name==='dsh'||step.name==='desktop_dsh') && 'DSH · '}DeepSeek {detail.model} · {detail.tokens} tokens
                 </small>
-                {detail.action.topic && (
+                {standalone&&detail.action.topic&&detail.action.result&&<Markdown text={detail.action.result}/>}
+                {!standalone&&detail.action.topic && (
                   <button className={s.line} onClick={() => workspace(detail)}>
                     <Laptop size={17} />
                     {tr('打开任务', 'Open task')}

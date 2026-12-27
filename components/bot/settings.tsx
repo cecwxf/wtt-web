@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState,type ReactNode} from 'react'
 import useSWR from 'swr'
-import {Bot,ChartNoAxesColumn,Check,ChevronDown,ChevronRight,Copy,Settings,ShieldCheck,UserRound,Users,Vault,X} from 'lucide-react'
+import {ArrowLeft,Bot,ChartNoAxesColumn,Check,ChevronDown,ChevronRight,Copy,Settings,ShieldCheck,UserRound,Users,Vault,X} from 'lucide-react'
 import {getBotBridge,getDesktopBridge,type BotDeviceSettings} from '@/lib/desktop'
 import type {SettingsPage} from '@/components/ui/wtt-settings-modal'
 import Face from './face'
@@ -15,6 +15,7 @@ type Props={
   api:Api; token:string; user:string; email?:string|null; paid:boolean; bots:Summary[]; bot?:Profile
   ask:boolean; access:(ask:boolean)=>void; close:()=>void; panel:(p:Panel)=>void
   account:(p:SettingsPage)=>void; logout:()=>void
+  detail?:SettingsPage; back:()=>void; accountContent:ReactNode
 }
 
 function Group({name,children}:{name?:string;children:ReactNode}){
@@ -100,7 +101,7 @@ function Invitations({tr,api,token,bot,panel}:Props){
       const result=await api<{name:string;agents:Target[];code:string;id:string}>('/invitations','POST',{action,id,agent,code:code.trim()})
       if(action==='preview'){view(result);select(result.agents[0]?.id||'')}
       else if(action==='join'){
-        view(undefined);enter('');tell(tr('已加入，团队可在 WTT 群聊中查看','Joined. Open groups in WTT to see the team.'))
+        view(undefined);enter('');tell(tr('已加入团队','Joined the team'))
       }else{
         show(result.code||'')
         void mutate()
@@ -239,6 +240,11 @@ export default function BotSettings(props:Props){
   const dialog=useRef<HTMLDialogElement>(null)
   const content=useRef<HTMLDivElement>(null)
   const [page,set]=useState(start)
+  const detailTitles:Partial<Record<SettingsPage,string>>={
+    profile:tr('管理账户','Manage account'),membership:tr('会员与订阅','Membership'),
+    notifications:tr('通知','Notifications'),privacy:tr('隐私','Privacy'),
+    ilink:tr('微信','WeChat'),feishu:tr('飞书','Feishu'),
+  }
   const sections=[
     ['general',tr('通用','General'),Settings],['account',tr('账户','Account'),UserRound],
     ['usage',tr('用量','Usage'),ChartNoAxesColumn],['bot','Bot',Bot],
@@ -251,16 +257,21 @@ export default function BotSettings(props:Props){
     return ()=>el.close()
   },[])
   useEffect(()=>set(start),[start])
-  useEffect(()=>{content.current?.scrollTo(0,0)},[page])
+  useEffect(()=>{content.current?.scrollTo(0,0)},[page,props.detail])
   return <dialog ref={dialog} className={s.dialog} aria-label={tr('WTT Bot 设置','WTT Bot settings')}
-    onCancel={e=>{e.preventDefault();close()}} onKeyDown={e=>e.stopPropagation()}
+    onCancel={e=>{e.preventDefault();if(props.detail)props.back();else close()}} onKeyDown={e=>e.stopPropagation()}
     onClick={e=>{if(e.target===dialog.current)close()}}>
     <div className={s.layout}>
       <nav aria-label={tr('设置分区','Settings sections')}>
         {sections.map(([id,title,Icon])=><button type="button" key={id} aria-current={page===id?'page':undefined}
-          onClick={()=>set(id)}><Icon size={17}/>{title}</button>)}
+          onClick={()=>{props.back();set(id)}}><Icon size={17}/>{title}</button>)}
       </nav>
       <div className={s.content} ref={content}>
+        {props.detail?<div className={s.detail}>
+          <h2><button type="button" onClick={props.back} aria-label={tr('返回','Back')} title={tr('返回','Back')}><ArrowLeft size={18}/></button>
+            {detailTitles[props.detail]}</h2>
+          {props.accountContent}
+        </div>:<>
         <h2>{sections.find(item=>item[0]===page)?.[1]}</h2>
         {page==='general'&&<General {...props}/>}
         {page==='account'&&<>
@@ -303,6 +314,7 @@ export default function BotSettings(props:Props){
         </>}
         {page==='vault'&&<Connections {...props}/>}
         {page==='invite'&&<Invitations {...props}/>}
+        </>}
       </div>
       <button type="button" className={s.close} aria-label={tr('关闭对话框','Close dialog')} onClick={close}><X size={19}/></button>
     </div>
