@@ -437,6 +437,13 @@ function Home({ token, tr, standalone }: { token: string; tr: Tr; standalone:boo
   const events:(VoiceCall|Run)[]=calls.length?[...runs,...calls].sort((a,b)=>
     Date.parse('ended' in a?a.ended:a.created)-Date.parse('ended' in b?b.ended:b.created)):runs
   const last = runs.at(-1)
+  const resumed=new Set<string>()
+  runs.forEach((r,i)=>{
+    const prior=runs[i-1]
+    if(prior?.answer!=='interrupted')return
+    const origin=prior.steps.find(s=>s.name==='dsh_checkpoint')?.origin
+    if(origin&&r.steps.some(s=>s.name==='dsh_resume'&&s.previous===origin))resumed.add(prior.id)
+  })
   const live = active(last?.status)
   const uploads=useUploads(root,token,api,tr,refs,setRefs,warn,!!b&&!room&&!busy&&!controlling&&!goal&&!['agent','cloud'].includes(execution))
   const reading=uploads.reading
@@ -1097,7 +1104,9 @@ function Home({ token, tr, standalone }: { token: string; tr: Tr; standalone:boo
             ) : (
               <article id={'bot-turn-'+r.id} key={r.id} data-state={r.status} data-highlight={r.id===focus}>
                 <time>{clock(r.created)}</time>
-                <div className={s.question} onContextMenu={e=>{
+                {r.steps.some(step=>step.name==='dsh_resume'&&step.automatic)
+                ? <small className={s.origin}>{tr('已从断点自动继续','Resumed automatically from checkpoint')}</small>
+                : <div className={s.question} onContextMenu={e=>{
                   if(!r.prompt||window.getSelection()?.toString()||(e.target as Element).closest('button'))return
                   e.preventDefault()
                   quotePrompt(r)
@@ -1156,7 +1165,7 @@ function Home({ token, tr, standalone }: { token: string; tr: Tr; standalone:boo
                   >
                     <CalendarClock size={15} />
                   </button>}
-                </div>
+                </div>}
                 <div className={s.reply}>
                   <button
                     className={s.avatar}
@@ -1179,7 +1188,7 @@ function Home({ token, tr, standalone }: { token: string; tr: Tr; standalone:boo
                         <ChevronRight size={13} />
                       </button>
                     )}
-                    {r.status === 'failed' ? (
+                    {resumed.has(r.id) ? <small>{labels.dsh_checkpoint}</small> : r.status === 'failed' ? (
                       <div className={s.row}>
                         {r.action.computer ? tr('本机任务未完成，已验证 ','Computer task incomplete. Verified steps: ')+r.steps.filter(s=>s.name==='computer_verified').length : labels[r.answer] || labels.failed}
                         {!['form_plan','browser_agent','cloud_live','computer_plan'].includes(r.steps[0]?.name) && icon(tr('重试', 'Retry'), <RotateCw />, () => {

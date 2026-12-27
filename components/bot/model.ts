@@ -39,7 +39,7 @@ export type Run = {
   created: string
   updated: string
   model: string
-  steps: { name: string; device?: string; source?: string; at?: string; files?: string[]; url?: string; title?: string; shot?: string; chat?:boolean; child?:string; bot?:string; recipient?:string;resume?:string;summary?:string }[]
+  steps: { name: string; device?: string; source?: string; at?: string; files?: string[]; url?: string; title?: string; shot?: string; chat?:boolean; child?:string; bot?:string; recipient?:string;resume?:string;summary?:string;automatic?:boolean;previous?:string;origin?:string }[]
   artifact: { name?: string; content?: string }
   action: {
     github?:{repository:string;kind:string;title:string;url:string;branch?:string;number?:number;conclusion?:string}
