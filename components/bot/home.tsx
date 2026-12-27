@@ -185,6 +185,42 @@ function Markdown({ text }: { text: string }) {
   )
 }
 
+function BotComputers({tr,token,api,manage}: {tr:Tr;token:string;api:Api;manage?:()=>void}){
+  const bridge=getBotBridge()
+  const [expanded,expand]=useState(false)
+  const local=useSWR(['bot-local-device',token],async()=>Boolean(bridge?.localDsh && await bridge.botDevice?.()))
+  const directory=useSWR<Directory>(['bot-directory',token],()=>api('/directory'))
+  const platform=bridge?.platform==='win32'?'Windows':bridge?.platform==='darwin'?'macOS':'Linux'
+  const refreshing=local.isValidating||directory.isValidating
+  return <>
+    <div className={s.item}>
+      <strong>{tr('这台电脑','This computer')} · {platform}</strong>
+      <span role="status">{local.error?tr('无法读取本机状态','Local status unavailable'):
+        local.data===undefined?tr('检查中…','Checking…'):local.data?tr('本机 DSH 已就绪','Local DSH ready'):
+        tr('本机未就绪，请检查登录状态','Local runtime unavailable. Check your sign-in.')}</span>
+      <button type="button" className={s.line} disabled={refreshing}
+        onClick={()=>{void local.mutate();void directory.mutate()}}>
+        <RotateCw size={16}/>{refreshing?tr('刷新中…','Refreshing…'):tr('刷新','Refresh')}
+      </button>
+    </div>
+    <div className={s.item}>
+      <strong>{tr('账号下的 Agent','Account agents')}</strong>
+      {directory.error?<span role="alert">{tr('无法加载，请刷新','Could not load. Refresh to retry.')}</span>:
+        !directory.data?<small>{tr('加载中…','Loading…')}</small>:
+        !directory.data.agents.length?<small>{tr('暂无已绑定的 Agent','No linked agents')}</small>:
+        directory.data.agents.map(agent=><div key={agent.id}>{agent.name}
+          <small> {[agent.host,agent.adapter].filter(Boolean).join(' · ')}</small></div>)}
+      {manage&&<button className={s.line} type="button" onClick={manage}>
+        <Settings2 size={16}/>{tr('配置当前 Bot','Configure this Bot')}<ChevronRight size={15}/>
+      </button>}
+    </div>
+    <details onToggle={e=>expand(e.currentTarget.open)}>
+      <summary>{tr('WTT Desktop 主机授权','WTT Desktop enrollment')}</summary>
+      {expanded&&<Hosts standalone workspaceMode accessToken={token} onChanged={()=>void directory.mutate()}/>}
+    </details>
+  </>
+}
+
 function UpdateOrSettings({tr,settings}: {tr:Tr;settings:()=>void}){
   const bridge=getBotBridge()
   const [device,setDevice]=useState<BotDeviceSettings>()
@@ -2063,9 +2099,11 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                 ))}
               </>
             )}
-            {panel === 'hosts' && (
+            {panel === 'hosts' && (standalone ? (
+              <BotComputers tr={tr} token={token} api={api} manage={b?()=>open('settings'):undefined}/>
+            ) : (
               <Hosts standalone workspaceMode accessToken={token} onChanged={() => void directory.mutate()} />
-            )}
+            ))}
             {panel === 'work' && (
               <>
                 {b&&<UploadLibrary api={api} root={root} tr={tr} token={token} fail={fail}
