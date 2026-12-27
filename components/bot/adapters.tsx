@@ -16,7 +16,7 @@ const places=['local','cloud','remote'] as const
 type Place=typeof places[number]
 type Agent=Adapter|'bot'
 type Selection={place:Place;agents:Record<Place,Agent>}
-function read(key:string):Selection{
+export function read(key:string):Selection{
   const def:Selection={place:'local',agents:{local:'bot',cloud:'bot',remote:'bot'}}
   try{
     const val=JSON.parse(localStorage.getItem(key)||'null')

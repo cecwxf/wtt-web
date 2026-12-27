@@ -1009,6 +1009,9 @@
 .members{max-height:102px;overflow:auto}
 .members label{display:flex;align-items:center;max-width:100%;overflow-wrap:anywhere;gap:6px;cursor:pointer}
 .members input{accent-color:var(--accent)}
+.dispatch{display:inline-flex;align-items:center;gap:5px;color:var(--ink);font-size:12px;max-width:100%;overflow-wrap:anywhere}
+.dispatch svg{flex:none;color:var(--quiet)}
+.members select{color:var(--ink);background:transparent;cursor:pointer}
 .schedule select{color:var(--ink);background:var(--side);padding:5px;max-width:90%}
 .crew{margin:8px 0;border-left:2px solid var(--line);padding-left:5px}
 .crew summary{cursor:pointer;color:var(--ink)}

@@ -230,6 +230,7 @@ interface WttDesktopBridge {
   localDsh?:boolean
   revokeBotAccess?:(bot:string,stopJobs?:boolean)=>Promise<void>
   sendBotFull?:(bot:string,token:string,body:object)=>Promise<string>
+  sendBotDispatch?:(target:string,token:string,body:object)=>Promise<string>
   onBotAccess?:(cb:(state:{bot:string;allowed:boolean;run:string;error:boolean;ask:boolean})=>void)=>()=>void
   stopBotTool?:(run:string)=>Promise<void>
   reviewBotTool?:(bot:string,run:string,call:string,token:string)=>Promise<{ok?:boolean;declined?:boolean;error?:string}>
@@ -309,7 +310,7 @@ declare global {
     wttDesktop?: WttDesktopBridge;
     wttBotWindow?: {open:(id:string)=>Promise<void>; selectBot?:(id:string)=>Promise<void>} &
       Partial<Pick<WttDesktopBridge,'botVault'|'botUpdate'|'botReady'|'onBotUpdate'|'botRegion'|'botPreferences'|'botRules'|'onBotPreferences'|'openBotWindow'|'synthesizeSpeech'|'botDevice'|'sshCommands'|'localDsh'|'revokeBotAccess'|
-        'botAdapters'|'botRemote'|'sendBotFull'|'recoverBotTask'|'onBotAccess'|'stopBotTool'|'reviewBotTool'|'liveBrowser'|'platform'>>
+        'botAdapters'|'botRemote'|'sendBotFull'|'sendBotDispatch'|'recoverBotTask'|'onBotAccess'|'stopBotTool'|'reviewBotTool'|'liveBrowser'|'platform'>>
   }
 }
 

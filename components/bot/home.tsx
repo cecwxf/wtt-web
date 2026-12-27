@@ -90,6 +90,7 @@ import {accents,sendsMessage,usePreferences} from './preferences'
 import type {Section} from './settings'
 import { Groups } from './groups'
 import { RoomChat, type Room } from './room'
+import {destination,DispatchBar,useDispatch} from './dispatch'
 import { NewBotDialog, ProfileForm, RoutineForm, WebhookDetails } from './forms'
 import {adapterKeys,adapters,AdapterOptions,ExecutionSettings,useComputer,isAdapter} from './adapters'
 import { ActionMenu, ResizeRail } from './navigation'
@@ -529,6 +530,8 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     /^(?:请)?(?:用\s*(?:bash|shell|node|jq|awk)\b|运行脚本|执行脚本|运行命令|执行命令|(?:run|execute)\s+(?:a\s+)?(?:bash|shell|node|script)\b)/i.test(draft.trimStart()) &&
     !/(?:\/[\w.-]+\/|https?:|密码|密钥|\b(?:token|key|password|secret)\b)/i.test(draft)
   const configured=localUI&&mode==='auto'
+  const dispatch=useDispatch('team',id,members,token||'',tr)
+  useEffect(()=>{if(mode!=='team'||room)dispatch.toggle(false)},[mode,room])
   const ssh=configured&&computer.place==='remote'
   const sandbox=configured&&computer.place==='cloud'
   const cli=configured&&computer.agent!=='bot'?computer.agent:undefined
@@ -669,7 +672,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
         (!preferences||preferences==='general')&&!Array.from(drafts.current).some(([key,text])=>key!==id&&text)
     })
   })
-  const automatic=(r:Run)=>r.id===autoRun && r.action.kind==='desktop_tool'
+  const automatic=(r:Run)=>(r.id===autoRun||!!r.action.dispatch) && r.action.kind==='desktop_tool'
   const accessError=tr('完全授权已停止，请检查任务结果。','Full access stopped. Check the task result.')
   const accessUpdate=useRef({refresh,accessError})
   useEffect(()=>{accessUpdate.current={refresh,accessError}},[refresh,accessError])
@@ -911,6 +914,8 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     if(quote&&(controlling||autoTeam||draft.trimStart().startsWith('/')||!['direct','auto'].includes(execution)))
       return warn(tr('请在单个 Bot 对话中回复，或移除引用','Reply in a private Bot chat or remove the quote'))
     if(execution==='team'&&!members.length)return warn(tr('请选择协作 Bot','Choose collaborators'))
+    if(execution==='team'&&dispatch.on&&(refs.length||notify||controlling||/^[\/@]/.test(draft.trimStart())))
+      return warn(tr('按电脑执行仅支持纯文本任务，请移除附件、通知或前缀。','Send a plain task without attachments, notifications or prefixes.'))
     if(!controlling && /^\/live(?:\s|$)/.test(draft.trim())){
       if(attachment||live)return warn(tr('请先结束当前任务或移除附件','Finish the active task or remove attachments first'))
       open('interactive')
@@ -1006,7 +1011,9 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
         attachment:localFiles[0],files:localFiles.slice(1),sources:refs.flatMap(x=>x.source?[x.source]:[]),
         group: goal ? group : '',
       }
-      if(sandbox&&cli){
+      if(execution==='team'&&dispatch.on){
+        await dispatch.send(draft,body.request_id)
+      }else if(sandbox&&cli){
         await api(root+'/cloud-agent','POST',{adapter:cli,prompt:draft,request_id:body.request_id})
       }else if(!appTurn && (!ask || bridge?.localDsh) && desktop && bridge?.sendBotFull && !draft.trimStart().startsWith('/')){
         await bridge.sendBotFull(id,token,body)
@@ -1230,6 +1237,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
         <ResizeRail label={tr('调整侧边栏大小','Resize sidebar')} width={rosterWidth} side="left" max={360} onWidth={setRosterWidth}/>
       </aside>
       {room ? <RoomChat key={room} room={room} bots={bots} token={token} api={api} tr={tr} prefs={prefs}
+        access={{ask,change:changeAccess}}
         back={() => { setRoom(''); open('groups'); void rooms.mutate() }} /> :
       <section className={s.chat} data-dropping={uploads.dragging}
         onDragOver={e=>{if(e.dataTransfer.types.includes('Files')){e.preventDefault();uploads.drag(true)}}}
@@ -1349,7 +1357,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                     <summary><Users size={14}/> {tr('协作','Team')} · {tr('第 ','Round ')}{r.action.round||1}{tr(' 轮','')} · {r.action.tasks?.filter(x=>x.status==='done').length||0}/{r.action.tasks?.length||0} {r.action.phase==='verifying'&&labels.team_check}</summary>
                     {r.action.tasks?.map((t,i)=><button key={i} type="button" disabled={!t.child}
                       onClick={()=>visitJob(r.action.crew![t.member].id,t.child!)}>
-                      <span>{i+1}. {r.action.crew![t.member].name} · {labels[t.status]||t.status}
+                      <span>{i+1}. {r.action.crew![t.member].name} · {r.action.crew![t.member].place&&destination(r.action.crew![t.member],tr)+' · '}{labels[t.status]||t.status}
                         {t.after.length?' · '+tr('依赖 ','After ')+t.after.map(n=>n+1).join(', '):''}</span>
                       {t.task}
                       {!!t.evidence?.length&&<span>{t.evidence.map(url=>{try{return new URL(url).hostname}catch{return ''}}).join(' · ')}</span>}
@@ -1595,6 +1603,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                   {x.name}
                 </label>)}
               </div>}
+              {execution==='team'&&<DispatchBar state={dispatch} bots={bots} tr={tr} disabled={busy}/>}
               {execution==='cloud'&&<label className={s.schedule}><Clock3 size={14}/>
                 <select value={monitor} aria-label={tr('检查频率','Frequency')} onChange={e=>setMonitor(e.target.value)}>
                   <option value="0:1">{tr('检查一次','Once')}</option>
@@ -1668,7 +1677,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                 />
               </div>
               <div className={s.toolbar}>
-                {getBotBridge()?.sendBotFull && b && (autoRun||['direct','auto'].includes(execution)) &&
+                {getBotBridge()?.sendBotFull && b && (autoRun||['direct','auto'].includes(execution)||(execution==='team'&&dispatch.on)) &&
                   <label className={s.mode} data-access={ask?'ask':'allow'} title={tr('本机 Shell、目录与 SSH','Local shell, files and SSH')}>
                     <ShieldCheck size={15}/><span>{ask?tr('需要授权','Ask each time'):tr('允许','Allow')}</span><ChevronDown size={13}/>
                     <select aria-label={tr('本机权限','Local permissions')} value={ask?'ask':'allow'} onChange={e=>changeAccess(e.target.value==='ask')}>
@@ -1764,7 +1773,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                 ) : !busy && !quote && !draft && !refs.length && !owner && !reading && execution==='auto' && voice.callButton ? voice.callButton : (
                   <button
                     className={s.send}
-                    disabled={voice.active || !draft.trim() || busy || !b || reading || (execution==='team'&&!members.length) || (goal && (!group || !!attachment))}
+                    disabled={voice.active || !draft.trim() || busy || !b || reading || (execution==='team'&&(!members.length||dispatch.missing)) || (goal && (!group || !!attachment))}
                     data-bot-send aria-label={tr('发送', 'Send')}
                     onClick={() => void send(query?.trim())}
                   >

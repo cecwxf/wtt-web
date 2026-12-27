@@ -4,18 +4,21 @@ import useSWR from 'swr'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import Face from './face'
+import {getBotBridge} from '@/lib/desktop'
+import {destination,DispatchBar,useDispatch} from './dispatch'
 import {sendsMessage,type Preferences} from './preferences'
 import { active, clock, stages, type Api, type Summary, type Tr } from './model'
 import s from './bot.module.css'
 
 export type Room = { id: string; name: string; members: string[]; updated: string }
-type Reply = { bot: string; name: string; avatar: number; run: string; status: string; answer: string }
+type Reply = { bot: string; name: string; avatar: number; run: string; status: string; answer: string; place?:string;agent?:string }
 type Turn = { id: string; prompt: string; created: string; replies: Reply[] }
 type History = Room & { turns: Turn[]; more: boolean }
 const pending = (r: Reply) => active(r.status) || r.status === 'deferred'
 const running = (data?: History) => data?.turns.at(-1)?.replies.some(pending)
 
-export function RoomChat({ room, bots, tr, token, api, back, prefs }: {
+export function RoomChat({ room, bots, tr, token, api, back, prefs, access }: {
+  access:{ask:boolean;change:(ask:boolean)=>void}
   prefs: Preferences
   room: string; bots: Summary[]; token: string; api: Api; tr: Tr; back: () => void
 }) {
@@ -35,7 +38,9 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs }: {
   const request = useRef({ key: '', id: '' })
   const labels = stages(tr)
   const members = bots.filter(b => data?.members.includes(b.id))
-  const canSend = data && members.length && !sending && !running(data) && draft.trim()
+  const recipients = targets.length ? targets : data?.members || []
+  const dispatch=useDispatch('room',room,recipients,token,tr)
+  const canSend = data && members.length && !sending && !running(data) && draft.trim() && !dispatch.missing
   const turns = [...older, ...(data?.turns || [])]
   useEffect(() => {
     const el = stream.current
@@ -55,13 +60,13 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs }: {
   }
   async function send() {
     if (!canSend) return
-    const recipients = targets.length ? targets : members.map(b => b.id)
-    const key = JSON.stringify([draft, recipients])
+    const key = JSON.stringify([draft, recipients,dispatch.entries])
     if (request.current.key !== key) request.current = { key, id: crypto.randomUUID() }
     lock(true)
     fail('')
     try {
-      await api(url + '/send', 'POST', { prompt: draft, targets: recipients, request_id: request.current.id })
+      if(dispatch.on)await dispatch.send(draft,request.current.id)
+      else await api(url + '/send', 'POST', { prompt: draft, targets: recipients, request_id: request.current.id })
       request.current.key = ''
       pinned.current = true
       write('')
@@ -90,11 +95,15 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs }: {
         {t.replies.map(r => <div key={r.run} className={s.reply}>
           <Face index={r.avatar} status={r.status} size={32} />
           <div className={s.body}>
-            <b>{r.name}</b>{r.status !== 'done' && <small> · {r.status === 'removed' ? tr('已移除','Removed') : labels[r.status] || r.status}</small>}
+            <b>{r.name}</b>{r.place&&<small> · {destination(r,tr)}</small>}
+            {r.status !== 'done' && <small> · {r.status === 'removed' ? tr('已移除','Removed') : labels[r.status] || r.status}</small>}
             {r.answer && <div className={s.markdown}><ReactMarkdown remarkPlugins={[remarkGfm]} components={{img: () => null}}>{r.answer}</ReactMarkdown></div>}
           </div>
           {pending(r) && <button className={s.icon} aria-label={tr('停止 ','Stop ') + r.name} onClick={async () => {
-            try { await api('/' + r.bot + '/runs/' + r.run + '/cancel', 'POST'); await mutate() }
+            try {
+              await getBotBridge()?.stopBotTool?.(r.run).catch(()=>{})
+              await api('/' + r.bot + '/runs/' + r.run + '/cancel', 'POST'); await mutate()
+            }
             catch (e) { fail(String(e)) }
           }}><Square size={14}/></button>}
         </div>)}
@@ -110,8 +119,9 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs }: {
             <Face index={b.avatar} size={18} />{b.name}
           </button>)}
         </div>
+        <DispatchBar state={dispatch} bots={bots} tr={tr} disabled={sending} access={access}/>
         <div className={s.input}>
-          <textarea value={draft} spellCheck={prefs.spell} maxLength={12000} disabled={sending} rows={2} aria-label={tr('群消息','Group message')}
+          <textarea data-bot-input value={draft} spellCheck={prefs.spell} maxLength={12000} disabled={sending} rows={2} aria-label={tr('群消息','Group message')}
             placeholder={tr('发消息给 ','Message ') + (data?.name || '')} onChange={e => write(e.target.value)}
             onKeyDown={e => {
               if (sendsMessage(e,prefs.modifiedEnter)) {
@@ -119,7 +129,7 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs }: {
                 void send()
               }
             }} />
-          <button className={s.send} disabled={!canSend} aria-label={tr('发送','Send')} onClick={send}><ArrowUp size={18}/></button>
+          <button data-bot-send className={s.send} disabled={!canSend} aria-label={tr('发送','Send')} onClick={send}><ArrowUp size={18}/></button>
         </div>
       </div>
     </footer>

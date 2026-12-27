@@ -51,7 +51,8 @@ export type Run = {
     round?:number
     resume?:string
     goal_calls?:{step_id:string|null;role:string;status:string}[]
-    crew?:{id:string;name:string}[]
+    dispatch?:{place:string;agent:string}
+    crew?:{id:string;name:string;place?:string;agent?:string}[]
     tasks?:{member:number;task:string;after:number[];status:string;tokens?:number;spent?:number;child?:string;evidence?:string[]}[]
     phase?:string
     samples?:number
