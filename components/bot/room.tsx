@@ -4,6 +4,8 @@ import useSWR from 'swr'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import Face from './face'
+import {Originals} from './attachments'
+import type {Run} from './model'
 import {getBotBridge} from '@/lib/desktop'
 import {destination,DispatchBar,useDispatch} from './dispatch'
 import {sendsMessage,type Preferences} from './preferences'
@@ -11,7 +13,7 @@ import { active, clock, stages, type Api, type Summary, type Tr } from './model'
 import s from './bot.module.css'
 
 export type Room = { id: string; name: string; members: string[]; updated: string }
-type Reply = { bot: string; name: string; avatar: number; run: string; status: string; answer: string; place?:string;agent?:string }
+type Reply = { bot: string; name: string; avatar: number; run: string; status: string; answer: string; place?:string;agent?:string;deliveries?:Run['attachments'] }
 type Turn = { id: string; prompt: string; created: string; replies: Reply[] }
 type History = Room & { turns: Turn[]; more: boolean }
 const pending = (r: Reply) => active(r.status) || r.status === 'deferred'
@@ -98,6 +100,7 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access }: {
             <b>{r.name}</b>{r.place&&<small> · {destination(r,tr)}</small>}
             {r.status !== 'done' && <small> · {r.status === 'removed' ? tr('已移除','Removed') : labels[r.status] || r.status}</small>}
             {r.answer && <div className={s.markdown}><ReactMarkdown remarkPlugins={[remarkGfm]} components={{img: () => null}}>{r.answer}</ReactMarkdown></div>}
+            {!!r.deliveries?.length&&<Originals files={r.deliveries} root={'/'+r.bot} token={token} tr={tr} fail={e=>fail(String(e))}/>}
           </div>
           {pending(r) && <button className={s.icon} aria-label={tr('停止 ','Stop ') + r.name} onClick={async () => {
             try {

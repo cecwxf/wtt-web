@@ -34,6 +34,7 @@ export type Run = {
   answer: string
   status: string
   filename?: string
+  deliveries?:Run['attachments']
   attachments?: {name:string;upload_id?:string;size?:number;kind?:string;partial?:boolean;expires?:string}[]
   tokens: number
   created: string
@@ -42,6 +43,7 @@ export type Run = {
   steps: { name: string; remote_ssh?:boolean; adapter?:string; device?: string; source?: string; at?: string; files?: string[]; url?: string; title?: string; shot?: string; chat?:boolean; child?:string; bot?:string; recipient?:string;resume?:string;summary?:string;automatic?:boolean;previous?:string;origin?:string }[]
   artifact: { name?: string; content?: string }
   action: {
+    remote_state?:string
     github?:{repository:string;kind:string;title:string;url:string;branch?:string;number?:number;conclusion?:string}
     github_followup?:boolean
     agent_model?:string
@@ -150,6 +152,14 @@ export const stages = (tr: Tr): Record<string, string> => ({
   desktop_result:tr('已收到本机结果','Desktop result received'),
   remote_shell:tr('远端执行','Remote execution'),
   remote_running:tr('正在远端执行','Running remotely'),
+  remote_starting:tr('正在连接远端执行器','Connecting to remote runtime'),
+  remote_started:tr('远端已接收','Accepted by remote runtime'),
+  remote_thinking:tr('远端思考中','Thinking remotely'),
+  remote_working:tr('远端正在使用工具','Using remote tools'),
+  remote_streaming:tr('远端正在回复','Receiving remote reply'),
+  remote_uploading:tr('正在回传文件','Returning files'),
+  remote_complete:tr('远端已回传','Remote result received'),
+  remote_transfer:tr('文件回传未完成，请检查文件大小和格式','File transfer failed. Check size and format.'),
   remote_result:tr('已收到远端结果','Remote result received'),
   remote_agent:tr('调用远端 Agent','Run remote agent'),
   cloud_agent:tr('调用云端 Agent','Run cloud agent'),

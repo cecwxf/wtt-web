@@ -152,7 +152,7 @@ function stepLabel(run:Run,key:string,labels:Record<string,string>){
 }
 function stateLabel(run: Run, labels: Record<string, string>) {
   const step = run.steps.at(-1)
-  if(remoteTurn(run)&&run.status==='waiting')return labels.remote_running
+  if(remoteTurn(run)&&run.status==='waiting')return labels['remote_'+run.action.remote_state]||labels.remote_running
   if(active(run.status)&&run.action.crew) return labels[run.action.phase==='planning'?'team_plan':
     run.action.phase==='working'?'team_work':run.action.phase==='synthesis'?'team_summary':'team_check']
   if(active(run.status)&&run.action.computer)return labels[step?.name||'']||'Computer Use'
@@ -731,7 +731,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     updateTimeline,
   ])
   useEffect(() => {
-    if (!lastId || !live || lastId===autoRun || lastStatus === 'approval') return
+    if (!lastId || !live || (lastId===autoRun&&!last?.action.remote_state) || lastStatus === 'approval') return
     let disposed = false
     let timer: ReturnType<typeof setTimeout>
     async function poll() {
@@ -752,14 +752,15 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
           if (!disposed) fail(e)
         }
       }
-      if (!disposed) timer = setTimeout(poll, sleeping ? 30000 : document.hidden ? 5000 : lastStatus === 'waiting' ? 2600 : 800)
+      if (!disposed) timer = setTimeout(poll, sleeping ? 30000 : document.hidden ? 5000 :
+        last?.action.remote_state==='streaming'?800:lastStatus === 'waiting' ? 2600 : 800)
     }
     timer = setTimeout(poll, 600)
     return () => {
       disposed = true
       clearTimeout(timer)
     }
-  }, [root, lastId, lastStatus, live, api, fail, refresh, updateTimeline,sleeping,autoRun])
+  }, [root, lastId, lastStatus, live, api, fail, refresh, updateTimeline,sleeping,autoRun,last?.action.remote_state])
   useEffect(() => {
     const el = scroll.current
     if (pin.current && el) el.scrollTop = el.scrollHeight
@@ -1405,7 +1406,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                         disabled={panel==='live' && active(r.status) && r.steps[0]?.name==='browser_agent'}
                         onClick={() => open('steps', r)}>
                         {active(r.status) && r.status !== 'approval' && <span className={s.pulse} aria-hidden><i/><i/><i/></span>}
-                        {automatic(r) ? remoteTurn(r)?labels.remote_running:tr('本机执行中','Running locally') : active(r.status) && browserState[r.id]?.activity || stateLabel(r,labels)}
+                        {automatic(r)&&!r.action.remote_state ? remoteTurn(r)?labels.remote_running:tr('本机执行中','Running locally') : active(r.status) && browserState[r.id]?.activity || stateLabel(r,labels)}
                         <ChevronRight size={13} />
                       </button>
                     )}
@@ -1441,6 +1442,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                         ? <small>{tr('已完成表单分析，未自动提交。', 'Form reviewed. Nothing submitted.')}</small>
                         : <Markdown text={r.answer} />
                     )}
+                    {!!r.deliveries?.length&&<Originals files={r.deliveries} root={root} token={token} tr={tr} fail={fail}/>}
                     {r.action.origin && !r.action.interactive && <small className={s.origin}><Globe2 size={12}/>{r.action.origin}</small>}
                     {r.action.origin && r.steps[0]?.chat && !owner && canBrowse && ['failed','cancelled','thinking'].includes(r.status)
                       && (!live||r.id===lastId) && !r.steps.some(item=>['browser_edit','browser_press','browser_upload','browser_download','resumed_in'].includes(item.name))
@@ -2049,6 +2051,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                     <div className={s.stepName}>
                       {item.shot ? <Globe2 size={15}/> : ['failed','unavailable','cancelled'].includes(item.name) ? <X size={15}/> : i === detail.steps.length-1 && active(detail.status) ? <Clock3 size={15}/> : <Check size={15}/>}
                       {stepLabel(detail,item.name,labels)}{item.adapter&&isAdapter(item.adapter)?' · '+adapters[item.adapter]:''}
+                      {item.name==='remote_started'&&'resumed' in item&&item.resumed===true&&' · '+tr('已续接会话','Session resumed')}
                       <time>{item.at && clock(item.at)}</time>
                     </div>
                     {item.summary&&<p>{item.summary}</p>}

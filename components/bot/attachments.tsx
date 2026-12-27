@@ -171,7 +171,7 @@ export function Originals({files,root,token,tr,fail}:{files:Upload[];root:string
   return <div className={s.originals}>{files.map(f=>{
     const expired=!!f.expires&&Date.parse(f.expires)<Date.now()
     const media=/\.(png|jpe?g|webp|gif|bmp|mp4|mov|webm|ogg|wav|mp3)$/i.test(f.name)
-    return <div key={f.name}>
+    return <div key={f.upload_id||f.name}>
       <button type="button" disabled={!f.upload_id||!!pending||expired} onClick={()=>void load(f,media)}
         title={f.name}><Thumb item={{...f,content:''}}/><span>{f.name}</span></button>
       <small>{expired?tr('已过期','Expired'):f.size?sizeText(f.size):''}</small>
