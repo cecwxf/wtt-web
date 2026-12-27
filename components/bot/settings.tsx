@@ -140,7 +140,7 @@ function Invitations({tr,api,token,bot,panel}:Props){
 }
 
 type CloudSnapshot={bytes:number;entries:number}
-type CloudState={host:string|null;status?:string;minutes?:number;busy?:boolean;workspace:{
+type CloudState={host:string|null;status?:string;connected?:boolean;minutes?:number;busy?:boolean;workspace:{
   current?:CloudSnapshot;saved?:CloudSnapshot;saved_at?:string;revision?:string;can_restore:boolean;can_undo:boolean;legacy:boolean}}
 function CloudComputer({api,token,bot,tr,paid}:Props){
   const [terminal,showTerminal]=useState(false)
@@ -186,11 +186,14 @@ function CloudComputer({api,token,bot,tr,paid}:Props){
   return <Group name={tr('我的云端电脑','My cloud computer')}>
     <LinkRow label={tr('主机状态','Host status')} detail={error?tr('重试','Retry'):!data?'…':!data.host?
       tr('未开通','Not provisioned'):labels[status]||status} go={()=>{setConfirm(undefined);note('');void mutate()}}/>
-    {data?.host&&['running','ready','active'].includes(status)&&<>
+    {data?.host&&['running','ready','active'].includes(status)&&(data.connected===false?
+      data.busy?<Row label={tr('终端','Terminal')}>{tr('离线','Offline')}</Row>:
+        action('wake',tr('终端离线 · 重新连接','Terminal offline · Reconnect'),tr('唤醒已有云端电脑，运行时会产生费用。','Wake the existing cloud computer. Runtime charges may apply.')):
+      <>
       <LinkRow label={terminal?tr('关闭终端','Close terminal'):tr('打开终端','Open terminal')} go={()=>showTerminal(v=>!v)}/>
       {terminal&&<Terminal key={data.host} agentId={data.host} agentName={tr('我的云端电脑','My cloud computer')}
         compact token={token} className="h-80 min-w-0 overflow-hidden"/>}
-    </>}
+    </>)}
     {data?.host&&workspace&&<>
       <Row label={tr('本月运行时间','This month')}>{data.minutes} min</Row>
       <Row label={bot.name+tr(' · 工作目录',' · Workspace')}>{workspace.current?label(workspace.current):workspace.legacy?tr('旧版目录','Legacy'):tr('空','Empty')}</Row>
