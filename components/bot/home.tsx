@@ -417,7 +417,7 @@ function Home({ token, tr, standalone }: { token: string; tr: Tr; standalone:boo
   },[b?.id,selected,room,mainChatKey,fail])
   const canBrowse = !!(b && roster.data?.paid && getBotBridge()?.liveBrowser)
   const cloudRequest=/^(?:\/sandbox |(?:请)?(?:在|用|使用)?(?:云端|云上|云沙箱|cloud sandbox|sandbox)(?:执行|运行|计算|处理|完成|[ :：,，]))/i.test(draft.trimStart())
-  const needsDevice=/(本机|本地|桌面|我的?电脑|\/Users\/|~\/|[A-Za-z]:\\|继续上次的?任务|恢复上次任务|resume last task|\b(?:local|desktop|ssh|codex|claude|job_list|job_output|job_kill|background_shell|parallel_write)\b)/i.test(draft)
+  const needsDevice=/(本机|本地|桌面|我的?电脑|\/Users\/|~\/|[A-Za-z]:\\|继续上次的?任务|恢复上次任务|resume last task|\b(?:local|desktop|ssh|codex|claude|job_list|job_output|job_kill|background_shell|parallel_write|parallel_project)\b)/i.test(draft)
   const portable=mode==='auto' && !needsDevice && !refs.length && !quote && !longText && !draft.trimStart().startsWith('/') &&
     /^(?:请)?(?:用\s*(?:bash|shell|node|jq|awk)\b|运行脚本|执行脚本|运行命令|执行命令|(?:run|execute)\s+(?:a\s+)?(?:bash|shell|node|script)\b)/i.test(draft.trimStart()) &&
     !/(?:\/[\w.-]+\/|https?:|密码|密钥|\b(?:token|key|password|secret)\b)/i.test(draft)
