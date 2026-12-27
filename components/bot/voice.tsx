@@ -65,6 +65,17 @@ export function useBotVoice(props:Props) {
     }else runtime().stopSpeaking(true)
   }
   function fail(e:unknown){stop();latest.current.fail(typeof e==='string'?new Error(e):e)}
+  function captureFailed(error:unknown) {
+    const name = error instanceof Error ? error.name : ''
+    if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+      fail(tr(
+        '找不到麦克风。请连接麦克风；如果正在使用远程桌面，请开启麦克风共享后重新连接。',
+        'No microphone found. Connect a microphone, or enable microphone sharing and reconnect to Remote Desktop.',
+      ))
+    } else if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+      fail(tr('无法访问麦克风。请在系统或浏览器设置中允许麦克风访问。', 'Microphone access was denied. Allow microphone access in your system or browser settings.'))
+    } else fail(error)
+  }
   async function say(answer:string){
     const synthesize=getDesktopBridge()?.synthesizeSpeech || window.wttBotWindow?.synthesizeSpeech
     if(!synthesize){runtime().speak(answer,{...options,system:true});return}
@@ -97,7 +108,7 @@ export function useBotVoice(props:Props) {
     const current=()=>state.generation===generation && capture.current===stream
     const stream=capture.current=new OnlineSpeech(state.owner,callAccount.current?.token ?? latest.current.token,
       text=>{if(current())handler.current({state:'final',text})},
-      error=>{if(current())fail(error)},next=>{
+      error=>{if(current())captureFailed(error)},next=>{
         if(!current())return
         if(next==='listening'&&state.call&&!state.callId)state.callId=crypto.randomUUID()
         move(next)

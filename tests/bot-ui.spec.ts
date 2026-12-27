@@ -157,6 +157,21 @@ test('voice controls stay under the pointer when the composer acquires focus',as
   }
 })
 
+test('voice reports a missing microphone and can be retried', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 })
+  await prepare(page, false)
+  await page.addInitScript(() => {
+    navigator.mediaDevices.getUserMedia = async () => {
+      throw new DOMException('Requested device not found', 'NotFoundError')
+    }
+  })
+  await page.goto('/desktop?bot=1')
+  const voice = page.getByRole('button', { name: 'Start voice chat', exact: true })
+  await voice.click()
+  await expect(page.getByText('No microphone found.', { exact: false })).toContainText('enable microphone sharing')
+  await expect(voice).toBeEnabled()
+})
+
 test('voice switches to another Bot only on request and logs each call separately', async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 768 })
   const second = '55df4751-0588-40cc-bd8f-5482bfae3620'
