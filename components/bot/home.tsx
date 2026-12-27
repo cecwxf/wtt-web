@@ -195,6 +195,9 @@ export default function BotHome({standalone=false}:{standalone?:boolean}={}) {
     return () => window.removeEventListener('wtt-native-session-ready', sync)
   }, [])
   const token = session?.accessToken || native
+  useEffect(()=>{
+    if(standalone&&status!=='loading')getBotBridge()?.botReady?.()
+  },[standalone,status])
   if (!token && standalone) return <BotWelcome tr={tr} loading={status==='loading'}/>
   if (!token)
     return (
@@ -485,10 +488,18 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   }
   useEffect(()=>{
     if(!standalone||!getDesktopBridge()?.botUpdate)return
-    const check=()=>void getDesktopBridge()?.botUpdate?.('auto',token).catch(()=>{})
+    let disposed=false
+    let retry:ReturnType<typeof setTimeout>|undefined
+    const check=async()=>{
+      clearTimeout(retry)
+      retry=undefined
+      try{await getDesktopBridge()?.botUpdate?.('auto',token)}
+      catch{if(!disposed&&!retry)retry=setTimeout(()=>{retry=undefined;void check()},15*60*1000)}
+    }
     const first=setTimeout(check,15000)
     const timer=setInterval(check,6*60*60*1000)
-    return ()=>{clearTimeout(first);clearInterval(timer)}
+    window.addEventListener('online',check)
+    return ()=>{disposed=true;clearTimeout(first);clearInterval(timer);clearTimeout(retry);window.removeEventListener('online',check)}
   },[standalone,token])
   const mention=/^@([a-z0-9-]*)$/i.exec(draft)?.[1]
   const appTurn=APP_MENTION.test(draft.trimStart())
@@ -547,6 +558,21 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     return ()=>{off?.();window.removeEventListener('keydown',keyboard)}
   })
   const autoRun=access && access.bot===id ? access.run : ''
+  useEffect(()=>{
+    if(!standalone)return
+    return getBotBridge()?.onBotUpdate?.(event=>{
+      if(event==='refresh')window.dispatchEvent(new Event('wtt-update-state'))
+      if(event==='check'){
+        if(!preferences)configure('general')
+        void getBotBridge()?.botUpdate?.('check',token).catch(()=>{})
+      }
+      // Other Bot tabs can hold unsent work even when this composer is blank.
+      return event==='probe'&&!!roster.data&&!roster.error&&!bots.some(bot=>active(bot.status))&&
+        !live&&!busy&&!access?.run&&!occupied.length&&!voice.active&&!reading&&!selecting&&
+        !draft&&!refs.length&&!Object.values(quotes).some(Boolean)&&!panel&&!settings&&
+        (!preferences||preferences==='general')&&!Array.from(drafts.current).some(([key,text])=>key!==id&&text)
+    })
+  })
   const automatic=(r:Run)=>r.id===autoRun && r.action.kind==='desktop_tool'
   const accessError=tr('完全授权已停止，请检查任务结果。','Full access stopped. Check the task result.')
   const accessUpdate=useRef({refresh,accessError})

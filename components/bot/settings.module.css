@@ -5,6 +5,11 @@
   box-shadow:0 22px 80px #0002; -webkit-app-region:no-drag;
 }
 .dialog::backdrop { background:rgb(0 0 0 / .62); }
+.upgrade {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:10px 14px}
+.upgrade small {flex:1 1 140px;color:var(--quiet);font-size:13px;overflow-wrap:anywhere}
+.upgrade button {margin-left:auto;border-radius:18px;background:var(--ink);color:var(--bg);padding:7px 14px;font-weight:500}
+.upgrade button:hover {opacity:.85}
+.upgrade button:disabled {opacity:.55}
 .confirmation{padding:16px 20px;border-top:1px solid var(--line)}
 .confirmation button{padding:7px 14px;border-radius:18px;background:var(--select);margin-right:8px}
 .confirmation button:last-child{background:var(--ink);color:var(--bg)}

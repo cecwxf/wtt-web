@@ -334,7 +334,8 @@ function General({tr,prefs:p,update,token}:Props){
     void getDesktopBridge()?.getVersion?.().then(v=>{if(live)setVersion(v)}).catch(()=>{})
     media?.addEventListener?.('devicechange',microphones)
     window.addEventListener('focus',refresh)
-    return ()=>{live=false;media?.removeEventListener?.('devicechange',microphones);window.removeEventListener('focus',refresh)}
+    window.addEventListener('wtt-update-state',refresh)
+    return ()=>{live=false;media?.removeEventListener?.('devicechange',microphones);window.removeEventListener('focus',refresh);window.removeEventListener('wtt-update-state',refresh)}
   },[bridge])
   async function native(key:string,value:boolean|string){
     warn('')
@@ -343,8 +344,16 @@ function General({tr,prefs:p,update,token}:Props){
       tr('未能更改系统设置','Could not change this system setting'))}
   }
   const build=device?.version||version
+  const phase=device?.updateState
+  const updating=phase==='checking'||phase==='downloading'
+  const status=phase==='blocked'?tr('请先完成任务、保存草稿并关闭其他工具窗口','Finish tasks, save drafts and close tool windows first'):
+    phase==='rollback'?tr('新版本启动异常，已保留可用版本','Previous version retained after a startup problem'):
+    phase==='invalid'?tr('更新包校验失败，请重新下载','Verification failed. Download again.'):
+    phase==='failed'?tr('暂时无法获取更新，请重试','Update unavailable. Try again.'):
+    device?.pending?tr('WTT Bot '+device.pending+' 已就绪。重启以应用。','WTT Bot '+device.pending+' is ready. Restart to apply.'):
+    phase==='current'?tr('已是最新版本','Up to date'):notice
   async function upgrade(){
-    if(checking)return
+    if(checking||updating)return
     check(true);notify('')
     try{
       const pending=await bridge?.botUpdate?.(device?.pending?'install':'check',token)
@@ -405,16 +414,21 @@ function General({tr,prefs:p,update,token}:Props){
         value={device.tray} change={v=>void native('tray',v)}/>
     </Group>}
     {build&&<Group name={tr('更新','Updates')}>
-      {device?.updates!==undefined&&<>
-        <Toggle label={tr('自动下载更新，重启时安装','Download updates and install on restart')} value={device.updates}
-          change={v=>void native('updates',v)}/>
-        <LinkRow label={checking?tr('正在检查…','Checking…'):device.pending?tr('重启并更新','Restart and update'):tr('检查更新','Check for updates')}
-          detail={device.pending||notice} go={()=>void upgrade()}/>
-      </>}
-      <Row label={'WTT Bot '+build}>
+      {device?.updates!==undefined&&<Toggle label={device.awayUpdates?tr('在你离开时自动更新','Automatically update while away'):
+        tr('自动下载更新，重启时安装','Download updates and install on restart')} value={device.updates}
+          change={v=>void native('updates',v)}/>}
+      <Row label={tr('版本','Version')+'  '+build}>
       <button type="button" title={tr('复制版本','Copy version')} aria-label={tr('复制版本','Copy version')}
         onClick={()=>void navigator.clipboard.writeText(build).then(()=>copy(true)).catch(()=>copy(false))}>{copied?<Check size={17}/>:<Copy size={17}/>}</button>
-    </Row></Group>}
+      </Row>
+      {device?.updates!==undefined&&<div className={s.upgrade} role="status">
+        <small>{updating?'':status}</small>
+        <button type="button" disabled={checking||updating} onClick={()=>void upgrade()}>
+          {phase==='downloading'?tr('正在下载…','Downloading…'):checking||updating?tr('正在检查…','Checking…'):
+          device.pending?tr('更新并重启','Update and restart'):tr('检查更新','Check for updates')}
+        </button>
+      </div>}
+    </Group>}
     <Group name={tr('性能','Performance')}>
       {device&&<Toggle label={tr('使用硬件加速','Use hardware acceleration')} value={device.acceleration} change={v=>void native('acceleration',v)}>
         {device.restart&&<small>{tr('重启后生效','Restart required')}</small>}</Toggle>}
