@@ -353,6 +353,12 @@ export function WebhookDetails({ tr, api, path, url, routine, refresh, fail }: O
             aria-label={tr('复制密钥', 'Copy key')} onClick={() => copy(key,'key')}>
             {copied === 'key' ? <Check size={16} /> : <Copy size={16} />}
           </button>
+          {!github&&<button type="button" className={s.icon}
+            title={tr('复制 Authorization 请求头','Copy Authorization header')}
+            aria-label={tr('复制 Authorization 请求头','Copy Authorization header')}
+            onClick={()=>copy('Authorization: Bearer '+key,'authorization')}>
+            {copied==='authorization'?<Check size={16}/>:<Copy size={16}/>}
+          </button>}
         </div>
         <small>{tr('密钥仅显示一次', 'Key shown once')}</small>
       </>}

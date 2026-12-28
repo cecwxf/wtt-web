@@ -103,7 +103,7 @@ export class OnlineSpeech {
       const res=await fetch(CLIENT_WTT_API_BASE+'/bot/'+this.bot+'/speech',{
         method:'POST',body,signal,headers:{Authorization:'Bearer '+this.token},cache:'no-store',
       })
-      if(!res.ok)throw Error('Cloudflare Whisper · '+res.status)
+      if(!res.ok)throw Error('Voice transcription failed ('+res.status+')')
       const data=await res.json()
       if(!signal.aborted)this.onText(data.text)
     }catch(e){

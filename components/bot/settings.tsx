@@ -6,8 +6,8 @@ import {wttApi} from '@/lib/api/wtt-client'
 import type {SettingsPage} from '@/components/ui/wtt-settings-modal'
 import Face,{FacePicker} from './face'
 import {Mic,Paperclip,Plug,Square} from 'lucide-react'
-import ReactMarkdown from 'react-markdown'
-import remarkGfm from 'remark-gfm'
+import Markdown from './markdown'
+import {TextAttachment} from './attachments'
 import {OnlineSpeech,microphoneError} from './online-speech'
 import {AppCatalog} from './apps'
 import {McpCard} from './mcp-card'
@@ -303,6 +303,7 @@ function TeamThread({api,tr,token,share,apps,skills,modifiedEnter,enabled,connec
   const mic=useRef<OnlineSpeech|null>(null)
   const [phase,voice]=useState('')
   const [speechError,voiceWarning]=useState('')
+  const [copied,copyAnswer]=useState('')
   const pick=(id:string)=>{if(market?.connect)type('');open(undefined);setProvider('mine:'+id);void refresh()}
   useEffect(()=>{
     if(!active)voice('')
@@ -381,9 +382,11 @@ function TeamThread({api,tr,token,share,apps,skills,modifiedEnter,enabled,connec
     <div className={s.thread} role="log">
       {(older?.more??thread.data?.more)&&<button disabled={busy} onClick={earlier}>{tr('更早的消息','Earlier messages')}</button>}
       {!messages.length&&thread.data&&<div className={s.greeting}><Face index={share.avatar} size={48}/><b>{share.name}</b><p>{share.instructions}</p></div>}
-      {messages.map(m=><div key={m.id}><div className={s.question}>{m.cloud?tr('云端 · ','Cloud · ')+m.prompt.replace(/^\/sandbox /,''):m.prompt.split('\n[Attachment:')[0]}
-        {!m.cloud&&m.prompt.includes('\n[Attachment:')&&<details><summary>{m.prompt.split('\n[Attachment:')[1].split(']')[0]}</summary>
-          <pre>{m.prompt.slice(m.prompt.indexOf(']\n',m.prompt.indexOf('\n[Attachment:'))+2)}</pre></details>}</div>
+      {messages.map(m=>{
+        const attachment=!m.cloud&&/\n\[Attachment: ([^\n]+)\]\n([\s\S]*)$/.exec(m.prompt)
+        return <div key={m.id}><div className={s.question}>{m.cloud?tr('云端 · ','Cloud · ')+m.prompt.replace(/^\/sandbox /,''):
+          attachment?m.prompt.slice(0,attachment.index):m.prompt}
+          {attachment&&<TextAttachment name={attachment[1]} text={attachment[2]} tr={tr}/>}</div>
         <div className={s.teamAnswer}><Face index={share.avatar} size={26} status={m.status==='pending'?'thinking':m.status}/>
           <div className={shell.markdown}>
             {m.status==='pending'&&<small role="status">{m.approval?tr('等待批准','Waiting for approval'):
@@ -392,13 +395,18 @@ function TeamThread({api,tr,token,share,apps,skills,modifiedEnter,enabled,connec
             {m.approval&&<><pre>{m.approval.text}</pre><div className={s.actions}>
               <button disabled={busy} onClick={()=>void decide(m,'cancel')}>{tr('拒绝','Decline')}</button>
               <button disabled={busy} onClick={()=>void decide(m,'approve')}>{tr('允许一次','Allow once')}</button></div></>}
-            {m.answer&&<ReactMarkdown remarkPlugins={[remarkGfm]} components={{img:()=>null}}>{m.answer}</ReactMarkdown>}
+            {m.answer&&<Markdown text={m.answer}/>}
+            {m.answer&&m.status==='done'&&<button className={shell.icon}
+              aria-label={copied===m.id?tr('已复制回答','Answer copied'):tr('复制回答','Copy answer')}
+              title={copied===m.id?tr('已复制回答','Answer copied'):tr('复制回答','Copy answer')}
+              onClick={()=>void navigator.clipboard.writeText(m.answer).then(()=>copyAnswer(m.id)).catch(()=>warn(true))}>
+              {copied===m.id?<Check size={15}/>:<Copy size={15}/>}</button>}
             {m.cards?.map(card=><McpCard key={card} api={api} token={token} tr={tr}
               path={'/team-'+share.id+'/cards/'+card} compose={text=>type(v=>v?v+'\n'+text:text)}/>)}
             {m.status==='failed'&&tr('回复失败，请重试','Reply failed. Please retry.')}
             {m.status==='cancelled'&&tr('已停止','Stopped')}
           </div>
-        </div></div>)}
+        </div></div>})}
       <div ref={bottom}/>
     </div>
     <div className={s.writeBox}>
@@ -429,7 +437,7 @@ function TeamThread({api,tr,token,share,apps,skills,modifiedEnter,enabled,connec
       {(phase==='starting'||phase==='recognizing')&&<button aria-label={tr('取消语音输入','Cancel dictation')} onClick={()=>{
         mic.current?.cancel();mic.current=null;voice('')
       }}><X size={16}/></button>}
-      <button title={tr('语音输入 · Cloudflare Whisper','Dictate · Cloudflare Whisper')}
+      <button title={tr('语音输入','Voice input')}
         aria-label={phase==='listening'?tr('结束录音','Finish recording'):tr('开始语音输入','Start voice input')} aria-pressed={!!phase}
         disabled={busy||!!phase&&phase!=='listening'} onClick={record}>{phase==='listening'?<Square size={14}/>:<Mic size={17}/>}</button>
       {last?.status==='pending'?<button aria-label={tr('停止','Stop')} disabled={busy} onClick={()=>void decide(last,'cancel')}><Square size={14}/></button>:
@@ -735,7 +743,7 @@ export function TeamView({api,tr,token,bots,initial,selected,toggle,pins,pin,inv
       {toggle}
       <button className={shell.icon} disabled={busy} aria-label={tr('返回','Back')} onClick={()=>initial?visit():back()}><ArrowLeft/></button>
       {current?<div className={s.teamTitle}>
-        <Face index={current.avatar} size={30}/><span><b>{current.name}</b><small>{current.team} · {tr('私聊','Private chat')}</small></span>
+        <Face index={current.avatar} size={30} ambient/><span><b>{current.name}</b><small>{current.team} · {tr('私聊','Private chat')}</small></span>
       </div>:<strong>{creating?tr('编辑团队 Bot','Edit Team Bot'):editing?publishLabel:browse}</strong>}
       {current&&<><button className={shell.icon} title={addLabel} aria-label={addLabel} aria-pressed={added} onClick={()=>pin(initial)}>{added?<Check/>:<Plus/>}</button>
         <ActionMenu label={tr('分享','Share')} trigger={<Share2/>}>{close=><>

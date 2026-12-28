@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, ArrowUp, Users, Square } from 'lucide-react'
 import useSWR from 'swr'
-import ReactMarkdown from 'react-markdown'
-import remarkGfm from 'remark-gfm'
+import Markdown from './markdown'
 import Face from './face'
 import type {Guest} from './groups'
 import {Originals} from './attachments'
@@ -123,7 +122,7 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access }: {
                 {c.step_id&&c.step_id!==c.role?' · '+c.step_id:''} · {labels[c.status]||c.status}
               </small>)}
             </details>}
-            {r.answer && <div className={s.markdown}><ReactMarkdown remarkPlugins={[remarkGfm]} components={{img: () => null}}>{r.answer}</ReactMarkdown></div>}
+            {r.answer && <Markdown text={r.answer}/>}
             {!!r.deliveries?.length&&<Originals files={r.deliveries} root={'/'+r.bot} token={token} tr={tr} fail={e=>fail(String(e))}/>}
           </div>
           {pending(r) && <button className={s.icon} aria-label={tr('停止 ','Stop ') + r.name} onClick={async () => {

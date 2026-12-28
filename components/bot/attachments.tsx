@@ -1,9 +1,51 @@
 import {useEffect,useRef,useState} from 'react'
 import {Download, FileText, FileAudio, Film, ImageIcon, LoaderCircle, Paperclip, X} from 'lucide-react'
 import useSWR from 'swr'
+import dynamic from 'next/dynamic'
 import {CLIENT_WTT_API_BASE} from '@/lib/api/base-url'
 import type {Api,Run,Tr} from './model'
 import s from './bot.module.css'
+import Markdown from './markdown'
+
+const PdfViewer=dynamic(()=>import('@/components/ui/pdf-viewer'),{ssr:false})
+const previewTypes:Record<string,string>={
+  png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',webp:'image/webp',gif:'image/gif',bmp:'image/bmp',avif:'image/avif',
+  mp4:'video/mp4',mov:'video/quicktime',webm:'video/webm',ogg:'audio/ogg',wav:'audio/wav',mp3:'audio/mpeg',
+  pdf:'application/pdf',txt:'text/plain',log:'text/plain',json:'text/plain',csv:'text/plain',tsv:'text/plain',
+  md:'text/markdown',markdown:'text/markdown',
+}
+const previewType=(name:string)=>previewTypes[name.split('.').at(-1)?.toLowerCase()||'']
+const textLimit=512*1024
+
+type Preview={name:string;mime:string;url?:string;text?:string;excerpt?:boolean}
+function PreviewDialog({item,tr,close}:{item:Preview;tr:Tr;close:()=>void}){
+  const viewer=useRef<HTMLDialogElement>(null)
+  useEffect(()=>{viewer.current?.showModal()},[])
+  return <dialog ref={viewer} aria-label={tr('预览 ','Preview ')+item.name} className={s.viewer} onClose={close}>
+    <div><span title={item.name}>{item.name}</span>
+      {item.url&&<a href={item.url} download={item.name} title={tr('下载原件','Download original')}
+        aria-label={tr('下载原件','Download original')}><Download size={18}/></a>}
+      <button onClick={()=>viewer.current?.close()} aria-label={tr('关闭','Close')}><X size={18}/></button></div>
+    {item.excerpt&&<small>{tr('文本摘录','Text excerpt')}</small>}
+    {item.mime==='application/pdf'&&item.url?<div className={s.documentPreview}><PdfViewer url={item.url}/></div>:
+     item.mime==='text/markdown'?<div className={s.textPreview}><Markdown text={item.text||''}/></div>:
+     item.mime.startsWith('text/')?<pre className={s.textPreview}>{item.text}</pre>:
+     item.mime.startsWith('video/')?<video controls playsInline src={item.url}/>:
+     item.mime.startsWith('audio/')?<audio controls src={item.url}/>:
+     <img alt={item.name} src={item.url}/>}
+  </dialog>
+}
+
+export function TextAttachment({name,text,tr,excerpt=true}:{name:string;text:string;tr:Tr;excerpt?:boolean}){
+  const [open,show]=useState(false)
+  return <>
+    <button type="button" className={s.previewAttachment} onClick={()=>show(true)} title={tr('预览 ','Preview ')+name}>
+      <FileText size={16}/><span>{name}</span>
+    </button>
+    {open&&<PreviewDialog tr={tr} item={{name,text,mime:previewType(name)==='text/markdown'?'text/markdown':'text/plain',excerpt}}
+      close={()=>show(false)}/>}
+  </>
+}
 
 export type Reference = {name:string; content:string; source?:string; partial?:boolean; upload_id?:string; size?:number; saved?:boolean
   kind?:string; readable?:boolean; visual?:boolean; preview?:File}
@@ -137,14 +179,11 @@ export function UploadLibrary({api,tr,root,token,fail,add}:{api:Api;tr:Tr;root:s
 
 export function Originals({files,root,token,tr,fail}:{files:Upload[];root:string;token:string;tr:Tr;fail:(e:unknown)=>void}){
   const [pending,set]=useState('')
-  const [preview,show]=useState<{url:string;item:Upload}>()
-  const viewer=useRef<HTMLDialogElement>(null)
+  const [preview,show]=useState<Preview>()
   const controller=useRef<AbortController|null>(null)
   useEffect(()=>()=>controller.current?.abort(),[])
   useEffect(()=>{
-    if(!preview)return
-    viewer.current?.showModal()
-    return ()=>URL.revokeObjectURL(preview.url)
+    if(preview?.url)return ()=>URL.revokeObjectURL(preview.url!)
   },[preview])
   async function load(item:Upload,view=false){
     if(!item.upload_id||pending)return
@@ -155,10 +194,13 @@ export function Originals({files,root,token,tr,fail}:{files:Upload[];root:string
       if(!res.ok)throw Error(tr('原件已过期或下载失败','Original expired or download failed'))
       const blob=await res.blob()
       if(blob.size!==item.size)throw Error(tr('下载不完整','Incomplete download'))
-      if(view){
-        const ext=item.name.split('.').pop()?.toLowerCase()
-        const mime=ext==='jpg'?'image/jpeg':ext==='mp3'?'audio/mpeg':ext==='mov'?'video/quicktime':item.kind+'/'+ext
-        show({url:URL.createObjectURL(blob.slice(0,blob.size,mime)),item})
+      const mime=previewType(item.name)
+      if(view&&mime){
+        const isText=mime.startsWith('text/')
+        const previewText=isText?await blob.slice(0,textLimit).text():undefined
+        if(ctrl.signal.aborted)return
+        show({url:URL.createObjectURL(blob.slice(0,blob.size,mime)),name:item.name,mime,text:previewText,
+              excerpt:isText&&blob.size>textLimit})
       }else{
         const a=document.createElement('a')
         a.href=URL.createObjectURL(blob)
@@ -170,18 +212,14 @@ export function Originals({files,root,token,tr,fail}:{files:Upload[];root:string
   }
   return <div className={s.originals}>{files.map(f=>{
     const expired=!!f.expires&&Date.parse(f.expires)<Date.now()
-    const media=/\.(png|jpe?g|webp|gif|bmp|mp4|mov|webm|ogg|wav|mp3)$/i.test(f.name)
+    const canPreview=!!previewType(f.name)
     return <div key={f.upload_id||f.name}>
-      <button type="button" disabled={!f.upload_id||!!pending||expired} onClick={()=>void load(f,media)}
-        title={f.name}><Thumb item={{...f,content:''}}/><span>{f.name}</span></button>
+      <button type="button" disabled={!f.upload_id||!!pending||expired} onClick={()=>void load(f,canPreview)}
+        title={(canPreview?tr('预览 ','Preview '):tr('下载 ','Download '))+f.name}><Thumb item={{...f,content:''}}/><span>{f.name}</span></button>
       <small>{expired?tr('已过期','Expired'):f.size?sizeText(f.size):''}</small>
       {f.upload_id&&!expired&&<button type="button" disabled={!!pending} aria-label={tr('下载 ','Download ')+f.name}
         onClick={()=>void load(f)}>{pending===f.upload_id?<LoaderCircle size={15}/>:<Download size={15}/>}</button>}
     </div>
   })}
-  {preview&&<dialog ref={viewer} className={s.viewer} onClose={()=>show(undefined)}>
-    <div><span>{preview.item.name}</span><a href={preview.url} download={preview.item.name} aria-label={tr('下载','Download')}><Download size={18}/></a>
-      <button onClick={()=>viewer.current?.close()} aria-label={tr('关闭','Close')}><X size={18}/></button></div>
-    {preview.item.kind==='video'?<video controls src={preview.url}/>:preview.item.kind==='audio'?<audio controls src={preview.url}/>:<img alt={preview.item.name} src={preview.url}/>}
-  </dialog>}</div>
+  {preview&&<PreviewDialog item={preview} tr={tr} close={()=>show(undefined)}/>}</div>
 }

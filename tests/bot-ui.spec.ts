@@ -47,6 +47,23 @@ test('GitHub results keep a following Chinese status outside the link',async({pa
   await expect(page.getByText('（状态 open）',{exact:false}).first()).toBeVisible()
 })
 
+test('Chat previews a private Markdown attachment and keeps download available',async({page})=>{
+  await prepare(page,false)
+  const markdown='# Stable release\n\nThe preview is ready.'
+  await page.route('**/bot/'+bot,route=>route.fulfill({json:{
+    profile:{id:bot,name:'Atlas',avatar:0,model:'flash',updated:stamp},routines:[],more:false,
+    runs:[{id:'preview',created:stamp,updated:stamp,status:'done',prompt:'Review attached notes',answer:'Done.',
+      steps:[],action:{},artifact:{},attachments:[{name:'release.md',size:markdown.length,upload_id:'note'}]}]}}))
+  await page.route('**/bot/'+bot+'/uploads/note',route=>route.fulfill({body:markdown,contentType:'application/octet-stream'}))
+  await page.goto('/bot')
+  await page.getByRole('button',{name:'release.md',exact:true}).click()
+  const viewer=page.getByRole('dialog',{name:'Preview release.md'})
+  await expect(viewer.getByRole('heading',{name:'Stable release'})).toBeVisible()
+  await expect(viewer.getByRole('link',{name:'Download original'})).toHaveAttribute('download','release.md')
+  await page.keyboard.press('Escape')
+  await expect(viewer).toHaveCount(0)
+})
+
 test('An incomplete connector response can be reloaded without losing Chat',async({page})=>{
   await prepare(page,false)
   await page.setViewportSize({width:1440,height:850})
@@ -204,6 +221,11 @@ test('Team Bot directory, pinned private thread, and revoked link', async ({page
   await page.screenshot({path:info.outputPath('directory.png')})
   await page.getByRole('navigation').getByText('Launch').click()
   await expect(page).toHaveURL(/team_bot=/)
+  await page.emulateMedia({reducedMotion:'no-preference'})
+  const avatar=page.locator('header [data-index="47"][data-ambient="true"]')
+  await expect.poll(()=>avatar.evaluate(el=>el.getAnimations().some(a=>a.playState==='running'))).toBe(true)
+  await page.emulateMedia({reducedMotion:'reduce'})
+  await expect.poll(()=>avatar.evaluate(el=>el.getAnimations().length)).toBe(0)
   await click('Start voice input')
   await expect(page.getByRole('alert').filter({hasText:'No microphone found'})).toBeVisible()
   await expect(page.getByRole('button',{name:'Start voice input'})).toBeEnabled()
@@ -395,6 +417,9 @@ test('voice switches to another Bot only on request and logs each call separatel
   await page.goto('/desktop?bot=1&bot_id=' + bot)
   await page.getByRole('button', { name: 'Start voice chat', exact: true }).click()
   await expect(page.getByRole('status').filter({ hasText: 'Listening' })).toBeVisible()
+  await expect(page.getByRole('status').filter({ hasText: /Whisper|Cloudflare/ })).toHaveCount(0)
+  const talkingAvatar=page.locator('header [data-status="listening"] > i')
+  await expect.poll(()=>talkingAvatar.evaluate(el=>el.getAnimations().some(a=>a.playState==='running'))).toBe(true)
   await page.getByRole('navigation').getByText('Nova', { exact: true }).click()
   await expect(page.getByRole('button', { name: 'Return to call' })).toContainText('Atlas')
   expect(calls).toHaveLength(0)

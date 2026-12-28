@@ -67,12 +67,14 @@ export default function Face({
   size = 40,
   title,
   motion = true,
+  ambient = size >= 40,
 }: {
   index: number
   status?: string
   size?: number
   title?: string
   motion?: boolean
+  ambient?: boolean
 }) {
   const variant = index - colors.length
   const path = shapes[Math.floor(variant/palette.length)]?.[2]
@@ -84,6 +86,7 @@ export default function Face({
       data-status={status}
       data-index={index}
       data-motion={motion}
+      data-ambient={ambient}
       onPointerMove={motion&&path?gaze:undefined}
       onPointerLeave={e=>{
         e.currentTarget.style.removeProperty('--look-x')

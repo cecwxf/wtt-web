@@ -1044,6 +1044,11 @@
 .viewer::backdrop {background:#000a}
 .viewer>div {margin-bottom:9px}
 .viewer img,.viewer video {max-height:80dvh;max-width:100%;object-fit:contain}
+.viewer .documentPreview,.viewer .textPreview {display:block;width:min(76ch,83vw);max-height:76dvh;overflow:auto}
+.viewer .textPreview {white-space:pre-wrap;overflow-wrap:anywhere;margin:12px 0 0}
+.previewAttachment {display:flex;align-items:center;gap:8px;min-width:0;max-width:100%;padding:7px;
+  background:var(--field);border:1px solid var(--line);border-radius:6px;text-align:left}
+.previewAttachment span {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .catalog {display:grid;gap:7px;min-width:0}
 .connectCard {display:grid;grid-template-columns:minmax(0,1fr) 28px;align-items:center;padding:4px 6px;background:var(--field);border:1px solid var(--line);border-radius:8px;margin:4px 6px}
 .connectCard .appRow {flex-wrap:wrap}
@@ -1329,6 +1334,22 @@
 @keyframes nod { 0%,100% {transform:translateY(0)} 40% {transform:translateY(-6%) rotate(12deg)} 72% {transform:translateY(2%) rotate(-4deg)} }
 @keyframes look { 0%,100% {translate:0 0} 45%,65% {translate:-12px 4px} }
 @keyframes speak {from{scale:1 .35}to{scale:.8 1.3}}
+@media (prefers-reduced-motion: no-preference) {
+  .face[data-motion=true][data-ambient=true] { animation: avatarIdle 4.6s ease-in-out infinite; }
+  .face[data-motion=true][data-ambient=true] b,
+  .face[data-motion=true][data-ambient=true] .gaze > g {
+    animation: blink 4.6s .6s infinite; transform-box:fill-box; transform-origin:center;
+  }
+  .face[data-motion=true]:is([data-status=queued],[data-status=starting],[data-status=thinking],
+      [data-status=recognizing],[data-status=waiting]) > i { animation: avatarWorking 1.45s ease-in-out infinite; }
+  .face[data-motion=true][data-status=listening] > i { animation: avatarListening 1.05s ease-in-out infinite; }
+  .face[data-motion=true][data-status=speaking] > i { animation: avatarWorking .68s ease-in-out infinite; }
+  .face[data-motion=true][data-status=speaking] em { animation: speak .36s ease-in-out infinite alternate; }
+  .face[data-motion=true]:hover > i { animation: nod .55s ease-out; }
+}
+@keyframes avatarIdle { 0%,100% {translate:0 0} 45% {translate:0 -.08em} 60% {translate:0 -.06em} }
+@keyframes avatarWorking { 0%,100% {rotate:-5deg;translate:0 0} 50% {rotate:7deg;translate:0 -.12em;scale:1.05 .95} }
+@keyframes avatarListening { 0%,100% {scale:.95} 50% {scale:1.12;translate:0 -.06em} }
 .faces {
   display: flex;
   justify-content: space-between;

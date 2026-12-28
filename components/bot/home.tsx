@@ -8,6 +8,7 @@ import { signOut } from '@/lib/sign-out'
 import type { SettingsPage } from '@/components/ui/wtt-settings-modal'
 import { TemplatePanel } from './template'
 import { Originals, Thumb, UploadLibrary, useUploads, type Reference } from './attachments'
+import Markdown from './markdown'
 import {APP_MENTION,AppCatalog} from './apps'
 import {Marketplace,publicApps,type ConnectorDirectory} from './market'
 import {appRequest,resolveApp} from './discovery'
@@ -29,8 +30,6 @@ import {ResidentStatus,macTask,visualRequest} from './resident'
 import {directoryQuery,officialSite} from './official-site'
 import { useRouter } from 'next/navigation'
 import useSWR, {mutate} from 'swr'
-import ReactMarkdown from 'react-markdown'
-import remarkGfm from 'remark-gfm'
 import {
   ArrowLeft,
   Phone,
@@ -171,33 +170,7 @@ function stateLabel(run: Run, labels: Record<string, string>) {
   return labels[run.status === 'waiting' ? step?.name || run.status : run.status] || labels[run.status]
 }
 
-function Markdown({ text }: { text: string }) {
-  return (
-    <div className={s.markdown}>
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        components={{
-          img: () => null,
-          a: ({ href, children }) => {
-            if (!href || !/^https?:\/\//.test(href)) return <span>{children}</span>
-            // GFM can include the next Chinese sentence in a bare URL.
-            const raw = typeof children === 'string' ? children : ''
-            const end = raw.search(/[。，；！？、（）]/)
-            const split = end > 0 && /^https?:\/\//.test(raw) && encodeURI(raw) === href
-            return <>
-              <a target="_blank" rel="noopener noreferrer" href={split ? raw.slice(0, end) : href}>
-                {split ? raw.slice(0, end) : children}
-              </a>
-              {split && raw.slice(end)}
-            </>
-          },
-        }}
-      >
-        {text}
-      </ReactMarkdown>
-    </div>
-  )
-}
+
 
 function BotComputers({tr,available,refresh,checking,manage}: {tr:Tr;available:string[];refresh:()=>void;checking:boolean;manage?:()=>void}){
   const platform=getBotBridge()?.platform
@@ -1415,7 +1388,8 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
               <Face
                 index={b.avatar}
                 size={28}
-                status={voice.call ? voice.phase : last?.status}
+                status={voice.phase !== 'idle' ? voice.phase : last?.status}
+                ambient
                 title={labels[last?.steps.at(-1)?.name || '']}
               />
               <span>
