@@ -14,7 +14,7 @@ import { active, clock, stages, type Api, type Summary, type Tr } from './model'
 import s from './bot.module.css'
 
 export type Room = { id: string; name: string; members: string[]; updated: string }
-type Reply = { bot: string; name: string; avatar: number; run: string; status: string; answer: string; place?:string;agent?:string;deliveries?:Run['attachments'];shared?:boolean;team?:string }
+type Reply = { bot: string; name: string; avatar: number; run: string; status: string; answer: string; place?:string;agent?:string;deliveries?:Run['attachments'];shared?:boolean;team?:string;goal_calls?:Run['action']['goal_calls'] }
 type Turn = { id: string; prompt: string; created: string; replies: Reply[] }
 type History = Room & { turns: Turn[]; more: boolean }
 const pending = (r: Reply) => active(r.status) || r.status === 'deferred'
@@ -116,6 +116,13 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access }: {
                 catch(e){fail(String(e))}finally{lock(false)}
               }}>{tr('确认启动 /goal','Start /goal')}</button></div>}
             {r.status !== 'done' && <small> · {r.status === 'removed' ? tr('已移除','Removed') : labels[r.status] || r.status}</small>}
+            {!!r.goal_calls?.length&&<details className={s.crew} open={pending(r)}>
+              <summary>{r.team} · /goal · {r.goal_calls.filter(c=>c.status==='succeeded').length}/{r.goal_calls.length}</summary>
+              {r.goal_calls.map((c,i)=><small className={s.origin} key={i}>
+                {c.role==='planner'?tr('规划','Plan'):c.role==='verify'?tr('验证','Verify'):tr('执行','Work')}
+                {c.step_id&&c.step_id!==c.role?' · '+c.step_id:''} · {labels[c.status]||c.status}
+              </small>)}
+            </details>}
             {r.answer && <div className={s.markdown}><ReactMarkdown remarkPlugins={[remarkGfm]} components={{img: () => null}}>{r.answer}</ReactMarkdown></div>}
             {!!r.deliveries?.length&&<Originals files={r.deliveries} root={'/'+r.bot} token={token} tr={tr} fail={e=>fail(String(e))}/>}
           </div>

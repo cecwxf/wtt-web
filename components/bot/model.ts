@@ -135,6 +135,7 @@ export const stages = (tr: Tr): Record<string, string> => ({
   read_file: tr('读取文档', 'Read document'),
   csv_stats: tr('计算 CSV 统计值', 'Calculated CSV statistics'),
   goal: tr('发布团队目标', 'Publish team goal'),
+  dispatched:tr('已派发','Dispatched'),succeeded:tr('已完成','Completed'),
   planning: tr('规划中', 'Planning'),
   queued: tr('排队中', 'Queued'),
   deferred: tr('已排队','In queue'),

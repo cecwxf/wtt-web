@@ -9,7 +9,7 @@ import type { SettingsPage } from '@/components/ui/wtt-settings-modal'
 import { TemplatePanel } from './template'
 import { Originals, Thumb, UploadLibrary, useUploads, type Reference } from './attachments'
 import {APP_MENTION,AppCatalog} from './apps'
-import {Marketplace} from './market'
+import {Marketplace,type ConnectorDirectory} from './market'
 import BotWelcome from './welcome'
 import { ToolApprovalPanel } from '@/components/ui/tool-approval-panel'
 import MemoryPanel from './memory'
@@ -421,6 +421,8 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
         body: body instanceof FormData?body:JSON.stringify(body),
       })
       const json = await res.json()
+      if(!res.ok && json.detail==='Bot busy')
+        throw Error(tr('这个 Bot 正在执行另一个任务，请在群聊或任务列表查看进度。草稿已保留。','This Bot is busy. Check group chats or tasks. Draft kept.'))
       if(!res.ok && json.detail==='No active Cloud Agent sandbox')
         throw Error(tr('暂没有可用的云端 Agent，请检查会员和云端 Agent 状态。','No available Cloud Agent. Check your plan and agent.'))
       if(!res.ok && json.detail==='Two cloud runtimes already active')
@@ -621,7 +623,20 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     window.addEventListener('online',check)
     return ()=>{disposed=true;clearTimeout(first);clearInterval(timer);clearTimeout(retry);window.removeEventListener('online',check)}
   },[standalone,token])
-  const mention=/^(?:@[a-z0-9-]+\s+)*@([a-z0-9-]*)$/i.exec(draft)?.[1]
+  const selectedApps:string[]=[]
+  let draftText=draft
+  while(APP_MENTION.test(draftText)){
+    const m=APP_MENTION.exec(draftText)!
+    if(!/^\s/.test(draftText.slice(m[0].length)))break
+    selectedApps.push(m[1])
+    draftText=draftText.slice(m[0].length).trimStart()
+  }
+  const prefix=draft.slice(0,draft.length-draftText.length)
+  const mention=/^@([a-z0-9-]*)$/i.exec(draftText)?.[1]
+  const connectors=useSWR<ConnectorDirectory>(selectedApps.length||runs.some(x=>x.prompt?.includes('@mcp-'))?['bot-connectors',token]:null,()=>api('/connectors'))
+  const appName=(key:string)=>connectors.data?.installed.find(x=>x.id===key)?.title||
+    (key.startsWith('mcp-')?'MCP · '+key.slice(-4):key)
+  const displayPrompt=(prompt:string)=>prompt.replace(/@mcp-[0-9a-f]{18}(?=\s|$)/g,m=>'@'+appName(m.slice(1)))
   function attachApp(name:string){
     open(null)
     setMode('direct')
@@ -967,7 +982,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
       drafts.current.delete(id)
       return
     }
-    if (!draft.trim() || live || busy || !b || (goal && (!group || attachment)) || (execution === 'agent' && attachment)) return
+    if (!draftText.trim() || live || busy || !b || (goal && (!group || attachment)) || (execution === 'agent' && attachment)) return
     if(execution==='cloud' && (attachment || !draft.includes('https://')))return warn(tr('请输入公开 HTTPS 网址，不要添加附件','Include a public HTTPS URL without attachments'))
     const route=!ssh&&!sandbox&&!cli&&!attachment?.upload_id&&!draft.startsWith('@')&&!longText&&!quote&&!autoTeam&&singleLocal&&canBrowse && getBotBridge()?.liveBrowser?.chat && !goal && ['auto','direct'].includes(execution) && browserRoute(draft)
     if(route){
@@ -1411,7 +1426,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                   {r.action.computer&&getDesktopBridge()?.resident&&r.id===lastId?
                     <button className={s.taskLink} onClick={()=>open('computer')}><Laptop size={14}/>{headings.computer}<ChevronRight size={14}/></button>:
                     r.steps[0]?.name === 'form_plan' ? labels.form_plan : browserState[r.id]?.goal ||
-                      (r.prompt.length>3000?<details><summary>{r.prompt.slice(0,160)}… · {r.prompt.length.toLocaleString()} {tr('字','characters')}</summary>{r.prompt}</details>:r.prompt)}
+                      (r.prompt.length>3000?<details><summary>{displayPrompt(r.prompt.slice(0,160))}… · {r.prompt.length.toLocaleString()} {tr('字','characters')}</summary>{displayPrompt(r.prompt)}</details>:displayPrompt(r.prompt))}
                   {r.prompt&&<button type="button" className={s.replyPrompt} title={tr('回复我的消息','Reply to my message')}
                     onClick={()=>quotePrompt(r)}><Reply size={15}/></button>}
                   {!['form_plan','browser_agent','cloud_live','computer_plan'].includes(r.steps[0]?.name) && <button
@@ -1662,6 +1677,10 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                 </select>
               </div>}
               {uploads.bar}
+              {!!selectedApps.length&&<div className={s.refList}>{selectedApps.map((key,i)=>
+                <button type="button" key={key+i} disabled={busy} aria-label={tr('移除 ','Remove ')+appName(key)}
+                  onClick={()=>{write(selectedApps.filter((_,j)=>i!==j).map(x=>'@'+x+' ').join('')+draftText);composer.current?.focus()}}>
+                  <span>@{appName(key)}</span><X size={13}/></button>)}</div>}
               {mention!==undefined&&!controlling&&!busy&&<AppCatalog api={api} tr={tr} token={token} use={attachApp}
                 mention={mention} manage={()=>open('apps')}/>}
               {!!refs.length&&<div className={s.refList}>{refs.map(item=>
@@ -1700,10 +1719,10 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                   ref={composer}
                   maxLength={execution==='cloud'?1207:undefined}
                   placeholder={controlling?tr('追加指令…','Update task…'):execution==='cloud'?tr('只读公开网页 · https://','Public pages only · https://'):b ? tr('发消息给 ', 'Message ') + b.name : ''}
-                  value={draft}
+                  value={draftText}
                   readOnly={voice.dictating}
                   disabled={!b || busy}
-                  onChange={(e) => {changeQuery();write(e.target.value)}}
+                  onChange={(e) => {changeQuery();write(prefix+e.target.value)}}
                   onKeyDown={(e) => {
                     if(voice.dictating && e.key==='Enter'){e.preventDefault();return}
                     if (sendsMessage(e,prefs.modifiedEnter)) {
@@ -1810,7 +1829,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                 ) : !busy && !quote && !draft && !refs.length && !owner && !reading && execution==='auto' && voice.callButton ? voice.callButton : (
                   <button
                     className={s.send}
-                    disabled={voice.active || !draft.trim() || busy || !b || reading || (execution==='team'&&(!members.length||dispatch.missing)) || (goal && (!group || !!attachment))}
+                    disabled={voice.active || !draftText.trim() || busy || !b || reading || (execution==='team'&&(!members.length||dispatch.missing)) || (goal && (!group || !!attachment))}
                     data-bot-send aria-label={tr('发送', 'Send')}
                     onClick={() => void send(query?.trim())}
                   >

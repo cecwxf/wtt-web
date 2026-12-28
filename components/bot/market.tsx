@@ -7,7 +7,7 @@ import s from './market.module.css'
 
 type Listing={title:string;category:string;url:string;transport:string;source:string}
 type Installed=Pick<Listing,'title'|'url'|'transport'>&{id:string;provider:string;tools:string[];connected:boolean}
-type Directory={directory:Record<string,Listing>;installed:Installed[];oauth:string[]}
+export type ConnectorDirectory={directory:Record<string,Listing>;installed:Installed[];oauth:string[]}
 type Props={api:Api;tr:Tr;token:string;pick:(id:string)=>void;insert?:(prompt:string)=>void;template?:()=>void;mention?:string;close?:()=>void;children?:(section:string,query:string)=>ReactNode}
 const colors=['#007e80','#3165bd','#ae422e','#975129','#2b7251','#98528c','#565ab3']
 const icons:Record<string,typeof Globe>={work:Blocks,dev:Code2,design:Palette,data:Database,business:Users,research:BookOpen}
@@ -23,7 +23,7 @@ export function Marketplace({api,tr,token,pick,insert,template,mention,close,chi
   const [detail,select]=useState(''),[title,label]=useState(''),[address,setURL]=useState('')
   const [mode,transport]=useState('http'),[error,fail]=useState(''),[busy,wait]=useState(false)
   const [link,oauth]=useState('')
-  const {data,error:unavailable,mutate}=useSWR<Directory>(['bot-connectors',token],()=>api('/connectors'),{
+  const {data,error:unavailable,mutate}=useSWR<ConnectorDirectory>(['bot-connectors',token],()=>api('/connectors'),{
     refreshInterval:link?4000:0,shouldRetryOnError:false})
   const skills=useSWR<{id:string;prompt:string}[]>(compact?null:['bot-skills',token],()=>api('/skills'))
   const directory=data?.directory||{},installed=data?.installed||[]
