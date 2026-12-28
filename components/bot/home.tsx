@@ -30,6 +30,7 @@ import Computer from './computer'
 import {ResidentStatus,macTask,visualRequest} from './resident'
 import {directoryQuery,officialSite} from './official-site'
 import { useRouter } from 'next/navigation'
+import {Star} from 'lucide-react'
 import useSWR, {mutate} from 'swr'
 import {
   ArrowLeft,
@@ -109,7 +110,11 @@ const Hosts = dynamic(() =>
 const AccountSettings = dynamic(() => import('@/components/ui/wtt-settings-modal').then(m=>m.WttSettingsModal))
 const BotSettings = dynamic(()=>import('./settings'))
 const TeamView = dynamic(()=>import('./settings').then(m=>m.TeamView))
+const ResultPages = dynamic(()=>import('./results').then(m=>m.Pages))
+const BotStudio = dynamic(()=>import('./results').then(m=>m.Studio))
 type Panel =
+  | 'pages'
+  | 'studio'
   | 'memories'
   | 'template'
   | 'tasks'
@@ -130,7 +135,8 @@ type Panel =
   | 'activity'
   | 'apps'
   | null
-type Roster = { bots: Summary[]; paid: boolean }
+type Roster = { bots: Summary[]; paid: boolean; proactive?:boolean }
+type Suggestion = {key:string;bot:string;run:string;kind:'retry'|'schedule'|'approval';text:string}
 
 function Snapshot({ api, path, title, tr }: { api: Api; path: string; title: string; tr: Tr }) {
   const filename = 'wtt-' + path.split('/').at(-1)!.slice(0,8) + '.jpg'
@@ -436,8 +442,20 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   })
   const bots = roster.data?.bots || []
   const rooms = useSWR<Room[]>(['bot-rooms', token], () => api('/rooms'))
-  const id = selected || bots.find(item=>!item.hidden)?.id || bots[0]?.id
+  const primary=bots.find(item=>item.primary)?.id
+  const id = selected || primary || bots.find(item=>!item.hidden)?.id || bots[0]?.id
   useEffect(()=>{suggest(undefined)},[id,room,draft,mode])
+  const proactive=roster.data?.proactive===true
+  const suggestions=useSWR<Suggestion[]>(primary&&proactive&&!room&&id===primary?['bot-tips',token,id]:null,
+    ()=>api('/assistant/suggestions'),{refreshInterval:120000})
+  const [proposal,setProposal]=useState<{bot:string;text:string}>()
+  const [teaching,teach]=useState(false)
+  async function assistantChange(change:{primary?:string;dismiss?:string;proactive?:boolean}){
+    await act(async()=>{
+      await api('/assistant/preferences','PUT',change)
+      await Promise.all([roster.mutate(),suggestions.mutate()])
+    })
+  }
   const localUI=standalone && !!getBotBridge()?.botDevice
   useEffect(()=>{
     const bridge=getBotBridge()
@@ -837,6 +855,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
     }
   }, [draft, id])
   function open(next: Panel, run?: Run) {
+    teach(false);setProposal(undefined)
     if(incoming && next!=='template'){
       setIncoming('')
       const params = new URLSearchParams(location.search)
@@ -976,7 +995,11 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
       if(refs.length||quote||/^[\/@]/.test(draft.trimStart())||draft.length>12000)
         return warn(tr('请单独发送 12000 字以内的文字补充。','Send an update as plain text up to 12,000 characters.'))
       await act(async()=>{
-        await steer(root+'/runs/'+last.id,draft)
+        if(last.action.computer){
+          const result=await getDesktopBridge()?.resident?.<{error?:string}>(id,'steer',{id:last.id,goal:draft})
+          if(!result||result.error)throw Error(result?.error||tr('请在执行设备上修改','Update on the executing device'))
+          await mutate(['resident',id])
+        }else await steer(root+'/runs/'+last.id,draft)
         drafts.current.delete(id)
         if(currentChat.current===id){write('');pin.current=true}
       })
@@ -1200,6 +1223,8 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
     )
   }
   const headings = {
+    pages: tr('成果页','Pages'),
+    studio: tr('应用工坊','App studio'),
     memories: tr('长期记忆', 'Long-term memory'),
     template: incoming || info?.template_id ? tr('Bot 模板','Bot template') : tr('创建副本','Create a copy'),
     activity: tr('对话详情', 'Conversation details'),
@@ -1234,7 +1259,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
   }
   const agent = directory.data?.agents.find((a) => a.id === b?.agent)
   const detailTab = panel === 'activity' || panel === 'settings' || panel === 'memories' || panel === 'routines' || panel === 'schedule' ? 'activity'
-    : panel === 'work' || panel === 'skills' || panel === 'file' ? 'work'
+    : panel === 'work' || panel === 'skills' || panel === 'file' || panel === 'studio' || panel === 'pages' ? 'work'
     : panel === 'interactive' || panel === 'computer' || panel === 'hosts' || panel === 'live' ? 'computer' : null
   const problem =
     error ||
@@ -1554,7 +1579,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                       !(e.target as Element).closest('a,button,input,textarea'))
                       setAnswerMenu({rid:r.id,point:anchor(e)})
                   }}>
-                    {(active(r.status) || (r.status === 'done' && r.steps.length > 2)) && (
+                    {active(r.status) && (
                       <button className={s.activity} data-active={active(r.status)}
                         disabled={panel==='live' && active(r.status) && r.steps[0]?.name==='browser_agent'}
                         onClick={() => open('steps', r)}>
@@ -1671,6 +1696,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                         <Reply size={15}/>{tr('继续追问','Ask a follow-up')}
                       </button>}
                       <div className={s.utilities}>
+                        {icon(tr('保存为成果页','Save as page'),<FileText/>,()=>open('pages',r))}
                         <VoiceMemo bot={id} token={token} text={r.answer} tr={tr} blocked={voice.active}/>
                         {icon(
                           tr('复制', 'Copy'),
@@ -1686,6 +1712,19 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                 </div>
               </article>
             ))}
+          {!live&&id===primary&&proactive&&suggestions.data?.map(tip=>{
+            const target=bots.find(item=>item.id===tip.bot)
+            if(!target)return null
+            return <div className={s.tip} key={tip.key}>
+              <Star size={14}/><span><strong>{target.name}</strong> · {tip.kind==='schedule'?tr('经常重复，设为例行任务？','Make this a routine?'):tip.kind==='approval'?tr('等待确认','Awaiting approval'):tr('任务未完成','Task unfinished')}
+                <small>{tip.text}</small></span>
+              <button onClick={()=>{
+                if(tip.kind!=='schedule')return visitJob(tip.bot,tip.run)
+                choose(tip.bot);open('schedule');setProposal({bot:tip.bot,text:tip.text})
+              }}>{tip.kind==='schedule'?tr('设置','Set up'):tr('查看','Review')}</button>
+              {icon(tr('忽略','Dismiss'),<X/>,()=>void assistantChange({dismiss:tip.key}))}
+            </div>
+          })}
         </div>
         <footer>
           {away && <button className={s.bottom} aria-label={tr('回到最新消息', 'Jump to latest')} onClick={()=>{
@@ -1852,14 +1891,6 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
               </div>
               <div className={s.toolbar}>
                 <div className={s.composerTools}>
-                {getBotBridge()?.sendBotFull && b && (autoRun||['direct','auto'].includes(execution)||(execution==='team'&&dispatch.on)) &&
-                  <label className={s.mode} data-access={ask?'ask':'allow'} title={tr('本机 Shell、目录与 SSH','Local shell, files and SSH')}>
-                    <ShieldCheck size={15}/><span>{ask?tr('需要授权','Ask each time'):tr('允许','Allow')}</span><ChevronDown size={13}/>
-                    <select aria-label={tr('本机权限','Local permissions')} value={ask?'ask':'allow'} onChange={e=>changeAccess(e.target.value==='ask')}>
-                      <option value="allow">{tr('允许','Allow')}</option>
-                      <option value="ask">{tr('需要授权','Ask each time')}</option>
-                    </select>
-                  </label>}
                 <span className={s.attach} onMouseDown={e => { if ((e.target as HTMLElement).closest('button')) e.preventDefault() }}>
                   <ActionMenu label={tr('输入框操作','Composer actions')} trigger={<Plus size={18}/>}>
                     {close => <>
@@ -1868,33 +1899,38 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                       </button>}
                       {standalone&&getBotBridge()?.botRegion&&<button type="button" disabled={!canSelect}
                         onClick={()=>{close();void point()}}><ScanLine size={15}/>{tr('划选屏幕提问','Point and Chat')}</button>}
+                      <button type="button" onClick={()=>{close();open('studio')}}><Cloud size={15}/>{headings.studio}</button>
                       <button type="button" onClick={()=>{close();open('work')}}><FileText size={15}/>{tr('资料库','Library')}</button>
                       <button type="button" onClick={()=>{close();open('apps')}}><Plug size={15}/>{headings.apps}</button>
                       {b?.knowledge&&!goal&&!['agent','cloud'].includes(execution)&&<button type="button" onClick={() => {close();setLibrary(true)}}>
                         <FileText size={15}/>{tr('个人知识库','Knowledge base')}
                       </button>}
                       <button type="button" onClick={() => {close();open('skills')}}><Bookmark size={15}/>{headings.skills}</button>
-                    </>}
-                  </ActionMenu>
-                </span>
-                {b?.knowledge&&!goal&&!['agent','cloud'].includes(execution)&&icon(tr('个人知识库','Knowledge base'),<FileText/>,()=>setLibrary(!library),pickSource)}
-                {!live&&!(sandbox&&cli)&&<label className={s.mode} title={tr('本次任务通知','Task notification')}>
-                  <Bell size={15}/>{notify==='wechat'?tr('微信','WeChat'):notify==='feishu'?tr('飞书','Feishu'):null}
+                      {canBrowse&&getBotBridge()?.liveBrowser?.teach&&!live&&!owner&&<button type="button" onClick={()=>{close();open('live');teach(true)}}>
+                        <Globe2 size={15}/>{tr('教它做一项任务','Teach a task')}</button>}
+                      {getBotBridge()?.sendBotFull && b && (autoRun||['direct','auto'].includes(execution)||(execution==='team'&&dispatch.on)) &&
+                  <label  data-access={ask?'ask':'allow'} title={tr('本机 Shell、目录与 SSH','Local shell, files and SSH')}>
+                    <ShieldCheck size={15}/>{tr('本机权限','Local permissions')}<span hidden>{ask?tr('需要授权','Ask each time'):tr('允许','Allow')}</span>
+                    <select aria-label={tr('本机权限','Local permissions')} value={ask?'ask':'allow'} onChange={e=>changeAccess(e.target.value==='ask')}>
+                      <option value="allow">{tr('允许','Allow')}</option>
+                      <option value="ask">{tr('需要授权','Ask each time')}</option>
+                    </select>
+                  </label>}
+                {!live&&!(sandbox&&cli)&&<label  title={tr('本次任务通知','Task notification')}>
+                  <Bell size={15}/>{tr('任务通知','Notify')}
                   <select aria-label={tr('本次任务通知','Task notification')} value={notify} onChange={e=>setNotify(e.target.value)}>
                     <option value="">{tr('不通知','No alerts')}</option><option value="wechat">{tr('微信私聊','WeChat DM')}</option>
                     <option value="feishu">{tr('飞书私聊','Feishu DM')}</option>
                   </select></label>}
-                {icon(headings.skills, <Bookmark />, () => open('skills'), panel === 'skills')}
-                {!['agent','sandbox'].includes(execution) && !goal && icon(tr('浏览网页', 'Browse page'),<Globe2/>,()=>{
-                  const el = composer.current
-                  if (draft.includes('https://')) {
-                    el?.focus()
-                    return
-                  }
-                  const value = draft.trim() ? draft + ' ' : tr('浏览并总结 ', 'Open and summarize ')
-                  write(value + 'https://')
-                  requestAnimationFrame(()=>{ el?.focus(); el?.setSelectionRange(value.length, value.length+8) })
-                },draft.includes('https://'))}
+                      {!['agent','sandbox'].includes(execution)&&!goal&&<button type="button" onClick={()=>{
+                        close();if(!draft.includes('https://'))write((draft.trim()?draft+' ':tr('浏览并总结 ','Open and summarize '))+'https://')
+                        requestAnimationFrame(()=>composer.current?.focus())
+                      }}><Globe2 size={15}/>{tr('浏览网页','Browse page')}</button>}
+                    </>}
+                  </ActionMenu>
+                </span>
+                {b?.knowledge&&!goal&&!['agent','cloud'].includes(execution)&&icon(tr('个人知识库','Knowledge base'),<FileText/>,()=>setLibrary(!library),pickSource)}
+                {notify&&<button type="button" className={s.mode} aria-label={tr('取消通知','Clear notification')} onClick={()=>setNotify('')}><Bell size={14}/>{notify==='wechat'?tr('微信','WeChat'):tr('飞书','Feishu')}<X size={12}/></button>}
                 {!goal && (
                   <label className={s.mode} title={ssh?computer.connectionText:undefined}>
                     {ssh&&computer.connection?<RemoteDot c={computer}/>:['sandbox','cloud'].includes(execution)?<Cloud size={15}/>:execution === 'agent' ? <Laptop size={15}/> : <Sparkles size={15}/>}
@@ -1991,7 +2027,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
           <LiveBrowser key={runtime+(key||'')} id={runtime} tr={tr} api={api}
             refresh={async()=>{await Promise.all([mutate(['bot',token,runtime]),updateRoster()])}}
             busy={id===runtime && live} address={address} last={id===runtime?last:undefined}
-            launch={launch}
+            launch={launch} teaching={teaching&&runtime===id} onTaught={()=>{void skills.mutate();open('skills')}}
             onFailure={message=>{if(launch?.checkpoint)void api('/'+launch.bot+'/runs/'+launch.checkpoint+'/cancel','POST').catch(()=>{})
               updateSlot(runtime,{launch:undefined,flight:undefined});if(id===runtime)open(null);warn(message);if(launch){
               drafts.current.set(launch.bot,launch.goal)
@@ -2019,7 +2055,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
             {panel === 'newGroup' && icon(headings.groups, <ArrowLeft/>, () => open('groups'))}
             {((detailTab && panel !== 'activity' && panel !== 'work') || panel === 'tasks') && icon(
               tr('返回', 'Back'), <ArrowLeft/>, () => open(panel === 'schedule' ? 'routines'
-                : panel === 'file' || panel === 'skills' ? 'work' : 'activity')
+                : panel === 'file' || panel === 'skills' || panel === 'studio' || panel === 'pages' ? 'work' : 'activity')
             )}
             <strong>{headings[panel]}</strong>
             {panel === 'activity' && b && icon(tr('管理 Bot','Manage Bot'), <Settings2/>, () => open('settings'))}
@@ -2042,6 +2078,12 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                 </button>
               </div>
               <div className={s.detailSection}>
+                {roster.data?.proactive!==undefined&&<>
+                  <button className={s.line} disabled={primary===id||busy} onClick={()=>void assistantChange({primary:id})}>
+                    <Star size={16} fill={primary===id?'currentColor':'none'}/>{primary===id?tr('主 Bot','Primary Bot'):tr('设为主 Bot','Set as primary Bot')}
+                  </button>
+                  {primary===id&&<label className={s.line}><Bell size={16}/>{tr('主动建议','Suggestions')}<input type="checkbox" checked={proactive} onChange={e=>void assistantChange({proactive:e.target.checked})}/></label>}
+                </>}
                 <small>{headings.routines}</small>
                 <button type="button" className={s.line} onClick={() => open('routines')}>
                   <CalendarClock size={16}/><span>{headings.routines}</span><small>{info?.routines.length ?? 0}</small><ChevronRight size={15}/>
@@ -2135,7 +2177,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                 id={id}
                 mail={info?.mail_enabled}
                 fail={fail}
-                prompt={((focus ? detail?.action.sandbox : execution==='sandbox' && !draft.startsWith('/sandbox ')) ? '/sandbox ' :
+                prompt={proposal?.bot===id?proposal.text:((focus ? detail?.action.sandbox : execution==='sandbox' && !draft.startsWith('/sandbox ')) ? '/sandbox ' :
                   (focus ? detail?.action.cloud : execution==='cloud' && !draft.startsWith('/cloud ')) ? '/cloud ' : '')+(focus ? detail?.prompt || '' : draft)}
                 finish={() => {
                   open('routines')
@@ -2325,8 +2367,12 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
             ) : (
               <Hosts standalone workspaceMode accessToken={token} onChanged={() => void directory.mutate()} />
             ))}
+            {panel==='pages'&&b&&<ResultPages key={id+focus} api={api} root={root} token={token||''} tr={tr} source={focus?detail:undefined} routines={info?.routines||[]} fail={fail}/>}
+            {panel==='studio'&&b&&<BotStudio key={id} token={token||''} tr={tr} initial={draft}/>}
             {panel === 'work' && (
               <>
+                {b&&<button type="button" className={s.line} onClick={()=>open('pages')}><FileText size={17}/>{headings.pages}<ChevronRight size={14}/></button>}
+                {b&&<button type="button" className={s.line} onClick={()=>open('studio')}><Cloud size={17}/>{headings.studio}<ChevronRight size={14}/></button>}
                 {b&&<UploadLibrary api={api} root={root} tr={tr} token={token} fail={fail}
                   add={!reading&&!busy&&!goal&&!['agent','cloud'].includes(execution)?item=>{
                     if(append([item])){open(null);composer.current?.focus()}

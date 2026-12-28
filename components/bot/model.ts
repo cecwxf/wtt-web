@@ -10,6 +10,7 @@ export type Profile = {
   memory: string
 }
 export type Summary = Pick<Profile, 'id' | 'name' | 'role' | 'avatar'> & {
+  primary?: boolean
   latest?: string
   status?: string
   preview?: string

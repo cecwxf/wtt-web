@@ -451,7 +451,7 @@ for(const scale of [1,1.5,2]){
         const actual=await controls.evaluateAll(elements=>elements.map(e=>{
           const {left,right,top,bottom}=e.getBoundingClientRect();return {left,right,top,bottom}
         }))
-        for(const [i,b] of actual.entries()){
+        for(const [i,b] of Array.from(actual.entries())){
           expect(b.left).toBeGreaterThanOrEqual(bounds!.x)
           expect(b.right).toBeLessThanOrEqual(bounds!.x+bounds!.width)
           expect(b.bottom).toBeLessThanOrEqual(bounds!.y+bounds!.height)

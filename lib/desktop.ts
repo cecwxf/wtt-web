@@ -242,6 +242,7 @@ export interface WttDesktopBridge {
     apps?:{pid:number;name:string}[];fields?:{id:number;label:string;kind:string}[];revision?:string;error?:string;ok?:boolean
   }>
   liveBrowser?: {
+    teach?: boolean
     parallel?:boolean
     chat?: boolean
     open(botId: string, url: string): Promise<string>;

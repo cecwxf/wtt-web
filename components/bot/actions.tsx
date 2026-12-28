@@ -3,7 +3,7 @@ import {Check, ChevronDown, Copy, Ellipsis, Eye, EyeOff, FolderInput, FolderPlus
 import {active,clock,stages,type Summary,type Run,type Tr,type Api} from './model'
 import Face from './face'
 import {getDesktopBridge} from '@/lib/desktop'
-import {Search,Settings,Users,MessageSquare,X} from 'lucide-react'
+import {Search,Settings,Users,MessageSquare,X,Star} from 'lucide-react'
 import s from './bot.module.css'
 
 type Point = {x:number;y:number}
@@ -64,7 +64,7 @@ export function Conversations({bots,tr,current,busy,pick,change,fail,filter}:Lis
     return <div key={b.id} className={s.botRow} onContextMenu={e=>show(e,b)}>
       <button aria-current={b.id===current} disabled={busy} onClick={()=>pick(b.id)}>
         <Face index={b.avatar} status={b.status} size={36} title={labels[b.status||'']}/>
-        <span><b>{b.hidden && <EyeOff size={12}/>} {b.name}</b>
+        <span><b>{b.hidden && <EyeOff size={12}/>} {b.name} {b.primary&&<Star size={12} fill="currentColor" aria-label={tr('主 Bot','Primary Bot')}/>}</b>
         <small>{active(b.status)||b.status==='failed'?labels[b.status!]:/^Browser · \d+$/.test(b.preview||'')?
           tr('已完成表单分析','Form reviewed'):(b.preview||b.role||'DeepSeek').replace(/[*#`>_]/g,'')}</small></span>
         <time>{clock(b.updated)}{(b.marked || (b.unread && b.id!==current)) && <i aria-label={tr('未读','Unread')}/>}</time>
