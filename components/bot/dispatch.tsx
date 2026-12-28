@@ -12,7 +12,15 @@ export function destination(d:{place?:string;agent?:string},tr:Tr){
   return place+' · '+(d.agent&&isAdapter(d.agent)?adapters[d.agent]:'WTT Bot')
 }
 
-export function useDispatch(kind:'room'|'team',target:string,ids:string[],token:string,tr:Tr,eligible=true){
+export function shouldMatch(prompt:string,others:Summary[]){
+  const text=prompt.trim()
+  if(!text||text.length>8000||/^[\/@]|密码|密钥|口令|令牌|凭据|验证码|不要协作|独自完成|只由你|https?:\/\/|password|api.?key|token|secret|do not delegate|work alone/i.test(text))return false
+  return text.length>=50||/分工|协作|分别|并行|并发|多角度|分头|汇总|协调|综合|对比|调研|复核|交叉验证|制定|设计|开发|实现|上线|交付|编译|部署|parallel|collaborat|coordinate|independently|compare|implement|build|deploy|delegate/i.test(text)||
+    /[,，、；;\n]|并且|以及|然后|同时|再帮|\band\b/i.test(text)&&text.length>=12||
+    others.some(b=>b.name.length>1&&text.toLowerCase().includes(b.name.toLowerCase()))
+}
+
+export function useDispatch(kind:'room'|'team'|'primary',target:string,ids:string[],token:string,tr:Tr,eligible=true){
   const [,refresh]=useState(0)
   const on=eligible&&!!getBotBridge()?.sendBotDispatch
   useEffect(()=>{
@@ -27,10 +35,11 @@ export function useDispatch(kind:'room'|'team',target:string,ids:string[],token:
   }):[]
   const remote=routes.filter(r=>r.place==='remote').map(r=>r.bot)
   const ssh=useSWR(remote.length?['bot-dispatch-ssh',token,remote]:null,async()=>Object.fromEntries(
-    await Promise.all(remote.map(async bot=>[bot,await getBotBridge()?.botRemote?.(bot,'status')] as const))
+    await Promise.all(remote.map(async bot=>[bot,await getBotBridge()?.botRemote?.(bot,'status').catch(()=>null)] as const))
   ),{shouldRetryOnError:false})
   const entries=routes.map(d=>({...d,remoteId:d.place==='remote'?ssh.data?.[d.bot]?.id:undefined}))
-  const missing=entries.some(d=>d.place==='remote'&&!d.remoteId)
+    .filter(d=>kind!=='primary'||d.place!=='remote'||d.remoteId)
+  const missing=kind==='primary'?remote.length>0&&ssh.isLoading:entries.some(d=>d.place==='remote'&&!d.remoteId)
   async function send(prompt:string,request_id:string){
     const bridge=getBotBridge()
     if(!on||!bridge?.sendBotDispatch||!entries.length||missing)
@@ -48,6 +57,7 @@ export function DispatchBar({state,bots,tr,disabled,access}:{
 }){
   if(!state.on||!state.entries.length)return null
   return <div className={s.members} data-dispatch-kind={state.kind} data-dispatch-target={state.target}>
+    {state.kind==='primary'&&<small>{tr('自动匹配','Auto-match')}</small>}
     {access&&<label data-access={access.ask?'ask':'allow'}>
       <select disabled={disabled} aria-label={tr('本机权限','Local permissions')} value={access.ask?'ask':'allow'}
         onChange={e=>access.change(e.target.value==='ask')}>

@@ -96,7 +96,7 @@ import {accents,sendsMessage,usePreferences} from './preferences'
 import type {Section,Shared} from './settings'
 import { Groups } from './groups'
 import { RoomChat, type Room } from './room'
-import {destination,DispatchBar,useDispatch} from './dispatch'
+import {destination,DispatchBar,useDispatch,shouldMatch} from './dispatch'
 import {Updates,useSteer} from './steering'
 import { NewBotDialog, ProfileForm, RoutineForm, WebhookDetails } from './forms'
 import {adapterKeys,adapters,AdapterOptions,ExecutionSettings,useComputer,isAdapter,RemoteDot} from './adapters'
@@ -624,6 +624,10 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
   })
   const live = active(last?.status)
   const steering=live&&!controlling
+  const peers=bots.filter(x=>x.id!==id&&!x.hidden&&!active(x.status)&&!['deferred','sleeping'].includes(x.status||''))
+  const match=id===primary&&!room&&!live&&!controlling&&mode==='auto'&&execution==='auto'&&!autoTeam&&
+    !appTurn&&!quote&&!refs.length&&!notify&&!!peers.length&&shouldMatch(draft,peers)
+  const pool=useDispatch('primary',id,peers.map(x=>x.id),token||'',tr,match&&localUI&&!!getBotBridge()?.primaryDispatch)
   const adapterStep=last?.steps.find(s=>['local_agent','cloud_agent'].includes(s.name)&&s.adapter)
   const redirect=!!adapterStep&&['dsh','agy','opencode'].includes(adapterStep.adapter||'')
   const liveCli=!!adapterStep&&(redirect||['codex','claude','pi'].includes(adapterStep.adapter||''))
@@ -1172,7 +1176,14 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
         attachment:localFiles[0],files:localFiles.slice(1),sources:refs.flatMap(x=>x.source?[x.source]:[]),
         group: goal ? group : '',
       }
-      if(execution==='team'&&dispatch.on){
+      if(pool.on&&pool.entries.length){
+        await pool.send(draft,body.request_id)
+      }else if(match&&!bridge?.localDsh){
+        const {members}=await api<{members:string[]}>(root+'/match-workers','POST',{
+          prompt:draft,candidates:peers.map(x=>x.id)})
+        await api(root+'/send','POST',members.length?{request_id:body.request_id,prompt:draft,
+          mode:'team',members,coordinated:true}:body)
+      }else if(execution==='team'&&dispatch.on){
         await dispatch.send(draft,body.request_id)
       }else if(sandbox&&cli){
         await api(root+'/cloud-agent','POST',{adapter:cli,prompt:draft,request_id:body.request_id})
@@ -1542,10 +1553,11 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                     {r.action.goal_calls.map((c,i)=><small className={s.origin} key={i}>{c.step_id||c.role} · {labels[c.status]||c.status}</small>)}
                   </details>}
                   {r.action.crew&&<details className={s.crew} open={active(r.status)}>
-                    <summary><Users size={14}/> {tr('协作','Team')} · {tr('第 ','Round ')}{r.action.round||1}{tr(' 轮','')} · {r.action.tasks?.filter(x=>x.status==='done').length||0}/{r.action.tasks?.length||0} {r.action.phase==='verifying'&&labels.team_check}</summary>
+                    <summary><Users size={14}/> {r.action.coordinated?tr('自主协作','Auto team'):tr('协作','Team')} · {tr('第 ','Round ')}{r.action.round||1}{tr(' 轮','')} · {r.action.tasks?.filter(x=>x.status==='done').length||0}/{r.action.tasks?.length||0} {r.action.phase==='verifying'&&labels.team_check} {r.action.partial&&tr('部分未完成','Incomplete')}</summary>
                     {r.action.tasks?.map((t,i)=><button key={i} type="button" disabled={!t.child}
                       onClick={()=>visitJob(r.action.crew![t.member].id,t.child!)}>
                       <span>{i+1}. {r.action.crew![t.member].name} · {r.action.crew![t.member].place&&destination(r.action.crew![t.member],tr)+' · '}{labels[t.status]||t.status}
+                        {t.retried&&' · '+tr('已重试','Retried')}
                         {t.after.length?' · '+tr('依赖 ','After ')+t.after.map(n=>n+1).join(', '):''}</span>
                       {t.task}
                       {!!t.evidence?.length&&<span>{t.evidence.map(url=>{try{return new URL(url).hostname}catch{return ''}}).join(' · ')}</span>}
@@ -1812,6 +1824,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                 </label>)}
               </div>}
               {execution==='team'&&<DispatchBar state={dispatch} bots={bots} tr={tr} disabled={busy}/>}
+              {pool.on&&<DispatchBar state={pool} bots={peers} tr={tr} disabled={busy}/>}
               {execution==='cloud'&&<label className={s.schedule}><Clock3 size={14}/>
                 <select value={monitor} aria-label={tr('检查频率','Frequency')} onChange={e=>setMonitor(e.target.value)}>
                   <option value="0:1">{tr('检查一次','Once')}</option>
@@ -2019,7 +2032,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                 {(!steering || !!draftText.trim()) && (
                   <button
                     className={s.send}
-                    disabled={voice.active || !draftText.trim() || busy || !b || reading || (!steering&&((execution==='team'&&(!members.length||dispatch.missing)) || (goal && (!group || !!attachment))))}
+                    disabled={voice.active || !draftText.trim() || busy || !b || reading || pool.missing || (!steering&&((execution==='team'&&(!members.length||dispatch.missing)) || (goal && (!group || !!attachment))))}
                     data-bot-send aria-label={steering?tr('补充当前任务','Update current task'):tr('发送', 'Send')}
                     title={steering?reviewingResult?tr('结果返回后由 Bot 处理','Bot will apply this to the result'):tr('补充当前任务','Update current task'):undefined}
                     onClick={() => void send(query?.trim())}

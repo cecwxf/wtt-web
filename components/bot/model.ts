@@ -46,6 +46,8 @@ export type Run = {
   artifact: { name?: string; content?: string }
   action: {
     selected_cli?:boolean
+    coordinated?:boolean
+    partial?:boolean
     cloud_cli?:boolean
     consult?:string
     remote_state?:string
@@ -60,7 +62,7 @@ export type Run = {
     goal_calls?:{step_id:string|null;role:string;status:string}[]
     dispatch?:{place:string;agent:string}
     crew?:{id:string;name:string;place?:string;agent?:string}[]
-    tasks?:{member:number;task:string;after:number[];status:string;tokens?:number;spent?:number;child?:string;evidence?:string[]}[]
+    tasks?:{member:number;task:string;after:number[];status:string;retried?:boolean;tokens?:number;spent?:number;child?:string;evidence?:string[]}[]
     phase?:string
     samples?:number
     completed?:number
@@ -111,6 +113,7 @@ export const stages = (tr: Tr): Record<string, string> => ({
   team_plan:tr('拆分任务','Planning'),team_work:tr('执行分工','Working'),team_assigned:tr('已分派','Assigned'),
   participants:tr('请检查主 Bot、主动建议和协作者','Check primary Bot, suggestions and collaborators'),
   team_retry:tr('重新分配','Reassigned'),team_summary:tr('汇总成果','Combining'),team_check:tr('复核成果','Reviewing'),
+  blocked:tr('前置任务未完成','Dependency failed'),
   team_failed:tr('协作未完成','Team incomplete'),
   budget:tr('这次任务触发了当时的执行上限，不影响新对话。','This task reached its previous execution limit. New chats are unaffected.'),
   browser_steps:tr('本次浏览器任务已达到操作步数上限。','This browser task reached its step limit.'),
