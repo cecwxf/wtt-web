@@ -282,7 +282,7 @@ function TeamThread({api,tr,token,share,apps}:{api:Api;tr:Tr;token:string;share:
   const [error,warn]=useState(false)
   const [older,prepend]=useState<{messages:TeamTurn[];more:boolean}>()
   const bottom=useRef<HTMLDivElement>(null)
-  const [provider,useApp]=useState('')
+  const [provider,setProvider]=useState('')
   const retry=useRef({prompt:'',request:'',provider:''})
   const thread=useSWR<{messages:TeamTurn[];more:boolean}>(['team-thread',token,path],()=>api(path),{
     refreshInterval:data=>data?.messages.at(-1)?.status==='pending'?1800:30000,shouldRetryOnError:false})
@@ -300,10 +300,11 @@ function TeamThread({api,tr,token,share,apps}:{api:Api;tr:Tr;token:string;share:
     const prompt=draft.trim()
     if(!prompt||busy||last?.status==='pending')return
     wait(true);warn(false)
+    if(provider&&(!apps.includes(provider)||prompt.length>250))return
     if(retry.current.prompt!==prompt||retry.current.provider!==provider)retry.current={prompt,request:crypto.randomUUID(),provider}
     try{
       await api(path,'POST',retry.current)
-      retry.current={prompt:'',request:'',provider:''};type('');prepend(undefined);useApp('')
+      retry.current={prompt:'',request:'',provider:''};type('');prepend(undefined);setProvider('')
       await thread.mutate()
     }catch{warn(true)}finally{wait(false)}
   }
@@ -317,7 +318,7 @@ function TeamThread({api,tr,token,share,apps}:{api:Api;tr:Tr;token:string;share:
       <div ref={bottom}/>
     </div>
     {(apps.length>0||provider)&&<Choice label={tr('本次查询','Search with')} disabled={busy} value={provider}
-      items={[[ '',tr('不使用应用','No app')],...apps.map(a=>[a,appTitle(a)] as [string,string])]} change={useApp}/>}
+      items={[[ '',tr('不使用应用','No app')],...apps.map(a=>[a,appTitle(a)] as [string,string])]} change={setProvider}/>}
     {provider&&<p>{apps.includes(provider)?tr('搜索词将发给共享应用，结果交给模型回答。','The shared app receives the query. Results go to the model.'):tr('共享已停止，请重新选择。','Sharing stopped. Select again.')}</p>}
     <textarea className={s.entry} value={draft} maxLength={provider?250:16000} placeholder={provider?tr('搜索词','Search terms'):tr('发送消息','Message')} disabled={busy}
       onChange={e=>type(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();void send()}}}/>
