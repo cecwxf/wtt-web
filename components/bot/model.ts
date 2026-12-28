@@ -22,7 +22,7 @@ export type Summary = Pick<Profile, 'id' | 'name' | 'role' | 'avatar'> & {
   updated: string
 }
 export type Schedule = {
-  time: string; zone: string; repeat: string; prompt: string
+  time: string; zone: string; repeat: string; prompt: string; collaborators?:string[]
   filter_field?: string; filter_value?: string
 }
 export type Routine = Schedule & { id: string; due: string | null; paused: boolean; error: string; key_active?: boolean; email_address?: string; notify?:'feishu'|'' }
@@ -107,6 +107,7 @@ export const active = (status?: string) =>
   ['queued', 'thinking', 'waiting', 'approval'].includes(status || '')
 export const stages = (tr: Tr): Record<string, string> => ({
   team_plan:tr('拆分任务','Planning'),team_work:tr('执行分工','Working'),team_assigned:tr('已分派','Assigned'),
+  participants:tr('请检查主 Bot、主动建议和协作者','Check primary Bot, suggestions and collaborators'),
   team_retry:tr('重新分配','Reassigned'),team_summary:tr('汇总成果','Combining'),team_check:tr('复核成果','Reviewing'),
   team_failed:tr('协作未完成','Team incomplete'),
   budget:tr('这次任务触发了当时的执行上限，不影响新对话。','This task reached its previous execution limit. New chats are unaffected.'),

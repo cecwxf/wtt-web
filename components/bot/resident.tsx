@@ -9,7 +9,7 @@ import s from './resident.module.css'
 
 type Control=NativeControl&{rect?:number[];visual?:string;replaceWith?:string}
 type Frame={image:string;lines:{text:string;rect:number[];confidence:number}[];canvas?:{tool:string;shapes:number}}
-type Task={goal:string;phase:string;rid:string;verified:Control[];pending:Control[];controls:Control[];
+type Task={teaching?:boolean;goal:string;phase:string;rid:string;verified:Control[];pending:Control[];controls:Control[];
   mode?:'economy'|'background';objectives?:string[];localSteps?:number;budget?:number;turnLimit?:number;
   route?:{app:string;kind:string;label:string}[];stage?:number;turns?:number;switches?:number;recovered?:string;
   visualSite?:string;rechecks?:number;recoveries?:number;feedback?:string;
@@ -20,7 +20,7 @@ type Task={goal:string;phase:string;rid:string;verified:Control[];pending:Contro
   log:string[];result?:string;title?:string;error?:string;uncertain:boolean;working:boolean;hotkey?:boolean}
 type App={name:string;pid:number}
 type Item={app:string;kind:string;label:string;checked?:boolean;value:string}
-type State={task?:Task;apps?:App[];error?:string;busy:boolean;vision?:Frame;recentDiagram?:boolean;diagramCheckpoint?:boolean;skills:{name:string;id:string;steps:Item[];at?:number}[];
+type State={lessons?:boolean;task?:Task;apps?:App[];error?:string;busy:boolean;vision?:Frame;recentDiagram?:boolean;diagramCheckpoint?:boolean;skills:{name:string;id:string;steps:Item[];at?:number}[];
   queue:{id:string;goal:string}[];checkpoint?:{count:number;phase:string;remaining:Item[];completed?:Item[];recoverable?:boolean;goal?:string;uncertain?:boolean;at?:number}}
 
 export function visualRequest(value:string){
@@ -163,10 +163,10 @@ function Vision({bot,t,tr,run}:{bot:string;t:Task;tr:Tr;run:ReturnType<typeof us
 function MapView({t,tr,add}:{t:Task;tr:Tr;add:(c:Control)=>void}){
   const current=t.pending[0]||t.verified.at(-1)
   const [focus,select]=useState<number>()
-  const pid=focus||current?.pid||t.controls[0]?.pid
+  const pid=t.controls.some(c=>c.pid===focus)?focus:current?.pid||t.controls[0]?.pid
   const fields=t.controls.filter(c=>c.pid===pid&&c.rect)
   const activeLabel=current?.pid===pid?current?.label:''
-  const compact=fields.filter(c=>c.rect![2]<0.1||c.rect![3]<0.085)
+  const compact=t.controls.filter(c=>c.pid===pid&&(!c.rect||c.rect[2]<0.1||c.rect[3]<0.085))
   return <div>
     <div className={s.tabs}>{Array.from(new Map(t.controls.map(c=>[c.pid,c.name]))).map(([id,name])=>
       <button key={id} aria-pressed={id===pid} onClick={()=>select(id===focus?undefined:id)}>{name}</button>)}</div>
@@ -313,19 +313,24 @@ export default function Resident({bot,initial,token,tr,refresh}:{bot:string;init
       } as Record<string,string>)[t.error]||t.error}</p>}
       {t.uncertain&&<p>{tr('未确认操作结果。请检查应用，任务不会自动重做。','Check the app. Unverified actions will not be repeated.')}</p>}
       {!idle&&t.visionCount!==undefined&&<Vision key={t.rid} bot={bot} tr={tr} t={t} run={run}/>}
-      {!idle&&!t.diagram&&!t.readOnly&&!['scheduled','recognizing'].includes(t.phase)&&<div className={s.row}>
+      {!idle&&t.teaching&&<div className={s.row}>
+        <small>{tr('本机教学','Local lesson')} · {demo.length}</small>
+        <button disabled={t.working||t.phase!=='review'} onClick={()=>{point(undefined);void run('refreshDemo')}}>{tr('刷新控件','Refresh controls')}</button>
+      </div>}
+      {!idle&&!t.teaching&&!t.diagram&&!t.readOnly&&!['scheduled','recognizing'].includes(t.phase)&&<div className={s.row}>
         {t.phase==='review'?<button className={s.primary} disabled={t.working} onClick={()=>void run('run')}><Play size={14}/>{tr('查看并执行','Review and run')}</button>:
         t.phase==='paused'?<button className={s.primary} disabled={t.working||t.uncertain} onClick={()=>void run('resume')}><Play size={14}/>{tr('重新检查','Resume')}</button>:
         <button disabled={t.phase==='connecting'} className={s.primary} onClick={()=>void run('pause')}><Hand size={15}/>{tr('接管','Take over')}</button>}
         {t.hotkey&&<small>{local?'⌘ ⇧ .':'Ctrl Shift .'}</small>}
       </div>}
-      {['paused','review'].includes(t.phase)&&!t.uncertain&&<div className={s.box}>
+      {!t.teaching&&['paused','review'].includes(t.phase)&&!t.uncertain&&<div className={s.box}>
         <input value={update} placeholder={tr('追加要求','Update task')} onChange={e=>correct(e.target.value)}/>
         <button disabled={!update.trim()||t.working} onClick={()=>void run('revise',{goal:update}).then(()=>correct(''))}><ArrowUp size={16}/></button>
       </div>}
       {t.controls.length>0&&!t.cloud&&<MapView t={t} tr={tr} add={c=>{point(c);fill(c.kind==='scroll'?'down':'')}}/>}
       {control&&<div className={s.box}>{control.label}
         {control.kind!=='button'&&<input value={value} onChange={e=>fill(e.target.value)}/>}
+         {control.kind==='text'&&<button onClick={()=>fill(value+'{{result}}')}>{tr('计算结果','Result')}</button>}
         <button onClick={()=>{teach([...demo,{app:control.name,kind:control.kind,label:control.label,checked:control.checked,value}]);point(undefined)}}><Plus size={15}/>{tr('加入示范','Teach')}</button>
       </div>}
       <ol>{[...t.verified,...t.pending].map((a,i)=>t.route&&i<t.verified.length?null:<li key={i} data-current={i===t.verified.length&&!idle}>
@@ -336,7 +341,9 @@ export default function Resident({bot,initial,token,tr,refresh}:{bot:string;init
       <details><summary>{tr('操作轨迹','Activity')} · {t.log.length}</summary>{t.log.map((l,i)=><small key={i}>{l}</small>)}</details>
       {!!(demo.length||t.verified.length)&&!t.verified.some(a=>a.replaceWith||['inspect','click','drag'].includes(a.kind))&&<details open={!!demo.length}>
         <summary>{tr('保存为本机技能','Save routine')}</summary>
-        {demo.map((a,i)=><button key={i} onClick={()=>teach(demo.filter((_,j)=>i!==j))}>{a.app} · {a.label} {a.value}<X size={13}/></button>)}
+        {demo.map((a,i)=><div key={i} className={s.row}>
+          <button disabled={!i} title={tr('上移','Move up')} onClick={()=>{const steps=demo.slice();steps.splice(i,1);steps.splice(i-1,0,a);teach(steps)}}><ArrowUp size={14}/></button>
+          <button title={tr('移除','Remove')} onClick={()=>teach(demo.filter((_,j)=>i!==j))}>{a.app} · {a.label} {a.value}<X size={13}/></button></div>)}
         <div className={s.box}><input value={name} placeholder={tr('技能名','Routine name')} onChange={e=>setName(e.target.value)}/>
         <button disabled={!name.trim()||(!demo.length&&t.verified.some(a=>a.value.includes('{{title}}')))} onClick={()=>void run('save',{name,steps:demo.length?demo:undefined}).then(r=>{if(r){setName('');teach([])}})}>{tr('保存','Save')}</button></div>
       </details>}
@@ -348,6 +355,10 @@ export default function Resident({bot,initial,token,tr,refresh}:{bot:string;init
         onClick={()=>idle&&!data?.busy?void start(goal):void run('enqueue',{goal}).then(r=>{if(r)edit('')})}><ArrowUp size={16}/></button>
     </div>
     {idle&&<div className={s.row}>
+      {data?.lessons&&<button disabled={data.busy} onClick={()=>pids.length?
+        void run('teach',{pids,token}).then(r=>{if(r){teach([]);point(undefined)}}):
+        void run('apps').then(r=>{list(r?.apps||[]);windowSource(0)})}>
+        <Workflow size={14}/>{pids.length?tr('开始教学','Start lesson'):tr('跨应用教学','Teach across apps')}</button>}
       <button onClick={()=>void run('apps').then(r=>{list(r?.apps||[]);choose([]);windowSource(0);if(!local)describe(false)})}><Plus size={14}/>{tr('应用','Apps')}</button>
       {getDesktopBridge()?.canvasBoard&&<button onClick={()=>void run('canvas')}><PenTool size={14}/>{tr('画布','Canvas')}</button>}
       {data?.recentDiagram&&!(t?.diagram&&t.phase==='done')&&<button onClick={()=>void run('diagram')}><Workflow size={14}/>{tr('最近图表','Last diagram')}</button>}

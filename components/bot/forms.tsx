@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Check, Copy, ExternalLink, KeyRound, Trash2 } from 'lucide-react'
 import useSWR from 'swr'
-import { Api, Directory, Profile, Routine, Schedule, Tr, stages } from './model'
+import { Api, Directory, Profile, Routine, Schedule, Summary, Tr, stages } from './model'
 import Face, { FacePicker } from './face'
 import s from './bot.module.css'
 
@@ -159,7 +159,10 @@ export function ProfileForm({
   )
 }
 
-export function RoutineForm({ tr, api, finish, fail, id, prompt, mail }: Props & { id: string; prompt: string; mail?: boolean }) {
+export function RoutineForm({ tr, api, finish, fail, id, prompt, mail, collaborators }: Props & {
+  id:string; prompt:string; mail?:boolean; collaborators?:Summary[]
+}) {
+  const [selected,pick]=useState<string[]>([])
   const [target, setTarget] = useState(prompt.match(/^\/(cloud|sandbox) /)?.[1] || '')
   const cloud = target === 'cloud'
   const [draft, set] = useState<Schedule>({
@@ -172,6 +175,7 @@ export function RoutineForm({ tr, api, finish, fail, id, prompt, mail }: Props &
   const labels = stages(tr)
   const [trigger, setTrigger] = useState('time')
   const webhook = trigger !== 'time'
+  const mission = !webhook && target==='mission'
   const [field, setField] = useState('')
   const [value, setValue] = useState('')
   const [repo, setRepo] = useState('')
@@ -191,7 +195,9 @@ export function RoutineForm({ tr, api, finish, fail, id, prompt, mail }: Props &
         e.preventDefault()
         pending(true)
         try {
-          await api('/' + id + '/routines', 'POST', webhook
+          await api('/' + id + (mission?'/missions':'/routines'), 'POST', mission
+            ? {...draft,prompt:draft.prompt.trim(),members:selected}
+            : webhook
             ? { repeat: trigger, prompt: draft.prompt.trim(), notify: trigger === 'github' && feishu ? 'feishu' : '',
                 github_private: trigger==='github' && privateRepo && !event.startsWith('issue_'),
                 filter_field: trigger === 'github' ? repo.trim() : trigger === 'email' ? sender.trim() : field.trim(),
@@ -283,10 +289,19 @@ export function RoutineForm({ tr, api, finish, fail, id, prompt, mail }: Props &
         {tr('执行方式','Run with')}
         <select value={target} onChange={e=>setTarget(e.target.value)}>
           <option value="">DeepSeek</option>
+          {!!collaborators?.length&&<option value="mission">{tr('持续目标 · 主 Bot 协调','Mission · Primary Bot')}</option>}
           <option value="sandbox">{labels.sandbox} · Sandbox</option>
           <option value="cloud">{tr('云浏览器 · 只读公开网页','Cloud browser · Public pages only')}</option>
         </select>
       </label>
+      {mission&&<section>
+        <small>{tr('协作分析 · 不调用设备工具','Collaborative analysis · No device tools')}</small>
+        {collaborators?.map(item=><button type="button" key={item.id} className={s.line}
+          aria-pressed={selected.includes(item.id)} disabled={!selected.includes(item.id)&&selected.length>=3}
+          onClick={()=>pick(ids=>ids.includes(item.id)?ids.filter(id=>id!==item.id):[...ids,item.id])}>
+          <Face index={item.avatar} size={20}/>{item.name}{selected.includes(item.id)&&<Check size={15}/>}
+        </button>)}
+      </section>}
       <label>
         {tr('重复', 'Repeat')}
         <select value={draft.repeat} onChange={(e) => set({ ...draft, repeat: e.target.value })}>
@@ -307,8 +322,8 @@ export function RoutineForm({ tr, api, finish, fail, id, prompt, mail }: Props &
         />
       </label>
       </>}
-      <button disabled={busy || !draft.prompt.trim()} className={s.primary}>
-        {tr('创建例行任务', 'Create routine')}
+      <button disabled={busy || !draft.prompt.trim() || (mission&&!selected.length)} className={s.primary}>
+        {mission?tr('创建持续目标','Create mission'):tr('创建例行任务', 'Create routine')}
       </button>
     </form>
   )

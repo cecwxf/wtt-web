@@ -623,7 +623,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
   })
   const live = active(last?.status)
   const steering=live&&!controlling
-  const liveCli=last?.steps.some(s=>['local_agent','cloud_agent'].includes(s.name)&&['codex','claude'].includes(s.adapter||''))
+  const liveCli=last?.steps.some(s=>['local_agent','cloud_agent'].includes(s.name)&&['codex','claude','pi'].includes(s.adapter||''))
   const reviewingResult=!liveCli&&(last?.action.selected_cli||last?.action.cloud_cli||last?.action.consult)
   const uploads=useUploads(root,token,api,tr,refs,setRefs,warn,!!b&&!room&&!busy&&!controlling&&!goal&&!['agent','cloud'].includes(execution))
   const reading=uploads.reading
@@ -2183,6 +2183,8 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
             )}
             {panel === 'schedule' && b && (
               <RoutineForm
+                key={id}
+                collaborators={id===primary&&proactive?bots.filter(m=>m.id!==id&&!m.hidden):undefined}
                 tr={tr}
                 api={api}
                 id={id}
@@ -2205,6 +2207,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                 {info?.routines.map((r) => (
                   <div key={r.id} className={s.item}>
                     <b>{r.prompt}</b>
+                    {r.collaborators&&<small>{tr('持续目标','Mission')} · {r.collaborators.map(bid=>bots.find(m=>m.id===bid)?.name||tr('已移除','Removed')).join(' · ')}</small>}
                     {['webhook', 'github'].includes(r.repeat) ? (
                       <WebhookDetails tr={tr} api={api} fail={fail} refresh={updateTimeline}
                         routine={r} path={root + '/routines/' + r.id}

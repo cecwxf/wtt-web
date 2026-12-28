@@ -16,7 +16,10 @@ import { active, clock, stages, type Api, type Summary, type Tr } from './model'
 import s from './bot.module.css'
 
 export type Room = { id: string; name: string; members: string[]; updated: string }
-type Reply = { bot: string; name: string; avatar: number; run: string; status: string; answer: string; place?:string;agent?:string;deliveries?:Run['attachments'];shared?:boolean;team?:string;goal_calls?:Run['action']['goal_calls'] }
+type Reply = {
+  workers?:string[];phase?:string
+  tasks?:{member:number;task:string;status:string;after:number[]}[]
+  bot: string; name: string; avatar: number; run: string; status: string; answer: string; place?:string;agent?:string;deliveries?:Run['attachments'];shared?:boolean;team?:string;goal_calls?:Run['action']['goal_calls'] }
 type Turn = { id: string; prompt: string; created: string; replies: (Reply & {updates?:Update[]})[] }
 type History = Room & { turns: Turn[]; more: boolean }
 const pending = (r: Reply) => active(r.status) || r.status === 'deferred'
@@ -65,14 +68,21 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access }: {
   const all=everyone||directed.all
   const named=directed.named
   const picked=all?members.map(b=>b.id):targets.length?targets:named
-  const recipients=goal?[members.find(b=>targets.includes(b.id))?.id||members[0]?.id].filter(Boolean):
+  const [planning,plan]=useState<boolean>()
+  const eligible=!running(data)&&!goal&&!picked.length&&!directed.invalid&&personal.length>=2&&personal.length===members.length
+  const requestText=draft.split(divider)[0]
+  const autoPlan=/分工协作|协作完成|协同分析|分工.*汇总|team up|work together|collaborate/i.test(requestText)
+    && !/电脑|执行|文件|浏览器|终端|打开|发送|写入|下载|安装|部署|shell|computer|browser|file|deploy|install|send|execute|run\b/i.test(requestText)
+  const coordinate=eligible&&(planning??autoPlan)
+  const crew=[...personal].sort((a,b)=>Number(!!b.primary)-Number(!!a.primary)).slice(0,4).map(b=>b.id)
+  const recipients=coordinate?crew:goal?[members.find(b=>targets.includes(b.id))?.id||members[0]?.id].filter(Boolean):
     picked.length?picked:directed.auto
   const current=running(data)?data?.turns.at(-1):undefined
   const steer=useSteer(api)
   const unfinished=current?.replies.filter(pending)||[]
   const selected=unfinished.filter(r=>!picked.length||picked.includes(r.bot))
   const personalOnly=!goal&&recipients.every(id=>personal.some(b=>b.id===id))
-  const dispatch=useDispatch('room',room,recipients,token,tr,personalOnly&&!current)
+  const dispatch=useDispatch('room',room,recipients,token,tr,personalOnly&&!current&&!coordinate)
   const invalid=!targets.length&&!everyone&&!goal&&directed.invalid
   const context=draft.includes(divider)
   const message=draft
@@ -106,17 +116,18 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access }: {
       }catch(e){fail(String(e));void mutate()}finally{lock(false)}
       return
     }
-    const key = JSON.stringify([message, recipients,dispatch.entries,topic])
+    const key = JSON.stringify([message, recipients,dispatch.entries,topic,coordinate])
     if (request.current.key !== key) request.current = { key, id: crypto.randomUUID() }
     lock(true)
     fail('')
     try {
-      if(dispatch.on&&personalOnly)await dispatch.send(message,request.current.id)
-      else await api(url + '/send', 'POST', { prompt: message, targets: recipients, request_id: request.current.id,goal_topic:goal?topic:'' })
+      if(dispatch.on&&personalOnly&&!coordinate)await dispatch.send(message,request.current.id)
+      else await api(url + '/send', 'POST', { coordinate, prompt: message, targets: recipients, request_id: request.current.id,goal_topic:goal?topic:'' })
       request.current.key = ''
       pinned.current = true
       write('')
       select([]);broadcast(false)
+      plan(undefined)
       setTopic('')
       await mutate()
     } catch (e) { fail(String(e)); void mutate().catch(() => {}) } finally { lock(false) }
@@ -170,6 +181,13 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access }: {
                 catch(e){fail(String(e))}finally{lock(false)}
               }}>{tr('确认启动 /goal','Start /goal')}</button></div>}
             {r.status !== 'done' && <small> · {r.status === 'removed' ? tr('已移除','Removed') : labels[r.status] || r.status}</small>}
+            {!!r.workers?.length&&<details className={s.crew} open={pending(r)}>
+              <summary>{tr('协作分析','Collaborate')} · {({
+                planning:tr('规划','Planning'),working:tr('分工','Working'),synthesis:tr('汇总','Combining'),
+                verifying:tr('核对','Checking'),done:tr('完成','Done')
+              } as Record<string,string>)[r.phase||'']||r.status} · {r.tasks?.filter(x=>x.status==='done').length||0}/{r.tasks?.length||r.workers.length}</summary>
+              {r.tasks?.map((t,i)=><small key={i} className={s.origin}>{i+1}. {r.workers?.[t.member]} · {t.task} · {labels[t.status]||t.status}</small>)}
+            </details>}
             {!!r.goal_calls?.length&&<details className={s.crew} open={pending(r)}>
               <summary>{r.team} · /goal · {r.goal_calls.filter(c=>c.status==='succeeded').length}/{r.goal_calls.length}</summary>
               {r.goal_calls.map((c,i)=><small className={s.origin} key={i}>
@@ -194,7 +212,8 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access }: {
       {(failure || error) && <div role="alert">{failure || error?.message}</div>}
       <div className={s.composer} data-bot-composer>
         <div className={s.audience}>
-          {!goal&&!current&&<button disabled={sending} aria-pressed={!picked.length} onClick={()=>{select([]);broadcast(false)}}>{tr('智能','Auto')}</button>}
+          {!goal&&!current&&<button disabled={sending} aria-pressed={!picked.length&&!coordinate} onClick={()=>{select([]);broadcast(false);plan(false)}}>{tr('智能','Auto')}</button>}
+          {eligible&&<button disabled={sending} aria-pressed={coordinate} onClick={()=>plan(!coordinate)}>{tr('协作分析','Collaborate')}</button>}
           {!goal&&<button disabled={sending} aria-pressed={current?!picked.length:all} onClick={() => {select([]);broadcast(!current&&!everyone)}}>@{current?tr('执行中','Active'):tr('全部','All')}</button>}
           {members.map(b => <button key={b.id} aria-pressed={current?selected.some(r=>r.bot===b.id):recipients.includes(b.id)} disabled={sending||!!current&&!unfinished.some(r=>r.bot===b.id)}
             onClick={() => {broadcast(false);select(goal?[b.id]:targets.includes(b.id) ? targets.filter(id => id !== b.id) : [...targets,b.id])}}>
@@ -204,13 +223,14 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access }: {
         {goal&&<div className={s.row}>{members.length?<select aria-label={tr('目标团队','Target team')} value={topic} onChange={e=>setTopic(e.target.value)}>
           <option value="">{tr('选择有云 Agent 的 WTT 团队','Select a WTT team with a Cloud Agent')}</option>
           {teams.data?.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}</select>:tr('请选择协调者','Choose a coordinator')}</div>}
-        {!current&&personalOnly&&<DispatchBar state={dispatch} bots={bots} tr={tr} disabled={sending} access={access}/>}
+        {coordinate&&<small className={s.members}>{tr('仅分析 · 不操作电脑','Analysis only · No device actions')} · {crew.length} Bots</small>}
+        {!current&&!coordinate&&personalOnly&&<DispatchBar state={dispatch} bots={bots} tr={tr} disabled={sending} access={access}/>}
         {!current&&!goal&&!personalOnly&&<small className={s.members}>{tr('含共享 Bot · 仅对话','Includes shared Bots · Chat only')}</small>}
         <div className={s.input}>
           {invalid&&<small role="alert">{tr('请点选群内成员确认接收者','Choose a member to confirm the recipient')}</small>}
           {message.length>(dispatch.on?8000:12000)&&<small role="alert">{tr('消息和引用过长','Message and quotes are too long')}</small>}
           <textarea ref={input} data-bot-input value={draft} spellCheck={prefs.spell} maxLength={12000} disabled={sending} rows={context?4:2} aria-label={tr('群消息','Group message')}
-            placeholder={current?selected.some(r=>r.agent&&!['bot','codex','claude'].includes(r.agent))?tr('外部 Agent 返回后由 Bot 处理补充…','Bot will apply updates to the agent result…'):tr('补充当前任务…','Update current task…'):
+            placeholder={current?selected.some(r=>r.agent&&!['bot','codex','claude','pi'].includes(r.agent))?tr('外部 Agent 返回后由 Bot 处理补充…','Bot will apply updates to the agent result…'):tr('补充当前任务…','Update current task…'):
               tr('发消息给 ','Message ') + (data?.name || '')} onChange={e => write(e.target.value)}
             onKeyDown={e => {
               if (sendsMessage(e,prefs.modifiedEnter)) {
