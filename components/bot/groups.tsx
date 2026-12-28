@@ -24,7 +24,10 @@ type Props = {
 export type Guest={id:string;name:string;avatar:number;team:string;scope?:string}
 export function Groups({ tr, creating, onNew, onNewBot, bots, rooms, api, onRoom, roomError, editing, cancel }: Props) {
   const shared=useSWR<Guest[]>(creating?['bot-room-guests',api]:null,()=>api('/shared'))
-  const choices=[...bots,...(shared.data||[]).map(g=>({...g,role:tr('共享 Bot · ','Shared Bot · ')+audienceName(g,tr)}))]
+  const choices=[
+    ...bots.map(b=>({...b,kind:tr('个人 Bot','Personal Bot')})),
+    ...(shared.data||[]).map(g=>({...g,kind:tr('共享 Bot','Shared Bot'),role:audienceName(g,tr)})),
+  ]
   const [name, setName] = useState(editing?.name||'')
   const [query, search] = useState('')
   const [ids, select] = useState<string[]>(editing?.members||[])
@@ -38,7 +41,7 @@ export function Groups({ tr, creating, onNew, onNewBot, bots, rooms, api, onRoom
   }, [])
   const matches = (value: string) => value.toLowerCase().includes(query.trim().toLowerCase())
   const visibleRooms = rooms.filter(g => matches(g.name))
-  const botChoices = choices.filter(b => matches(b.name + ' ' + b.role))
+  const botChoices = choices.filter(b => matches(b.name + ' ' + b.kind + ' ' + b.role))
   const selected=ids.filter(id=>choices.some(b=>b.id===id))
   const canCreate = !busy && selected.length >= 2 && selected.length<=20 && name.trim().length > 0 &&
     (!editing||!!shared.data&&!shared.error&&!shared.isValidating)
@@ -106,7 +109,7 @@ export function Groups({ tr, creating, onNew, onNewBot, bots, rooms, api, onRoom
       {botChoices.map(b => <label key={b.id}>
         <input type="checkbox" checked={ids.includes(b.id)} disabled={busy||(!ids.includes(b.id)&&selected.length>=20)}
           onChange={e => select(e.target.checked ? [...ids,b.id] : ids.filter(id => id !== b.id))} />
-        <Face index={b.avatar} size={26}/><span>{b.name}<small>{b.role.slice(0,80)}</small></span>
+        <Face index={b.avatar} size={26}/><span>{b.name} <b>{b.kind}</b><small>{b.role.slice(0,80)}</small></span>
       </label>)}
     </div>
   </form>
