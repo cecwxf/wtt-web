@@ -16,7 +16,8 @@ async function prepare(page: Page, dark: boolean, extraBot?: string) {
     const path = new URL(route.request().url()).pathname
     const profile = { id: bot, name: 'Atlas', avatar: 0, model: 'flash', updated: stamp }
     const second = extraBot ? { ...profile, id: extraBot, name: 'Nova' } : null
-    const json = path.endsWith('/bot/directory') ? { agents: [], projects: [] }
+    const json = path.endsWith('/bot/connectors') ? {directory:{},installed:[],oauth:[]}
+      : path.endsWith('/bot/directory') ? { agents: [], projects: [] }
       : path.endsWith('/bot') ? { paid: true, bots: second ? [profile, second] : [profile] }
       : path.endsWith('/bot/' + bot) || (second && path.endsWith('/bot/' + second.id)) ? {
           profile: second && path.endsWith('/bot/' + second.id) ? second : profile, more: false, routines: [
@@ -32,6 +33,21 @@ async function prepare(page: Page, dark: boolean, extraBot?: string) {
     return route.fulfill({ json })
   })
 }
+
+test('An incomplete connector response can be reloaded without losing Chat',async({page})=>{
+  await prepare(page,false)
+  await page.setViewportSize({width:1440,height:850})
+  const errors:Error[]=[]
+  page.on('pageerror',error=>errors.push(error))
+  await page.route('**/bot/connectors',r=>r.fulfill({json:[]}),{times:1})
+  await page.goto('/bot')
+  await page.getByRole('button',{name:'Connect apps',exact:true}).click()
+  const retry=page.getByRole('button',{name:'Reload catalog'})
+  await retry.click()
+  await expect(retry).toHaveCount(0)
+  await expect(page.getByRole('button',{name:'GitHub, email and webhooks'})).toBeVisible()
+  expect(errors).toEqual([])
+})
 
 test('App filters separate anonymous tools, sign-in and unavailable providers', async ({page})=>{
   await prepare(page,false)

@@ -38,7 +38,7 @@ export function Marketplace({api,tr,token,pick,insert,template,mention,close,chi
     failed:tr('授权失败，请重试','Authorization failed. Try again.'),
     discovery_failed:tr('未能加载工具，请重新授权','Could not load tools. Reconnect to try again.')}
   const {data,error:unavailable,mutate}=useSWR<ConnectorDirectory>(['bot-connectors',token],()=>api('/connectors'),{
-    refreshInterval:rows=>link||!compact&&rows?.installed.some(x=>x.authStatus==='waiting'||x.authStatus==='start')?4000:0,shouldRetryOnError:false})
+    refreshInterval:rows=>link||!compact&&rows?.installed?.some(x=>x.authStatus==='waiting'||x.authStatus==='start')?4000:0,shouldRetryOnError:false})
   const skills=useSWR<{id:string;prompt:string}[]>(compact?null:['bot-skills',token],()=>api('/skills'))
   const directory=data?.directory||{},installed=data?.installed||[]
   const app=directory[detail],custom=detail==='custom'
@@ -125,7 +125,7 @@ export function Marketplace({api,tr,token,pick,insert,template,mention,close,chi
       {preview&&visible.length>6&&<button onClick={()=>choose(key)}>{tr('查看全部','See all')} <ChevronRight size={14}/></button>}</div>
       <div className={s.grid}>{visible.slice(0,preview?6:undefined).map(id=>{
         const x=directory[id],ready=installed.some(r=>r.provider===id&&r.connected)
-        return <button key={id} onClick={()=>view(id)}><Tile item={x} id={id}/><span><b>{x.title}</b><small>{publicApps.includes(id)?tabs.public:data?.oauth.includes(id)?tabs.oauth:new URL(x.url).hostname}</small></span>
+        return <button key={id} onClick={()=>view(id)}><Tile item={x} id={id}/><span><b>{x.title}</b><small>{publicApps.includes(id)?tabs.public:data?.oauth?.includes(id)?tabs.oauth:new URL(x.url).hostname}</small></span>
           {ready?<Check size={16}/>:<Plus size={16}/>}</button>
       })}</div></div>
   }
@@ -155,7 +155,7 @@ export function Marketplace({api,tr,token,pick,insert,template,mention,close,chi
           <button key={key} aria-pressed={section===key} onClick={()=>choose(key)}>{name}</button>)}</div>
       </>}
       <div className={s.scroll} key={section+detail}>
-        {unavailable&&<button onClick={()=>void mutate()}>{tr('目录加载失败，重试','Reload catalog')}</button>}
+        {(unavailable||data&&!Array.isArray(data.installed))&&<button onClick={()=>void mutate()}>{tr('目录加载失败，重试','Reload catalog')}</button>}
         {review?<div className={s.detail}>
           <b>{review.reconnect?.title||title}</b>
           <div className={s.consent}>
@@ -179,7 +179,7 @@ export function Marketplace({api,tr,token,pick,insert,template,mention,close,chi
               <button className={s.dark} disabled={busy} onClick={()=>pick(x.id)}>{tr('在对话中使用','Use in chat')}<ArrowUpRight size={15}/></button></>:
               !x.authStatus&&<small>{tr('需要授权','Needs authorization')}</small>}
             {x.connected&&<ConnectionCheck api={api} tr={tr} path={'/connectors/'+x.id}/>}
-            {(x.oauth||data?.oauth.includes(x.provider))&&<button disabled={busy} onClick={()=>install(x)}>{tr('重新授权','Reconnect')}</button>}
+            {(x.oauth||data?.oauth?.includes(x.provider))&&<button disabled={busy} onClick={()=>install(x)}>{tr('重新授权','Reconnect')}</button>}
             <button disabled={busy} onClick={()=>void remove(x.id)}><Unplug size={14}/>{tr('移除连接','Remove connection')}</button>
           </div>)}
           {(app||custom)&&<>
@@ -191,7 +191,7 @@ export function Marketplace({api,tr,token,pick,insert,template,mention,close,chi
               <label>{tr('服务地址','Server URL')}<input type="url" placeholder="https://example.com/mcp" value={address} onChange={e=>setURL(e.target.value)}/></label>
             </>}
             <button className={s.dark} disabled={busy||!title.trim()||custom&&!address.startsWith('https://')||installed.some(x=>x.title===title.trim())}
-              onClick={()=>install()}>{busy?<LoaderCircle size={16}/>:data?.oauth.includes(detail)?tr('在浏览器中授权','Authorize in browser'):tr('连接并获取工具','Connect and discover tools')}</button>
+              onClick={()=>install()}>{busy?<LoaderCircle size={16}/>:data?.oauth?.includes(detail)?tr('在浏览器中授权','Authorize in browser'):tr('连接并获取工具','Connect and discover tools')}</button>
           </>}
           {link&&active?.authStatus==='waiting'&&!owned.includes(active)&&<small role="status">{authLabel.waiting}</small>}
           {link&&active?.authStatus!=='waiting'&&<a href={link} target="_blank" rel="noreferrer">{tr('继续在浏览器中授权','Continue in browser')} <ExternalLink size={15}/></a>}

@@ -675,7 +675,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
   const prefix=draft.slice(0,draft.length-draftText.length)
   const mention=/^@([a-z0-9-]*)$/i.exec(draftText)?.[1]
   const connectors=useSWR<ConnectorDirectory>(selectedApps.length||runs.some(x=>x.prompt?.includes('@mcp-'))?['bot-connectors',token]:null,()=>api('/connectors'))
-  const appName=(key:string)=>connectors.data?.installed.find(x=>x.id===key)?.title||
+  const appName=(key:string)=>connectors.data?.installed?.find(x=>x.id===key)?.title||
     (key.startsWith('mcp-')?'MCP · '+key.slice(-4):key)
   const displayPrompt=(prompt:string)=>prompt.replace(/@mcp-[0-9a-f]{18}(?=\s|$)/g,m=>'@'+appName(m.slice(1)))
   function attachApp(name:string){
@@ -1056,7 +1056,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
           if(!app){
             const multiple=installed.length>1
             suggest({key,native,filter:native?key:title,title,detail:native?'':multiple?key:installed[0]?.id||key,
-              connect,multiple,oauth:!!dir?.oauth.includes(key),prompt:draft,bot:id})
+              connect,multiple,oauth:!!dir?.oauth?.includes(key),prompt:draft,bot:id})
           }else if(connect){
             setMode('direct');write('@'+app+' ');requestAnimationFrame(()=>composer.current?.focus())
           }else{
