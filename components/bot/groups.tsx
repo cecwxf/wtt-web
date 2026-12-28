@@ -56,7 +56,7 @@ export function Groups({ tr, creating, onNew, onNewBot, bots, rooms, api, onRoom
         return
       }
       const result = await api<{id: string}>('/rooms', 'POST', {
-        name: name.trim(), members: ids, request_id: request.current.id,
+        name: name.trim(), members: selected, request_id: request.current.id,
       })
       if (mounted.current) onRoom(result.id)
     } catch (e) {

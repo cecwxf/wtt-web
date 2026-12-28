@@ -17,6 +17,9 @@ const sites: [RegExp, string][] = [
 ]
 export function browserRoute(prompt: string) {
   const text = prompt.trim()
+  // A shared specialist is an internal directory entry, not a web search.
+  if (/(?:共享|团队)\s*(?:bot|智能体)|\b(?:shared|team)\s+bots?\b/i.test(text)
+      && !/https?:\/\/|上网|联网|浏览器|\b(?:online|browser)\b/i.test(text)) return
   // A local checkpoint, file search or job lookup is not a web query.
   if (!/https?:\/\/|上网|联网|官网|浏览器|网站|\b(?:online|website|browser)\b/i.test(text) &&
     /压缩(?:当前)?(?:会话|上下文)|compact (?:this )?(?:session|context)|\b(?:background_shell|job_output|job_list|job_kill|mcp_call|mcp_list|parallel_analysis|parallel_write|parallel_project|local_read|local_write|grep|glob)\b/i.test(text)) return

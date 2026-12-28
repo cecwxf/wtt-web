@@ -691,7 +691,7 @@ function EditAudience({api,tr,item,options,done}:{api:Api;tr:Tr;item:Shared;opti
   }
   return <Group name={tr('更改共享范围','Change access')}>
     {audience&&<AudiencePicker tr={tr} options={options} value={audience} change={set} disabled={busy}/>}
-    <p>{tr('修改范围会重置管理角色和群聊连接，保留个人对话。已有团队资料不能直接公开。','Changing access resets managers and channel links but keeps private conversations. Existing team resources cannot be published publicly.')}</p>
+    <p>{tr('修改范围会重置管理角色和群聊连接，保留个人对话。改为仅自己还会关闭共享应用、云电脑和浏览器。已有团队资料不能直接公开。','Changing access resets managers and channel links but keeps chats. Only me also disables shared apps, cloud and browser access. Existing team resources cannot be published publicly.')}</p>
     <div className={s.actions}><button disabled={busy} onClick={()=>done(false)}>{tr('取消','Cancel')}</button>
       <button disabled={busy||!audience||!readyAudience(audience)} onClick={save}>{tr('保存范围','Save access')}</button></div>
     {error&&<p role="alert">{error}</p>}
