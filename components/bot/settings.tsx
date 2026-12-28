@@ -7,6 +7,7 @@ import type {SettingsPage} from '@/components/ui/wtt-settings-modal'
 import Face,{FacePicker} from './face'
 import {Mic,Paperclip,Plug,Square} from 'lucide-react'
 import Markdown from './markdown'
+import {VoiceMemo} from './voice-memo'
 import {TextAttachment} from './attachments'
 import {OnlineSpeech,microphoneError} from './online-speech'
 import {AppCatalog} from './apps'
@@ -396,6 +397,7 @@ function TeamThread({api,tr,token,share,apps,skills,modifiedEnter,enabled,connec
               <button disabled={busy} onClick={()=>void decide(m,'cancel')}>{tr('拒绝','Decline')}</button>
               <button disabled={busy} onClick={()=>void decide(m,'approve')}>{tr('允许一次','Allow once')}</button></div></>}
             {m.answer&&<Markdown text={m.answer}/>}
+            {m.answer&&m.status==='done'&&<VoiceMemo bot={'team-'+share.id} token={token} text={m.answer} tr={tr} blocked={!!phase}/>}
             {m.answer&&m.status==='done'&&<button className={shell.icon}
               aria-label={copied===m.id?tr('已复制回答','Answer copied'):tr('复制回答','Copy answer')}
               title={copied===m.id?tr('已复制回答','Answer copied'):tr('复制回答','Copy answer')}

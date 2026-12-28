@@ -1063,6 +1063,10 @@
 .previewAttachment {display:flex;align-items:center;gap:8px;min-width:0;max-width:100%;padding:7px;
   background:var(--field);border:1px solid var(--line);border-radius:6px;text-align:left}
 .previewAttachment span {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.memo { display:inline-flex;align-items:center;gap:2px;position:relative;max-width:100%; }
+.memo .icon { width:30px;height:30px; }
+.memoTranscript { min-width:180px;max-width:min(430px,75vw);max-height:30dvh;overflow:auto;
+  background:var(--field);border:1px solid var(--line);border-radius:8px;padding:10px; }
 .catalog {display:grid;gap:7px;min-width:0}
 .connectCard {display:grid;grid-template-columns:minmax(0,1fr) 28px;align-items:center;padding:4px 6px;background:var(--field);border:1px solid var(--line);border-radius:8px;margin:4px 6px}
 .connectCard .appRow {flex-wrap:wrap}

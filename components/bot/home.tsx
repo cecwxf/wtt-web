@@ -18,6 +18,7 @@ import BotWelcome from './welcome'
 import { ToolApprovalPanel } from '@/components/ui/tool-approval-panel'
 import MemoryPanel from './memory'
 import { useBotVoice } from './voice'
+import { VoiceMemo } from './voice-memo'
 import {anchor, AnswerActions, Conversations, BotSearch, type Change} from './actions'
 import dynamic from 'next/dynamic'
 import { getBotBridge, getDesktopBridge, isDesktop, type BotDeviceSettings } from '@/lib/desktop'
@@ -1649,6 +1650,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                         <Reply size={15}/>{tr('继续追问','Ask a follow-up')}
                       </button>}
                       <div className={s.utilities}>
+                        <VoiceMemo bot={id} token={token} text={r.answer} tr={tr} blocked={voice.active}/>
                         {icon(
                           tr('复制', 'Copy'),
                           <Copy />,

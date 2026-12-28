@@ -7,6 +7,7 @@ import { cleanSpeechText, getSpeechRuntime, type SpeechRuntimeEvent } from '@/li
 import { type Tr, type Run, type Api, active } from './model'
 import { withoutChatPassword } from './private-login'
 import { OnlineSpeech, microphoneError } from './online-speech'
+import { canSpeakOnline, spokenAudio } from './speech-output'
 import { getDesktopBridge } from '@/lib/desktop'
 import s from './bot.module.css'
 
@@ -24,6 +25,7 @@ export function useBotVoice(props:Props) {
   const [call,calling]=useState(false)
   const capture=useRef<OnlineSpeech>()
   const playback=useRef<AudioContext>()
+  const output=useRef<AbortController>()
   const [muted,mute]=useState(false)
   const [settings,configure]=useState(false)
   const [transcript,read]=useState(false)
@@ -62,6 +64,8 @@ export function useBotVoice(props:Props) {
     if(before==='speaking') stopAudio()
   }
   function stopAudio(){
+    output.current?.abort()
+    output.current=undefined
     if(playback.current){
       void playback.current.close()
       playback.current=undefined
@@ -73,18 +77,32 @@ export function useBotVoice(props:Props) {
   }
   async function say(answer:string){
     const synthesize=getDesktopBridge()?.synthesizeSpeech || window.wttBotWindow?.synthesizeSpeech
-    if(!synthesize){runtime().speak(answer,{...options,system:true});return}
+    const cloud=!options.voice&&!options.lang.startsWith('zh')&&canSpeakOnline(answer)
+    if(!synthesize&&!cloud){runtime().speak(answer,{...options,system:true});return}
     const ctx=playback.current=new AudioContext()
+    const request=output.current=new AbortController()
     const voice=voices.find(v=>v.voiceURI===options.voice)?.name||''
     try{
       await ctx.resume()
       const chars=Array.from(answer)
-      for(let offset=0;offset<chars.length;offset+=250){
+      let online=cloud
+      for(let offset=0;offset<chars.length;){
         if(playback.current!==ctx)return
-        const bytes=await synthesize(chars.slice(offset,offset+250).join(''),voice,options.rate)
+        const size=online?1200:250
+        let bytes:ArrayBuffer
+        try{
+          bytes=online?await (await spokenAudio(state.owner,callAccount.current?.token??latest.current.token,
+            chars.slice(offset,offset+size).join(''),'luna',request.signal)).arrayBuffer():
+            new Uint8Array(await synthesize!(chars.slice(offset,offset+size).join(''),voice,options.rate)).buffer
+        }catch(error){
+          if(!online||request.signal.aborted)throw error
+          if(synthesize){online=false;continue}
+          stopAudio();runtime().speak(chars.slice(offset).join(''),{...options,system:true});return
+        }
         if(playback.current!==ctx)return
         const source=ctx.createBufferSource()
-        source.buffer=await ctx.decodeAudioData(new Uint8Array(bytes).buffer)
+        source.buffer=await ctx.decodeAudioData(bytes)
+        if(online)source.playbackRate.value=options.rate
         if(playback.current!==ctx)return
         source.connect(ctx.destination)
         await new Promise<void>(resolve=>{
@@ -92,6 +110,7 @@ export function useBotVoice(props:Props) {
           ctx.onstatechange=()=>{if(ctx.state==='closed')resolve()}
           source.start()
         })
+        offset+=size
       }
       if(playback.current===ctx){ stopAudio();resume() }
     }catch(e){if(playback.current===ctx)fail(e)}
@@ -122,6 +141,7 @@ export function useBotVoice(props:Props) {
     if(chat&&!window.speechSynthesis&&!getDesktopBridge()?.synthesizeSpeech&&!window.wttBotWindow?.synthesizeSpeech)
       return fail(tr('当前环境不支持语音播放','Voice playback is unavailable'))
     latest.current.clearError()
+    window.dispatchEvent(new CustomEvent('wtt-bot-reply-audio'))
     state.generation++
     state.started=Date.now()
     state.owner=bot
