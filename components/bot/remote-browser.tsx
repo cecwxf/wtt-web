@@ -4,7 +4,9 @@ import type {Api,Tr} from './model'
 import s from './remote.module.css'
 
 type Frame={id?:string;image?:string;revision:number;remaining:number;origin?:string;taken:boolean;closed?:boolean;proposal?:{id:number;label:string;value:string}[]}
-export default function RemoteBrowser({api,root,tr,refresh,initial,start}:{
+type Revision={run:string;text:string}
+export default function RemoteBrowser({api,root,tr,refresh,initial,start,revision,accepted}:{
+  revision?:Revision;accepted?:(update:Revision)=>void
   api:Api;root:string;tr:Tr;refresh:()=>Promise<unknown>;initial?:string;start?:string
 }){
   const path=root+'/interactive'
@@ -78,6 +80,15 @@ export default function RemoteBrowser({api,root,tr,refresh,initial,start}:{
     tick()
     return ()=>{stop=true;clearTimeout(timer)}
   },[rid,path,api])
+  const submitted=useRef<Revision>()
+  useEffect(()=>{
+    if(!revision||revision.run!==rid||!frame||busy||running.current||submitted.current===revision)return
+    submitted.current=revision
+    write(revision.text)
+    preview(undefined)
+    accepted?.(revision)
+    void command('plan',{text:revision.text})
+  },[revision,rid,frame,busy,accepted])
   const manual=frame?.taken&&!edits
   return <div className={s.view}>
     {!rid?<form onSubmit={e=>{e.preventDefault();void command('open')}}>

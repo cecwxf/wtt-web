@@ -368,6 +368,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const [library,setLibrary]=useState(false)
   const [savingChannel,saveChannel]=useState('')
   const [refs,setRefs]=useState<Reference[]>([])
+  const [formUpdate,reviseForm]=useState<{run:string;text:string}>()
   const [remoteURL,setRemoteURL]=useState('')
   const [quotes,setQuotes]=useState<Record<string,Run['quote']>>({})
   const [searching,setSearching]=useState(false)
@@ -994,6 +995,12 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
       if(busy||reading||!draft.trim()||voice.active||includesSshPassword())return
       if(refs.length||quote||/^[\/@]/.test(draft.trimStart())||draft.length>12000)
         return warn(tr('请单独发送 12000 字以内的文字补充。','Send an update as plain text up to 12,000 characters.'))
+      if(last.action.interactive){
+        if(draft.length>1200)return warn(tr('表单要求限 1200 字','Use up to 1,200 characters for form edits'))
+        open('interactive')
+        reviseForm({run:last.id,text:draft})
+        return
+      }
       await act(async()=>{
         if(last.action.computer){
           const result=await getDesktopBridge()?.resident?.<{error?:string}>(id,'steer',{id:last.id,goal:draft})
@@ -1874,7 +1881,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                   rows={1}
                   ref={composer}
                   maxLength={execution==='cloud'?1207:undefined}
-                  placeholder={steering&&reviewingResult?tr('补充要求，Bot 将在结果返回后处理…','Update how Bot handles the result…'):
+                  placeholder={steering&&last?.action.interactive?tr('补充表单要求，先预览…','Preview form edits…'):steering&&reviewingResult?tr('补充要求，Bot 将在结果返回后处理…','Update how Bot handles the result…'):
                     controlling||steering?tr('补充当前任务…','Update current task…'):execution==='cloud'?tr('只读公开网页 · https://','Public pages only · https://'):b ? tr('发消息给 ', 'Message ') + b.name : ''}
                   value={draftText}
                   readOnly={voice.dictating}
@@ -2113,6 +2120,10 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
               onRoom={next => { visitRoom(next); void rooms.mutate() }} />}
             {panel==='computer'&&<Computer key={id} token={token} api={api} tr={tr} bot={id} refresh={refresh} initial={draft.replace(/^\/computer\s*/,'')}/>}
             {panel==='interactive'&&<RemoteBrowser key={id+remoteURL} api={api} tr={tr} root={root} refresh={refresh} start={remoteURL}
+              revision={formUpdate} accepted={update=>{
+                reviseForm(undefined)
+                if(draft===update.text){drafts.current.delete(id);write('')}
+              }}
               initial={runs.find(r=>r.action.interactive&&active(r.status))?.id}/>}
             {panel==='tasks' && <TaskBoard token={token} bots={bots} api={api} tr={tr} fail={fail} refresh={refresh}
               visit={job=>{

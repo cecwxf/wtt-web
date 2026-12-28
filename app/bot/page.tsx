@@ -4,7 +4,7 @@ import BotStandalone from '@/components/bot/standalone'
 export const metadata: Metadata = {
   title: 'WTT Bot',
   description: 'WTT Bot',
-  manifest: '/bot/manifest.webmanifest',
+  manifest: '/bot.webmanifest',
   appleWebApp: {capable:true,title:'WTT Bot',statusBarStyle:'default'},
 }
 

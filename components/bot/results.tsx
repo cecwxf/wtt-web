@@ -7,6 +7,7 @@ import {buildInitialStudioPrompt,buildFollowupStudioPrompt} from '@/lib/studio/p
 import type {StudioProject} from '@/lib/studio/types'
 import type {Api,Run,Routine,Tr} from './model'
 import Markdown from './markdown'
+import {PageExport} from './page-export'
 import s from './bot.module.css'
 
 type Page={id:string;title:string;run_id:string;routine_id?:string}
@@ -53,6 +54,7 @@ export function Pages({api,root,token,tr,source,routines,fail}:Props){
     </div>
     {detail.error?<p role="alert">{detail.error.message}</p>:detail.data&&<>
       <small>{new Date(detail.data.updated).toLocaleString()}</small>
+      <PageExport key={id+detail.data.updated} id={id} tr={tr} title={detail.data.title} answer={detail.data.answer}/>
       <Markdown text={detail.data.answer}/>
     </>}
   </>
