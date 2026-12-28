@@ -10,7 +10,7 @@ async function prepare(page: Page, dark: boolean, extraBot?: string) {
   }, { dark })
   await page.routeWebSocket('**', socket => socket.close())
   await page.route('**/api/auth/session', route => route.fulfill({ json: {
-    user: { name: 'Bot UI fixture' }, accessToken: 'bot-fixture-token', expires: '2099-01-01T00:00:00Z',
+    user: { name: 'Bot UI fixture' }, userId: 'fixture', accessToken: 'bot-fixture-token', expires: '2099-01-01T00:00:00Z',
   } }))
   await page.route('**/api/wtt/**', route => {
     const path = new URL(route.request().url()).pathname
@@ -32,6 +32,77 @@ async function prepare(page: Page, dark: boolean, extraBot?: string) {
     return route.fulfill({ json })
   })
 }
+
+test('App filters separate anonymous tools, sign-in and unavailable providers', async ({page})=>{
+  await prepare(page,false)
+  await page.setViewportSize({width:1100,height:740})
+  await page.route('**/bot/apps',r=>r.fulfill({json:[{id:'github',available:true},{id:'slack',available:false}]}))
+  await page.route('**/bot/connectors',r=>r.fulfill({json:{
+    installed:[],oauth:['canva'],directory:{
+      canva:{title:'Canva',url:'https://mcp.canva.com/mcp',category:'design'},
+      learn:{title:'Microsoft Learn',url:'https://learn.microsoft.com/api/mcp',category:'dev'}
+    }
+  }}))
+  await page.goto('/bot')
+  await page.getByRole('button',{name:'Connect apps',exact:true}).click()
+  const dialog=page.getByRole('dialog',{name:'Connect apps'})
+  await dialog.getByRole('button',{name:'No sign-in',exact:true}).click()
+  await expect(dialog.getByText('Microsoft Learn')).toBeVisible()
+  await expect(dialog.getByText('Canva')).toHaveCount(0)
+  await dialog.getByRole('button',{name:'Sign in',exact:true}).click()
+  await expect(dialog.getByText('Canva')).toBeVisible()
+  await expect(dialog.getByText('GitHub',{exact:true})).toBeVisible()
+  await expect(dialog.getByText('Slack',{exact:true})).toHaveCount(0)
+  await expect(dialog.getByText('Microsoft Learn')).toHaveCount(0)
+})
+
+test('Team Bot directory, pinned private thread, and revoked link', async ({page}, info) => {
+  await prepare(page, false)
+  await page.setViewportSize({width:1100,height:740})
+  const id='8ae52438-8924-4ca8-8862-ffb66cc14414'
+  const share={id,name:'Launch',avatar:47,team:'Design',mine:true,topic:'design',instructions:'Check release plans and prepare the launch notes.'}
+  let allowed=true
+  const prompts:string[]=[]
+  await page.route('**/bot/shared**', route=>{
+    const request=route.request(),path=new URL(request.url()).pathname
+    if(path.endsWith('/shared'))return route.fulfill({json:allowed?[share]:[]})
+    if(!allowed||!path.includes(id))return route.fulfill({status:404,json:{}})
+    if(path.endsWith('/manage'))return route.fulfill({json:{
+      role:'owner',instructions:share.instructions,members:[],entries:[],linked:['github'],grants:[]}})
+    if(request.method()==='POST')prompts.push(request.postDataJSON().prompt)
+    return route.fulfill({json:{messages:prompts.map((prompt,i)=>({id:String(i),prompt,status:'done',answer:'Ready to review.'}))}})
+  })
+  await page.goto('/bot')
+  const click=(name:string)=>page.getByRole('button',{name,exact:true}).click()
+  await click('Create and browse')
+  await page.getByRole('group',{name:'Create and browse'}).getByText('Browse Team Bots').click()
+  await page.getByRole('searchbox').fill('design')
+  await click('Add')
+  await page.screenshot({path:info.outputPath('directory.png')})
+  await page.getByRole('navigation').getByText('Launch').click()
+  await expect(page).toHaveURL(/team_bot=/)
+  await page.getByPlaceholder('Message Launch').fill('Is the release ready?')
+  await click('Send')
+  await expect(page.getByText('Ready to review.')).toBeVisible()
+  expect(prompts).toEqual(['Is the release ready?'])
+  await page.reload()
+  await expect(page.getByRole('navigation').getByText('Launch')).toBeVisible()
+  await click('Share')
+  await expect(page.getByText('Copy link')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await page.setViewportSize({width:360,height:740})
+  await expect(page.getByText('Ready to review.')).toBeVisible()
+  await page.screenshot({path:info.outputPath('private-mobile.png')})
+  await page.getByLabel('More',{exact:true}).selectOption('tasks')
+  await expect(page.getByPlaceholder('Task description')).toBeVisible()
+  await click('Chat')
+  await click('Remove from sidebar')
+  await expect(page.getByText('Ready to review.')).toBeVisible()
+  allowed=false
+  await page.reload()
+  await expect(page.getByText(/No access or no longer shared/)).toBeVisible()
+  await expect(page.getByText('Ready to review.')).toHaveCount(0)
+})
 
 for (const { width, height, dark } of [
   { width: 1440, height: 900, dark: true },
@@ -80,6 +151,7 @@ for (const { width, height, dark } of [
     await page.getByRole('button',{name:'More options Atlas'}).click()
     await expect(page.getByRole('dialog').getByText('Move to new group')).toBeVisible()
     await page.keyboard.press('Escape')
+    await page.getByRole('button',{name:'Create and browse',exact:true}).click()
     await page.getByRole('button',{name:'New Bot',exact:true}).click()
     const dialog=page.getByRole('dialog',{name:'Create new Bot'})
     await expect(dialog.getByRole('group',{name:'Shape'}).getByRole('button')).toHaveCount(13)

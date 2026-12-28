@@ -1,13 +1,15 @@
 import {useEffect,useRef,useState,type ReactNode} from 'react'
 import useSWR from 'swr'
-import {ArrowLeft,Bot,ChartNoAxesColumn,Check,ChevronDown,ChevronRight,Copy,Monitor,Settings,ShieldCheck,UserRound,Users,Vault,X} from 'lucide-react'
+import {ArrowLeft,ArrowUp,Bot,ChartNoAxesColumn,Check,ChevronDown,ChevronRight,Copy,LockKeyhole,Monitor,Plus,Search,Settings,Share2,ShieldCheck,UserRound,Users,Vault,X} from 'lucide-react'
 import {getBotBridge,getDesktopBridge,type BotDeviceSettings} from '@/lib/desktop'
 import {wttApi} from '@/lib/api/wtt-client'
 import type {SettingsPage} from '@/components/ui/wtt-settings-modal'
 import Face from './face'
 import {TeamBrowser,TeamReview,type BrowserState,type Operation} from './team-work'
 import type {Api,Profile,Summary,Tr} from './model'
-import {accents,type Preferences} from './preferences'
+import {accents,sendsMessage,type Preferences} from './preferences'
+import {ActionMenu} from './navigation'
+import shell from './bot.module.css'
 import s from './settings.module.css'
 import dynamic from 'next/dynamic'
 const Terminal=dynamic(()=>import('@/components/ui/agent-terminal-modal').then(m=>m.AgentTerminalPane),{ssr:false})
@@ -15,6 +17,7 @@ const Terminal=dynamic(()=>import('@/components/ui/agent-terminal-modal').then(m
 export type Section='general'|'account'|'usage'|'bot'|'devices'|'permissions'|'vault'|'invite'|'shared'
 type Panel='settings'|'new'|'apps'|'memories'|'routines'|'skills'|'template'|'computer'|'hosts'|'tasks'
 type Props={
+  visitTeam:(key?:string)=>void; teamDisabled:boolean; inviteTopic:string
   start:Section; tr:Tr; prefs:Preferences; update:(v:Partial<Preferences>)=>void
   api:Api; token:string; user:string; email?:string|null; paid:boolean; bots:Summary[]; bot?:Profile
   ask:boolean; access:(ask:boolean)=>void; close:()=>void; panel:(p:Panel)=>void
@@ -87,7 +90,7 @@ function Connections({api,tr,token,panel,account}:Props){
 }
 
 type Target={id:string;name:string}
-function Invitations({tr,api,token,bot,panel}:Props){
+function Invitations({tr,api,token,bot,panel,inviteTopic}:Props){
   const [sent,show]=useState<{team:string;code:string;expires:string;pendingId?:string}>()
   const {data,error,mutate}=useSWR<{teams:Target[];pending:(Target&{expires:string})[]}>(['bot-invites',token],()=>api('/invitations'),
     {refreshInterval:sent?30000:0,refreshWhenHidden:false})
@@ -96,14 +99,14 @@ function Invitations({tr,api,token,bot,panel}:Props){
   const [name,rename]=useState('')
   const [creator,setCreator]=useState('')
   const [revoking,confirmRevoke]=useState('')
-  const [team,choose]=useState('')
+  const [team,choose]=useState(inviteTopic)
   const [code,enter]=useState('')
   const [preview,view]=useState<{name:string;agents:Target[]}>()
   const [agent,select]=useState('')
   const [busy,wait]=useState(false)
   const [msg,tell]=useState('')
   const [copied,copy]=useState(false)
-  const target=data?.teams.find(t=>t.id===team)||data?.teams[0]
+  const target=team?data?.teams.find(t=>t.id===team):data?.teams[0]
   const agents=directory.data?.agents||[]
   const owner=agents.find(a=>a.id===creator)||agents[0]
   useEffect(()=>{
@@ -274,9 +277,9 @@ function CloudComputer({api,token,bot,tr,paid}:Props){
   </Group>
 }
 
-type Shared={id:string;name:string;avatar:number;team:string;instructions:string;mine:boolean;topic:string;bot?:string}
+export type Shared={id:string;name:string;avatar:number;team:string;instructions:string;mine:boolean;topic:string;bot?:string}
 type TeamTurn={id:string;prompt:string;answer:string;status:string;created:string}
-function TeamThread({api,tr,token,share,apps,skills}:{api:Api;tr:Tr;token:string;share:Shared;apps:string[];skills:TeamData['entries']}){
+function TeamThread({api,tr,token,share,apps,skills,modifiedEnter}:{api:Api;tr:Tr;token:string;share:Shared;apps:string[];skills:TeamData['entries'];modifiedEnter:boolean}){
   const path='/shared/'+share.id+'/messages'
   const [draft,type]=useState('')
   const [busy,wait]=useState(false)
@@ -312,25 +315,28 @@ function TeamThread({api,tr,token,share,apps,skills}:{api:Api;tr:Tr;token:string
     }catch{warn(true)}finally{wait(false)}
   }
   if(thread.error)return <Group><LinkRow label={tr('暂时无法访问，重试','Team Bot unavailable. Retry')} go={()=>void thread.mutate()}/></Group>
-  return <Group name={tr('仅自己可见 · 文本对话','Private · Text chat')}>
+  return <div className={s.conversation}>
     <div className={s.thread} role="log">
       {(older?.more??thread.data?.more)&&<button disabled={busy} onClick={earlier}>{tr('更早的消息','Earlier messages')}</button>}
-      {!messages.length&&<p>{share.instructions}</p>}
+      {!messages.length&&thread.data&&<div className={s.greeting}><Face index={share.avatar} size={48}/><b>{share.name}</b><p>{share.instructions}</p></div>}
       {messages.map(m=><div key={m.id}><div className={s.question}>{m.prompt}</div>
         <div>{m.status==='pending'?tr('思考中…','Thinking…'):m.status==='failed'?tr('回复失败，请重试','Reply failed. Please retry.'):m.answer}</div></div>)}
       <div ref={bottom}/>
     </div>
+    <div className={s.writeBox}>
     {(skills.length>0||skill)&&<Choice label="Skill" disabled={busy} value={skill}
       items={[[ '',tr('不使用','None')],...skills.map(e=>[e.id,e.body.slice(0,48)] as [string,string])]} change={select}/>}
     {(apps.length>0||provider)&&<Choice label={tr('本次查询','Search with')} disabled={busy} value={provider}
       items={[[ '',tr('不使用应用','No app')],...apps.map(a=>[a,a==='learn'?'Microsoft Learn · MCP':
         a.startsWith('mine:')?appTitle(a.slice(5))+tr(' · 个人',' · Personal'):appTitle(a)+tr(' · 共享',' · Shared')] as [string,string])]} change={setProvider}/>}
     {provider&&<p>{apps.includes(provider)?tr('仅搜索词发送给所选应用，结果交给模型回答。','Only the search terms go to the app. Results go to the model.'):tr('共享已停止，请重新选择。','Sharing stopped. Select again.')}</p>}
-    <textarea className={s.entry} value={draft} maxLength={provider?250:16000} placeholder={provider?tr('搜索词','Search terms'):tr('发送消息','Message')} disabled={busy}
-      onChange={e=>type(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();void send()}}}/>
-    <div className={s.actions}><button disabled={busy||!draft.trim()||last?.status==='pending'||!!provider&&(!apps.includes(provider)||draft.length>250)} onClick={send}>{tr('发送','Send')}</button></div>
+    <div className={s.sendRow}>
+      <textarea value={draft} rows={2} maxLength={provider?250:16000} placeholder={provider?tr('搜索词','Search terms'):tr('发消息给 ','Message ')+share.name} disabled={busy}
+        onChange={e=>type(e.target.value)} onKeyDown={e=>{if(sendsMessage(e,modifiedEnter)){e.preventDefault();void send()}}}/>
+      <button aria-label={tr('发送','Send')} disabled={busy||!draft.trim()||last?.status==='pending'||!!provider&&(!apps.includes(provider)||draft.length>250)} onClick={send}><ArrowUp size={18}/></button>
+    </div></div>
     {error&&<p role="alert">{tr('请求失败，请重试','Request failed. Try again.')}</p>}
-  </Group>
+  </div>
 }
 const appTitle=(id:string)=>({github:'GitHub',slack:'Slack',linear:'Linear',notion:'Notion','google-drive':'Google Drive','google-calendar':'Google Calendar'} as Record<string,string>)[id]||id
 type TeamData={
@@ -340,7 +346,7 @@ type TeamData={
   members:{id:string;name:string;role:string}[]
   entries:{id:string;kind:string;body:string;state:string;by:string;mine:boolean}[]
 }
-function TeamSpace({tr,api,token,share}:{tr:Tr;api:Api;token:string;share:Shared}){
+function TeamSpace({tr,api,token,share,modifiedEnter}:{tr:Tr;api:Api;token:string;share:Shared;modifiedEnter:boolean}){
   const path='/shared/'+share.id+'/manage'
   const {data,mutate,error}=useSWR<TeamData>(['team-data',token,path],()=>api(path),{refreshInterval:30000})
   const [tab,view]=useState('chat')
@@ -367,6 +373,8 @@ function TeamSpace({tr,api,token,share}:{tr:Tr;api:Api;token:string;share:Shared
   const knowledge=tab==='knowledge'
   const tools=tab==='tools'
   const entries=data.entries.filter(e=>tools?['skill','mcp'].includes(e.kind):e.kind===(knowledge?'knowledge':'task'))
+    .sort((a,b)=>Number(b.state==='pending')-Number(a.state==='pending'))
+  const pending=data.entries.filter(e=>e.kind==='knowledge'&&e.state==='pending').length
   const learn=data.entries.some(e=>e.kind==='mcp')
   async function extract(file:File){
     if(file.size>4*1024*1024)return warn(true)
@@ -380,15 +388,23 @@ function TeamSpace({tr,api,token,share}:{tr:Tr;api:Api;token:string;share:Shared
   function action(label:string,op:string,id:string){
     return <button disabled={busy} onClick={()=>void change(op,id)}>{label}</button>
   }
+  const tabs=[['chat',tr('对话','Chat')],['knowledge',tr('知识','Knowledge')+(pending?' · '+pending:'')],['tasks',tr('任务','Tasks')],
+    ['tools',tr('技能与工具','Skills & tools')],['browser',tr('浏览器','Browser')],['review',tr('审批','Review')],
+    ...(admin?[['apps',tr('应用权限','App access')],['members',tr('管理','Manage')]]:[])]
+  function switchTab(id:string){
+    if(!id||id===tab)return
+    view(id);type('');set('');warn(false);void mutate()
+  }
   return <>
     <div className={s.teamNav}>
-      {[['chat',tr('对话','Chat')],['knowledge',tr('知识','Knowledge')],['tasks',tr('任务','Tasks')],
-        ['tools',tr('技能与工具','Skills & tools')],['browser',tr('浏览器','Browser')],['review',tr('审批','Review')],
-        ...(admin?[['apps',tr('应用权限','App access')],['members',tr('管理','Manage')]]:[])].map(([id,label])=>
-          <button key={id} aria-pressed={tab===id} disabled={busy} onClick={()=>{view(id);type('');set('');warn(false);void mutate()}}>{label}</button>)}
+      {tabs.map(([id,label])=><button key={id} aria-pressed={tab===id} disabled={busy} onClick={()=>switchTab(id)}>{label}</button>)}
+      <select aria-label={tr('更多','More')} disabled={busy} value={tabs.slice(2).some(([id])=>id===tab)?tab:''} onChange={e=>switchTab(e.target.value)}>
+        <option disabled value="">{tr('更多','More')}</option>
+        {tabs.slice(2).map(([id,label])=><option key={id} value={id}>{label}</option>)}
+      </select>
     </div>
     {failed&&<p role="alert">{tr('操作未完成，请检查权限和内容后重试。','Not saved. Check permissions and retry.')}</p>}
-    <div hidden={tab!=='chat'}><TeamThread api={api} tr={tr} token={token} share={{...share,instructions:data.instructions}}
+    <div className={s.talk} hidden={tab!=='chat'}><TeamThread api={api} tr={tr} token={token} modifiedEnter={modifiedEnter} share={{...share,instructions:data.instructions}}
       skills={data.entries.filter(e=>e.kind==='skill'&&e.state!=='pending')}
       apps={[...data.linked.map(a=>'mine:'+a),...(learn?['learn']:[]),...data.grants.filter(g=>g.enabled).map(g=>g.id)]}/></div>
     {tab==='browser'&&<TeamBrowser api={api} tr={tr} id={share.id} browser={data.browser} owner={owner} members={data.members} refresh={mutate}/>}
@@ -407,7 +423,8 @@ function TeamSpace({tr,api,token,share}:{tr:Tr;api:Api;token:string;share:Shared
         <button disabled={busy||!draft.trim()} onClick={()=>change(tools?'skill':knowledge?'suggest':'task','',draft)}>
           {tools&&admin?tr('发布技能','Publish skill'):knowledge||tools?admin?tr('发布知识','Publish'):tr('提交审核','Submit for review'):tr('新建任务','Create task')}</button>
       </div>
-      {entries.map(e=><div className={s.note} key={e.id}>
+      {entries.map((e,i)=><div className={s.note} key={e.id}>
+        {knowledge&&(i===0||entries[i-1].state!==e.state)&&<b>{e.state==='pending'?tr('待审核','To review'):tr('最近学到','Recently learned')}</b>}
         <small>{e.kind==='mcp'?'MCP · ':''}{e.state==='managers'?tr('仅管理员','Managers only'):states[e.state]} · {e.by}</small><div>{e.body}</div>
         <div className={s.actions}>
           {admin&&tools&&e.state!=='pending'&&<button disabled={busy} onClick={()=>change('scope',e.id,e.state==='approved'?'managers':'approved')}>
@@ -441,52 +458,115 @@ function TeamSpace({tr,api,token,share}:{tr:Tr;api:Api;token:string;share:Shared
     </Group>}
   </>
 }
-function TeamBots({tr,token,api,bot,bots,invite}:Props&{invite:()=>void}){
+type TeamViewProps=Pick<Props,'api'|'token'|'tr'|'bots'> & {
+  initial:string;selected?:string;toggle:ReactNode;modifiedEnter:boolean
+  pins:string[];pin:(id:string)=>void;visit:(key?:string)=>void;back:()=>void;invite:(topic?:string)=>void
+}
+
+export function TeamView({api,tr,token,bots,initial,selected,toggle,pins,pin,invite,visit,back,modifiedEnter}:TeamViewProps){
   const catalog=useSWR<Shared[]>(['shared',token],()=>api('/shared'))
-  const teams=useSWR<{teams:{id:string;name:string;private:boolean}[]}>(['shared-teams',token],()=>api('/invitations'))
+  const editing=initial==='publish'
+  const teams=useSWR<{teams:{id:string;name:string;private:boolean}[]}>(editing?['bot-invites',token]:null,()=>api('/invitations'))
   const options=teams.data?.teams.filter(t=>t.private)||[]
-  const [active,pick]=useState('')
-  const [editing,edit]=useState(false)
-  const [id,select]=useState(bot?.id||bots[0]?.id||'')
+  const [source,select]=useState(selected||'')
   const [topic,choose]=useState('')
   const [instructions,type]=useState('')
   const [confirm,ask]=useState(false)
-  const [error,warn]=useState(false)
+  const [notice,tell]=useState('')
   const [busy,wait]=useState(false)
-  const current=catalog.data?.find(x=>x.id===active)
+  const [filter,search]=useState('')
+  const [scope,narrow]=useState('all')
+  const current=catalog.data?.find(x=>x.id===initial)
+  const added=pins.includes(initial)
   const team=topic||options[0]?.id
-  const exists=!active&&catalog.data?.some(x=>x.topic===team&&x.bot===id)
-  function reset(){pick('');edit(false);ask(false);type('');warn(false)}
-  async function save(remove=false){
-    if(busy)return
-    wait(true);warn(false)
+  const id=source||bots[0]?.id
+  const exists=catalog.data?.find(x=>x.topic===team&&x.bot===id)
+  const list=catalog.data?.filter(x=>(scope==='all'||(scope==='mine'?x.mine:pins.includes(x.id)))&&
+    [x.name,x.team,x.instructions].some(v=>v.toLowerCase().includes(filter.trim().toLowerCase())))
+  async function publish(){
+    if(busy||!team||!id||!instructions.trim()||exists)return
+    wait(true);tell('')
     try{
-      const result=await api<{id:string}>(remove?'/shared/'+active+'/revoke':'/shared','POST',remove?{}:{bot:id,topic:team,instructions})
+      const result=await api<{id:string}>('/shared','POST',{bot:id,topic:team,instructions})
       await catalog.mutate()
-      reset();if(!remove)pick(result.id)
-    }catch{warn(true)}finally{wait(false)}
+      if(!pins.includes(result.id))pin(result.id)
+      visit(result.id)
+    }catch{tell(tr('发布失败，请重试','Could not publish. Try again.'))}finally{wait(false)}
   }
-  if(catalog.error||teams.error)return <Group><LinkRow label={tr('加载失败，重试','Failed to load. Retry')} go={()=>{void catalog.mutate();void teams.mutate()}}/></Group>
+  async function revoke(){
+    if(!current?.mine||busy||!confirm)return
+    wait(true);tell('')
+    try{
+      await api('/shared/'+current.id+'/revoke','POST',{})
+      if(added)pin(initial)
+      await catalog.mutate(rows=>rows?.filter(row=>row.id!==current.id))
+      visit()
+    }catch{tell(tr('未能停止共享','Could not stop sharing'))}finally{wait(false)}
+  }
+  async function copy(){
+    try{
+      const url=new URL('/bot',location.origin)
+      url.searchParams.set('team_bot',initial)
+      await navigator.clipboard.writeText(url.href)
+      tell(tr('已复制链接，仅限团队成员','Link copied. Team members only.'))
+    }catch{tell(tr('未能复制链接','Could not copy link'))}
+  }
+  const publishLabel=tr('分享到团队','Share with team')
+  const addLabel=added?tr('从侧栏移除','Remove from sidebar'):tr('添加到侧栏','Add to sidebar')
+  const browse=tr('浏览团队 Bot','Browse Team Bots')
   return <>
-    {(editing||active)&&<button type="button" className={s.returnLink} onClick={reset}><ArrowLeft size={16}/>{tr('全部团队 Bot','All Team Bots')}</button>}
-    {editing?<Group name={tr('发布到私有团队','Publish to a private team')}>
-      <Choice label="Bot" value={id} disabled={!!active||busy} change={select} items={bots.map(x=>[x.id,x.name])}/>
-      <Choice label={tr('团队','Team')} value={team||''} disabled={!!active||busy} change={choose} items={options.map(t=>[t.id,t.name])}/>
-      <p>{tr('仅共享名称、头像、模型和以下指令。不会共享私人对话、记忆、保险库或设备。','Only name, avatar, model and these instructions are shared. Personal chats, memories, vault and devices stay private.')}</p>
-      <textarea className={s.entry} maxLength={4000} placeholder={tr('团队指令','Team instructions')} value={instructions} onChange={e=>type(e.target.value)}/>
-      <div className={s.actions}><button onClick={()=>save()} disabled={busy||!team||!id||!instructions.trim()||exists}>
-        {exists?tr('已共享','Already shared'):active?tr('更新','Update'):tr('发布','Publish')}</button></div>
-    </Group>:current?<><Group><Row label={<><Face index={current.avatar} size={25}/>{current.name}</>}><small>{current.team}</small></Row>
-      {current.mine&&<div className={s.actions}>{confirm?<><button onClick={()=>ask(false)}>{tr('取消','Cancel')}</button>
-        <button disabled={busy} onClick={()=>save(true)}>{tr('确认撤销并删除所有团队对话','Revoke and delete all team chats')}</button></>:<>
-        <button onClick={()=>ask(true)}>{tr('撤销共享','Stop sharing')}</button></>}</div>}</Group>
-      <TeamSpace key={current.id} api={api} tr={tr} token={token} share={current}/></>:<Group>
-        {catalog.data?.map(x=><LinkRow key={x.id} label={<><Face index={x.avatar} size={24}/>{x.name}</>} detail={x.team} go={()=>pick(x.id)}/>)}
-        {catalog.data&&!catalog.data.length&&<p>{tr('暂无团队 Bot','No Team Bots yet')}</p>}
-        {!!options.length&&!!bots.length&&<LinkRow label={tr('共享 Bot','Share Bot')} go={()=>edit(true)}/>}
-        <LinkRow label={tr('邀请队友','Invite teammates')} go={invite}/>
-      </Group>}
-    {error&&<p role="alert">{tr('更新失败，请重试','Update failed. Try again.')}</p>}
+    <header>
+      {toggle}
+      <button className={shell.icon} disabled={busy} aria-label={tr('返回','Back')} onClick={()=>initial?visit():back()}><ArrowLeft/></button>
+      {current?<div className={s.teamTitle}>
+        <Face index={current.avatar} size={30}/><span><b>{current.name}</b><small>{current.team} · {tr('私聊','Private chat')}</small></span>
+      </div>:<strong>{editing?publishLabel:browse}</strong>}
+      {current&&<><button className={shell.icon} title={addLabel} aria-label={addLabel} aria-pressed={added} onClick={()=>pin(initial)}>{added?<Check/>:<Plus/>}</button>
+        <ActionMenu label={tr('分享','Share')} trigger={<Share2/>}>{close=><>
+          <button disabled><LockKeyhole size={15}/>{tr('仅限 ','Only ')}{current.team}</button>
+          <button onClick={()=>{close();void copy()}}><Copy size={15}/>{tr('复制链接','Copy link')}</button>
+          {current.mine&&<button onClick={()=>{close();invite(current.topic)}}><Users size={15}/>{tr('邀请队友','Invite teammates')}</button>}
+          {current.mine&&<button onClick={()=>{close();ask(true)}}><X size={15}/>{tr('停止共享','Stop sharing')}</button>}
+        </>}</ActionMenu></>}
+    </header>
+    <div className={s.teamBody}>
+      {notice&&<div className={s.actions} role="status"><span>{notice}</span><button aria-label={tr('关闭','Close')} onClick={()=>tell('')}><X size={14}/></button></div>}
+      {confirm&&current?.mine&&<div className={s.actions}>
+        <span>{tr('停止共享将删除所有人的团队 Bot 对话，无法撤销。','Stopping sharing permanently deletes every member’s chats with this Team Bot.')}</span>
+        <button disabled={busy} onClick={()=>ask(false)}>{tr('取消','Cancel')}</button>
+        <button disabled={busy} onClick={revoke}>{tr('确认删除对话并停止共享','Delete chats and stop sharing')}</button>
+      </div>}
+      {catalog.error||teams.error?<LinkRow label={tr('加载失败，重试','Failed to load. Retry')} go={()=>{void catalog.mutate();if(editing)void teams.mutate()}}/>:
+        !catalog.data||editing&&!teams.data?<p role="status">{tr('加载中…','Loading…')}</p>:
+        editing?<Group name={tr('发布到私有团队','Publish to a private team')}>
+          {options.length&&bots.length?<><Choice label="Bot" value={id} disabled={busy} change={select} items={bots.map(x=>[x.id,x.name])}/>
+            <Choice label={tr('团队','Team')} value={team||''} disabled={busy} change={choose} items={options.map(t=>[t.id,t.name])}/>
+            {exists?<LinkRow label={tr('已共享，查看团队 Bot','Already shared. Open Team Bot')} go={()=>visit(exists.id)}/>:<>
+              <p>{tr('成员可见名称、头像、模型和以下指令。私人对话、记忆、保险库和设备不会共享。','Members see the name, avatar, model and instructions below. Personal chats, memory, vault and devices stay private.')}</p>
+              <textarea className={s.entry} maxLength={4000} placeholder={tr('这个 Bot 为团队做什么？','What does this Bot do for the team?')} value={instructions} onChange={e=>type(e.target.value)}/>
+              <div className={s.actions}><button disabled={busy||!instructions.trim()} onClick={publish}>{tr('发布','Publish')}</button></div>
+            </>}
+          </>:!bots.length?<p>{tr('请先创建一个 Bot','Create a Bot first')}</p>:<LinkRow label={tr('新建私有团队','New private team')} go={()=>invite()}/>}
+        </Group>:current?<TeamSpace api={api} tr={tr} token={token} share={current} modifiedEnter={modifiedEnter}/>:
+        initial?<LinkRow label={tr('无权访问或已停止共享，返回目录','No access or no longer shared. Browse Team Bots')} go={()=>visit()}/>:
+        <>
+          <div className={s.directoryBar}>
+            <label><Search size={16}/><input type="search" placeholder={tr('搜索 Bot、团队或职责','Search Bots, teams or tasks')} value={filter} onChange={e=>search(e.target.value)}/></label>
+            <button onClick={()=>visit('publish')}><Plus size={16}/>{publishLabel}</button>
+          </div>
+          <div className={s.teamNav}>
+            {[['all',tr('全部','All')],['added',tr('已添加','Added')],['mine',tr('我共享的','Shared by me')]].map(([k,label])=>
+              <button key={k} aria-pressed={scope===k} onClick={()=>narrow(k)}>{label}</button>)}
+            <button onClick={()=>invite()}>{tr('邀请队友','Invite teammates')}</button>
+          </div>
+          {!list?.length&&<p>{catalog.data.length?tr('没有匹配的 Bot','No matching Bots'):tr('暂无团队 Bot','No Team Bots yet')}</p>}
+          {list?.map(item=><div className={s.teamItem} key={item.id}>
+            <button onClick={()=>visit(item.id)}><Face index={item.avatar} size={36}/><span><b>{item.name}</b>
+              <small>{item.team}{item.mine?tr(' · 所有者',' · Owner'):''}</small><span>{item.instructions}</span></span></button>
+            <button aria-pressed={pins.includes(item.id)} onClick={()=>pin(item.id)}>{pins.includes(item.id)?tr('移除','Remove'):tr('添加','Add')}</button>
+          </div>)}
+        </>}
+    </div>
   </>
 }
 
@@ -651,7 +731,11 @@ export default function BotSettings(props:Props){
         </>}
         {page==='vault'&&<Connections {...props}/>}
         {page==='invite'&&<Invitations {...props}/>}
-        {page==='shared'&&<TeamBots {...props} invite={()=>set('invite')}/>}
+        {page==='shared'&&<Group>
+          <button className={s.link} disabled={props.teamDisabled} onClick={()=>props.visitTeam()}><Bot size={17}/><span>{tr('浏览团队 Bot','Browse Team Bots')}</span><ChevronRight size={16}/></button>
+          <button className={s.link} disabled={props.teamDisabled} onClick={()=>props.visitTeam('publish')}><Share2 size={17}/><span>{tr('分享到团队','Share with team')}</span><ChevronRight size={16}/></button>
+          <LinkRow label={tr('邀请队友','Invite teammates')} go={()=>set('invite')}/>
+        </Group>}
         </>}
       </div>
       <button type="button" className={s.close} aria-label={tr('关闭对话框','Close dialog')} onClick={close}><X size={19}/></button>

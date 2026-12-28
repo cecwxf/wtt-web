@@ -58,8 +58,46 @@
 .note{padding:14px 0 4px;overflow-wrap:anywhere}
 .note small{color:var(--quiet)}
 .note>div:first-of-type{white-space:pre-wrap;max-height:200px;overflow:auto;margin-top:6px}
-.thread {max-height:36vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:14px 0;line-height:1.55}
-.thread .question {width:fit-content;max-width:88%;margin:14px 0 12px auto;padding:8px 13px;border-radius:15px;background:var(--bg)}
+.teamTitle {display:flex;flex:1;justify-content:center;align-items:center;gap:9px}
+.teamTitle b,.teamTitle small,.teamItem b,.teamItem small {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.teamBody {display:flex;flex-direction:column;flex:1;min-height:0;overflow:auto;container-type:inline-size;padding:16px max(16px,calc((100% - 780px)/2)) max(16px,env(safe-area-inset-bottom));font-size:14px}
+.teamBody>*:not(.talk) {flex:none}
+.teamBody h3 {margin:8px 0 14px;font-weight:500}
+.teamBody .teamNav {flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin;padding:0 0 12px}
+.teamBody .teamNav button {flex:none;font-size:13px}
+.teamBody .teamNav button[aria-pressed=true] {border-radius:18px}
+.teamNav select {display:none}
+@container (max-width:730px) {
+  .teamNav:has(select) button:nth-of-type(n+3) {display:none}
+  .teamNav select {display:block;max-width:42%;background:var(--field);color:var(--ink);padding:4px;border-radius:14px;font-size:13px}
+  .teamBody .teamNav:not(:has(select)) {flex-wrap:wrap}
+}
+.teamBody>p {color:var(--quiet);text-align:center;margin:48px 0}
+.directoryBar,.directoryBar label,.directoryBar button,.teamItem,.teamItem button:first-child {display:flex;align-items:center;gap:10px}
+.directoryBar {margin:4px 0 18px;flex-wrap:wrap}
+.directoryBar label {background:var(--select);color:var(--quiet);border-radius:24px;padding:10px 15px;flex:1 1 170px}
+.directoryBar input {flex:1;background:none;color:var(--ink);font:inherit}
+.directoryBar button,.teamItem button:last-child {border-radius:22px;font-weight:500;padding:8px 14px;font-size:13px;background:var(--ink);color:var(--bg)}
+.teamItem {border-top:1px solid var(--line);padding:14px 0;gap:16px}
+.teamItem button:first-child {flex:1;text-align:left;gap:14px}
+.teamItem button:first-child:hover b {text-decoration:underline}
+.teamItem button:first-child>span:last-child {flex:1;display:grid;gap:3px}
+.teamItem button:first-child span span {display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;line-height:1.45}
+.teamItem button:last-child {flex:none}
+.teamItem button[aria-pressed=true] {color:var(--quiet);background:var(--select)}
+.teamItem button:last-child:hover,.directoryBar button:hover {opacity:.8}
+.talk:not([hidden]),.conversation {display:flex;flex-direction:column;flex:1;min-height:180px}
+.thread {flex:1;min-height:90px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:10px 6px 16px;line-height:1.6;font-size:15px}
+.thread .question {width:fit-content;max-width:88%;margin:20px 0 14px auto;padding:9px 15px;border-radius:18px;background:var(--select)}
+.greeting {display:grid;justify-items:center;gap:10px;margin:clamp(12px,10vh,100px) auto 0;max-width:510px;text-align:center}
+.greeting b {font-size:20px}
+.greeting p,.writeBox p {color:var(--quiet);font-size:13px}
+.writeBox {border:1px solid var(--line);border-radius:22px;padding:8px 12px;background:var(--field);box-shadow:0 2px 8px #00000008}
+.writeBox .row {min-height:34px;padding:1px 6px;font-size:13px}
+.sendRow {display:flex;align-items:flex-end;gap:6px}
+.sendRow textarea {flex:1;resize:none;background:none;font:inherit;color:inherit;padding:8px 4px;line-height:1.5}
+.sendRow button {display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:50%;background:var(--ink);color:var(--bg)}
+.teamBody [role=alert] {color:#d74e4e;padding:6px}
 .group .entry {display:block;box-sizing:border-box;width:100%;resize:vertical;min-height:88px;padding:12px;border-radius:10px;background:var(--bg);color:inherit;font:inherit;border:1px solid var(--line)}
 .content button.returnLink {display:flex;align-items:center;gap:8px;padding:0 0 16px;color:var(--quiet)}
 .row input.code{width:62%;padding:7px 10px;border-radius:8px;font:inherit;background:var(--bg);color:inherit;border:1px solid var(--line)}

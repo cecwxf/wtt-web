@@ -16,6 +16,8 @@ export type ConnectorDirectory={directory:Record<string,Listing>;installed:Insta
 type Props={api:Api;tr:Tr;token:string;draft?:string;pick:(id:string)=>void;insert?:(prompt:string)=>void;template?:()=>void;mention?:string;close?:()=>void;children?:(section:string,query:string)=>ReactNode}
 const colors=['#007e80','#3165bd','#ae422e','#975129','#2b7251','#98528c','#565ab3']
 const icons:Record<string,typeof Globe>={work:Blocks,dev:Code2,design:Palette,data:Database,business:Users,research:BookOpen}
+// Only list services that expose a usable tool catalog without credentials.
+const publicApps=['learn','cloudflare-docs','deepwiki','draw-io','excalidraw','svelte','context7']
 function Tile({item,id}:{item:Listing;id:string}){
   const Icon=icons[item.category]||Globe
   return <Brand id={id}><i style={{background:colors[item.title.charCodeAt(0)%colors.length]}}><Icon size={19}/></i></Brand>
@@ -48,6 +50,7 @@ export function Marketplace({api,tr,token,pick,insert,template,mention,close,chi
   const mine=installed.filter(x=>matches(x.title+' '+x.provider+' '+keywords(x.provider)+' '+x.tools.join(' ')))
   const local=getBotBridge()
   const tabs:Record<string,string>={all:tr('全部','All'),installed:tr('你的插件','Your plugins'),
+    public:tr('免登录','No sign-in'),oauth:tr('登录授权','Sign in'),
     ...(local?.localDsh?{device:tr('这台电脑','This computer')}:{}),
     work:tr('效率','Productivity'),communication:tr('通信','Communication'),design:tr('设计与媒体','Design & media'),
     dev:tr('开发者工具','Developer tools'),data:tr('数据与分析','Data'),business:tr('业务','Business'),research:tr('研究','Research'),skills:tr('技能','Skills')}
@@ -120,7 +123,7 @@ export function Marketplace({api,tr,token,pick,insert,template,mention,close,chi
       {preview&&visible.length>6&&<button onClick={()=>choose(key)}>{tr('查看全部','See all')} <ChevronRight size={14}/></button>}</div>
       <div className={s.grid}>{visible.slice(0,preview?6:undefined).map(id=>{
         const x=directory[id],ready=installed.some(r=>r.provider===id&&r.connected)
-        return <button key={id} onClick={()=>view(id)}><Tile item={x} id={id}/><span><b>{x.title}</b><small>{new URL(x.url).hostname}</small></span>
+        return <button key={id} onClick={()=>view(id)}><Tile item={x} id={id}/><span><b>{x.title}</b><small>{publicApps.includes(id)?tabs.public:data?.oauth.includes(id)?tabs.oauth:new URL(x.url).hostname}</small></span>
           {ready?<Check size={16}/>:<Plus size={16}/>}</button>
       })}</div></div>
   }
@@ -195,6 +198,8 @@ export function Marketplace({api,tr,token,pick,insert,template,mention,close,chi
           {(section==='installed'||section==='all')&&!!mine.length&&<div className={s.shelf}><b>{tabs.installed}</b><div className={s.grid}>{mine.map(row)}</div></div>}
           {section==='all'&&!query&&shelf(recommendations.length?tr('与你的消息相关','Suggested for your message'):tr('为你推荐','Featured'),recommendations.length?recommendations:['learn','context7','deepwiki','cloudflare-docs','draw-io','excalidraw'],'featured')}
           {children?.(section,query)}
+          {section==='public'&&shelf(tabs.public,publicApps,'public')}
+          {section==='oauth'&&shelf('MCP · OAuth',data?.oauth||[],'oauth')}
           {show('device')&&!!device.length&&<div className={s.shelf}><b>{tabs.device}</b><div className={s.grid}>
             {device.filter(([n])=>matches(n)).map(([n,p])=><button key={n} onClick={()=>local?.botMcp&&n==='MCP · stdio'?view('local'):insert?.(p)}><Monitor size={18}/>{n}</button>)}
           </div></div>}

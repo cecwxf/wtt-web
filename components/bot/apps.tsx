@@ -67,7 +67,7 @@ export function AppCatalog({api,tr,token,use,mention,manage,children,category}:{
     finally{set('')}
   }
   const query=(mention??filter).trim().toLowerCase()
-  const items=data?.filter(a=>catalog[a.id]&&(!category||category==='all'||(category==='installed'?a.connected:
+  const items=data?.filter(a=>catalog[a.id]&&(!category||category==='all'||(category==='oauth'?a.available:category==='installed'?a.connected:
     (['gmail','slack','microsoft-365'].includes(a.id)?'communication':a.id==='github'?'dev':'work')===category))&&
     (a.id.includes(query)||keywords(a.id).includes(query)||catalog[a.id].slice(0,3).some(x=>typeof x==='string'&&x.toLowerCase().includes(query))))
     .sort((a,b)=>Number(b.connected)-Number(a.connected)||Number(b.available!==false)-Number(a.available!==false))

@@ -90,7 +90,7 @@ import { withoutChatPassword } from './private-login'
 import { active, Api, clock, Directory, Profile, Run, stages, Summary, Timeline, Tr, VoiceCall } from './model'
 import Face, { avatarId, avatarColor } from './face'
 import {accents,sendsMessage,usePreferences} from './preferences'
-import type {Section} from './settings'
+import type {Section,Shared} from './settings'
 import { Groups } from './groups'
 import { RoomChat, type Room } from './room'
 import {destination,DispatchBar,useDispatch} from './dispatch'
@@ -105,6 +105,7 @@ const Hosts = dynamic(() =>
 )
 const AccountSettings = dynamic(() => import('@/components/ui/wtt-settings-modal').then(m=>m.WttSettingsModal))
 const BotSettings = dynamic(()=>import('./settings'))
+const TeamView = dynamic(()=>import('./settings').then(m=>m.TeamView))
 type Panel =
   | 'memories'
   | 'template'
@@ -307,7 +308,9 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const language=prefs.language==='system'?(navigator.language.startsWith('zh')?'zh':'en'):prefs.language
   const tr:Tr=useCallback((zh,en)=>language==='wtt'?inherited(zh,en):language==='en'?en:zh,[language,inherited])
   const [preferences,display]=useState<Section>()
+  const [inviteTopic,setInviteTopic]=useState('')
   function configure(section:Section='general'){
+    setInviteTopic('')
     menu(false)
     setSearching(false)
     display(section)
@@ -331,16 +334,26 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const [selected, select] = useState('')
   const [panel, show] = useState<Panel>(null)
   const [room, setRoomId] = useState(() => {
+    const team = new URLSearchParams(location.search).get('team_bot') || ''
+    if (/^[a-f0-9-]{36}$/.test(team)) return 'team:'+team
     const rid = new URLSearchParams(location.search).get('bot_room') || ''
     return /^[a-f0-9-]{36}$/.test(rid) ? rid : ''
   })
+  // Shared profiles have their own private history, never a personal execution target.
+  const teamView=room.startsWith('team:')
+  const teamId=teamView?room.slice(5):''
   function setRoom(next: string) {
     if (next === room) return
     const params = new URLSearchParams(location.search)
-    if (next) {
+    params.delete('team_bot')
+    params.delete('bot_room')
+    if(next.startsWith('team:')){
+      if(/^[a-f0-9-]{36}$/.test(next.slice(5)))params.set('team_bot',next.slice(5))
+      params.delete('run_id')
+    }else if (next) {
       params.set('bot_room', next)
       params.delete('run_id')
-    } else params.delete('bot_room')
+    }
     setRoomId(next)
     router.replace(location.pathname + '?' + params, { scroll: false })
   }
@@ -486,6 +499,28 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   }
   const initialLink=useRef(false)
   const accountId=session?.userId || session?.user?.id
+  const pinKey=accountId?'wtt.bot.team.pins.'+accountId:''
+  const [pins,setPins]=useState<string[]>([])
+  useEffect(()=>{
+    if(!pinKey)return
+    function readPins(){
+      try{
+        const ids=JSON.parse(localStorage.getItem(pinKey)||'[]')
+        setPins(Array.isArray(ids)?ids.filter(v=>typeof v==='string'):[])
+      }catch{setPins([])}
+    }
+    readPins()
+    const sync=(e:StorageEvent)=>{if(e.key===pinKey)readPins()}
+    window.addEventListener('storage',sync)
+    return ()=>window.removeEventListener('storage',sync)
+  },[pinKey])
+  function pinTeam(key:string){
+    const next=pins.includes(key)?pins.filter(k=>k!==key):[key,...pins]
+    setPins(next)
+    try{if(pinKey)localStorage.setItem(pinKey,JSON.stringify(next))}catch{/* session only */}
+  }
+  const sharedBots=useSWR<Shared[]>(teamView||pins.length?['shared',token]:null,()=>api('/shared'))
+  const browseTeams=tr('浏览团队 Bot','Browse Team Bots')
   const mainChatKey=accountId && getDesktopBridge() ? 'wtt.bot.main.'+accountId : ''
   useEffect(()=>{
     if(!roster.data||initialLink.current)return
@@ -639,6 +674,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     (key.startsWith('mcp-')?'MCP · '+key.slice(-4):key)
   const displayPrompt=(prompt:string)=>prompt.replace(/@mcp-[0-9a-f]{18}(?=\s|$)/g,m=>'@'+appName(m.slice(1)))
   function attachApp(name:string){
+    if(teamView)setRoom('')
     open(null)
     setMode('direct')
     setNotify('')
@@ -705,7 +741,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
       // Other Bot tabs can hold unsent work even when this composer is blank.
       return event==='probe'&&!!roster.data&&!roster.error&&!bots.some(bot=>active(bot.status))&&
         !live&&!busy&&!access?.run&&!occupied.length&&!voice.active&&!reading&&!selecting&&
-        !draft&&!refs.length&&!Object.values(quotes).some(Boolean)&&!panel&&!settings&&
+        !draft&&!teamView&&!refs.length&&!Object.values(quotes).some(Boolean)&&!panel&&!settings&&
         (!preferences||preferences==='general')&&!Array.from(drafts.current).some(([key,text])=>key!==id&&text)
     })
   })
@@ -834,6 +870,11 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     setRoom(next)
     collapse(false)
   }
+  function visitTeam(key=''){
+    if(autoRun||owner)return
+    display(undefined)
+    visitRoom('team:'+key)
+  }
   async function organize(item:Summary,patch:Change){
     if(busy)return
     lock(true)
@@ -885,6 +926,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     const params = new URLSearchParams(location.search)
     params.delete('bot')
     params.delete('bot_room')
+    params.delete('team_bot')
     params.delete('bot_template')
     router.replace(location.pathname + (params.size ? '?' + params : ''))
   }
@@ -1239,7 +1281,8 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
         rooms={(rooms.data||[]).map(g=>({...g,open:()=>visitRoom(g.id)}))}
         commands={[
           {label:tr('设置','Settings'),open:()=>configure()},
-          {label:tr('团队 Bot','Team Bots'),open:()=>configure('shared')},
+          {label:browseTeams,open:()=>visitTeam()},
+          ...(sharedBots.data||[]).map(x=>({label:x.name+' · '+x.team,open:()=>visitTeam(x.id)})),
           {label:headings.apps,open:()=>open('apps')},
           {label:headings.routines,open:()=>open('routines')},
           {label:headings.settings,open:()=>open('settings')},
@@ -1249,7 +1292,13 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
         <header>
           <strong className={s.brand}><BotIcon size={17} /> WTT Bot</strong>
           {icon(headings.search,<Search/>,showSearch,searching)}
-          {icon(headings.new, <Plus />, () => open('new'))}
+          <ActionMenu label={tr('新建与浏览','Create and browse')} trigger={<Plus/>}>
+            {close=><>
+              <button onClick={()=>{close();open('new')}}><Bot size={16}/>{headings.new}</button>
+              <button disabled={!!autoRun||!!owner} onClick={()=>{close();open('newGroup')}}><Users size={16}/>{headings.newGroup}</button>
+              <button disabled={!!autoRun||!!owner} onClick={()=>{close();visitTeam()}}><Search size={16}/>{browseTeams}</button>
+            </>}
+          </ActionMenu>
           <span className={s.mobile}>{icon(tr('返回聊天', 'Back to chat'), <X />, () => menu(false))}</span>
         </header>
         <nav>
@@ -1261,8 +1310,12 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
           <Conversations bots={bots} tr={tr} current={room?'':id} busy={busy} filter=""
             pick={choose} change={organize} fail={fail}/>
           {!searching&&<div className={s.groupActions}>
-            <button onClick={()=>configure('shared')}><Bot size={17}/>{tr('团队 Bot','Team Bots')}</button>
+            <button disabled={!!autoRun||!!owner} aria-current={teamView&&!teamId} onClick={()=>visitTeam()}><Bot size={17}/>{browseTeams}</button>
           </div>}
+          {sharedBots.data?.filter(team=>pins.includes(team.id)).map(team=>
+            <button key={team.id} aria-current={teamId===team.id} disabled={!!autoRun||!!owner} onClick={()=>visitTeam(team.id)}>
+              <Face index={team.avatar} size={30}/><span><b>{team.name}</b><small>{team.team}</small></span>
+            </button>)}
           {!searching&&<div className={s.groupActions}>
             <button disabled={!!autoRun || !!owner} onClick={() => open('groups')}><Users size={17}/>{headings.groups}</button>
             <button type="button" aria-label={headings.newGroup} title={headings.newGroup} disabled={!!autoRun || !!owner} onClick={() => open('newGroup')}><Plus size={17}/></button>
@@ -1291,7 +1344,13 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
         </div>
         <ResizeRail label={tr('调整侧边栏大小','Resize sidebar')} width={rosterWidth} side="left" max={360} onWidth={setRosterWidth}/>
       </aside>
-      {room ? <RoomChat key={room} room={room} bots={bots} token={token} api={api} tr={tr} prefs={prefs}
+      {teamView?<section className={s.chat}>
+        <TeamView key={room} api={api} tr={tr} token={token} bots={bots} initial={teamId} selected={id}
+          pins={pins} pin={pinTeam} visit={visitTeam} invite={topic=>{configure('invite');setInviteTopic(topic||'')}} back={()=>setRoom('')}
+          modifiedEnter={prefs.modifiedEnter}
+          toggle={<><span className={s.fold}>{icon(tr('切换侧栏','Toggle sidebar'),<PanelLeft/>,()=>collapse(!compact))}</span>
+            <span className={s.mobile}>{icon(tr('Bot 名册','Bots'),<Menu/>,()=>menu(true))}</span></>}/>
+      </section>:room ? <RoomChat key={room} room={room} bots={bots} token={token} api={api} tr={tr} prefs={prefs}
         access={{ask,change:changeAccess}}
         back={() => { setRoom(''); open('groups'); void rooms.mutate() }} /> :
       <section className={s.chat} data-dropping={uploads.dragging}
@@ -1326,6 +1385,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
           {b && !!running && icon(headings.live,<PanelsTopLeft/>,openingComputer,panel==='live',true)}
           {b && <ActionMenu label={tr('分享','Share')} trigger={<Share2 size={17}/>}>
             {close => <>
+            <button disabled={!!autoRun||!!owner} onClick={()=>{close();visitTeam('publish')}}><Users size={15}/>{tr('分享到团队','Share with team')}</button>
             <button type="button" onClick={()=>{close(); open('template')}}><CopyPlus size={15}/>{headings.template}</button>
             <button type="button" onClick={() => {close();void copyPrivateLink()}}>
               <Copy size={15}/>{tr('复制私有链接','Copy private link')}
@@ -1850,6 +1910,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
         </footer>
       </section>}
       {preferences&&<BotSettings start={preferences} tr={tr} prefs={prefs} update={update} api={api} token={token} computer={config}
+        visitTeam={visitTeam} teamDisabled={!!autoRun||!!owner} inviteTopic={inviteTopic}
         detail={standalone?settings:undefined} back={()=>setSettings(undefined)}
         accountContent={standalone&&settings?<AccountSettings key={settings} open botOnly activePage={settings}
           onClose={()=>setSettings(undefined)} onPageChange={account} selectedAgentId={b?.agent||''}
