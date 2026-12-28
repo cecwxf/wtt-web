@@ -16,6 +16,7 @@ import {Marketplace,type ConnectorDirectory} from './market'
 import {appRequest,resolveApp} from './discovery'
 import {TeamBrowser,TeamReview,type BrowserState,type Operation} from './team-work'
 import type {Api,Profile,Summary,Tr} from './model'
+import {audienceName,type Audience} from './model'
 import {accents,sendsMessage,type Preferences} from './preferences'
 import {ActionMenu} from './navigation'
 import shell from './bot.module.css'
@@ -67,7 +68,7 @@ function Usage({tr,api,token,bots,panel}:Props){
     </Group>
     {!!data?.length&&<Group name={tr('按 Bot 统计','By Bot')}>{data.map(row=>{
       const bot=bots.find(b=>b.id===row.id)
-      return <Row key={row.id} label={<><Face index={bot?.avatar||0} size={22}/>{row.id==='team'?tr('团队 Bot','Team Bots'):bot?.name||'Bot'}</>}>
+      return <Row key={row.id} label={<><Face index={bot?.avatar||0} size={22}/>{row.id==='team'?tr('共享 Bot','Shared Bots'):bot?.name||'Bot'}</>}>
         <small>{row.runs} {tr('项','tasks')} · {row.tokens.toLocaleString()} tokens</small>
       </Row>
     })}</Group>}
@@ -286,7 +287,7 @@ function CloudComputer({api,token,bot,tr,paid}:Props){
   </Group>
 }
 
-export type Shared={id:string;name:string;avatar:number;team:string;instructions:string;mine:boolean;topic:string;bot?:string;pinned?:boolean|null}
+export type Shared={id:string;name:string;avatar:number;team:string;instructions:string;mine:boolean;topic:string;bot?:string;pinned?:boolean|null;scope?:Audience['scope'];revision?:string}
 type TeamTurn={id:string;prompt:string;answer:string;status:string;created:string;cloud?:boolean;steps?:string[];cards?:string[];approval?:{text:string;call:string}}
 function TeamThread({api,tr,token,share,apps,skills,modifiedEnter,enabled,connectors,refresh,active}:{api:Api;tr:Tr;token:string;share:Shared;apps:string[];skills:TeamData['entries'];modifiedEnter:boolean;enabled:boolean;connectors:NonNullable<TeamData['connectors']>;refresh:()=>Promise<unknown>;active:boolean}){
   const path='/shared/'+share.id+'/messages'
@@ -375,7 +376,7 @@ function TeamThread({api,tr,token,share,apps,skills,modifiedEnter,enabled,connec
       await thread.mutate()
     }catch{warn(true)}finally{wait(false)}
   }
-  if(thread.error)return <Group><LinkRow label={tr('暂时无法访问，重试','Team Bot unavailable. Retry')} go={()=>void thread.mutate()}/></Group>
+  if(thread.error)return <Group><LinkRow label={tr('暂时无法访问，重试','Shared Bot unavailable. Retry')} go={()=>void thread.mutate()}/></Group>
   return <div className={s.conversation}>
     {market&&<Marketplace api={api} token={token} tr={tr} initial={market.filter?market:undefined} pick={pick}
       close={()=>{open(undefined);void refresh()}}>{(category,query)=><AppCatalog api={api} tr={tr} token={token}
@@ -507,7 +508,7 @@ function TeamSpace({tr,api,token,share,modifiedEnter}:{tr:Tr;api:Api;token:strin
   function action(label:string,op:string,id:string){
     return <button disabled={busy} onClick={()=>void change(op,id)}>{label}</button>
   }
-  const tabs=[['chat',tr('对话','Chat')],['knowledge',tr('知识','Knowledge')+(pending?' · '+pending:'')],['tasks',tr('任务','Tasks')],
+  const tabs=share.scope==='public'?[['chat',tr('对话','Chat')],...(owner?[['members',tr('管理','Manage')]]:[])]:[['chat',tr('对话','Chat')],['knowledge',tr('知识','Knowledge')+(pending?' · '+pending:'')],['tasks',tr('任务','Tasks')],
     ['tools',tr('技能与工具','Skills & tools')],['browser',tr('浏览器','Browser')],['review',tr('审批','Review')],
     ...(admin?[['apps',tr('应用权限','App access')],['members',tr('管理','Manage')]]:[]),
     ...(!owner&&data.channels?.length?[['channels',tr('群聊连接','Channels')]]:[])]
@@ -569,8 +570,8 @@ function TeamSpace({tr,api,token,share,modifiedEnter}:{tr:Tr;api:Api;token:strin
         <div className={s.actions}><button onClick={()=>set('')}>{tr('取消','Cancel')}</button>{action(tr('确认共享','Confirm sharing'),'grant',id)}</div>
       </div>:<LinkRow key={id} label={appTitle(id)} detail={tr('共享此连接','Share connection')} go={()=>set(id)}/>)}
     </Group>}
-    {owner&&tab==='members'&&<TeamChannels tr={tr} api={api} share={share} data={data} refresh={mutate}/>}
-    {(owner&&tab==='members'||!owner&&tab==='channels')&&data.channels?.map(c=>
+    {share.scope!=='public'&&owner&&tab==='members'&&<TeamChannels tr={tr} api={api} share={share} data={data} refresh={mutate}/>}
+    {share.scope!=='public'&&(owner&&tab==='members'||!owner&&tab==='channels')&&data.channels?.map(c=>
       <Channel key={c.provider} tr={tr} api={api} share={share} item={c} refresh={mutate}/>)}
     {admin&&tab==='members'&&<Group name={roles[data.role]}>
       <textarea value={instructions??data.instructions} aria-label={tr('团队指令','Team instructions')} className={s.entry}
@@ -647,14 +648,63 @@ function TeamChannels({api,tr,share,data,refresh}:{api:Api;tr:Tr;share:Shared;da
   </Group>
 }
 
+const onlyMe:Audience={scope:'private',topic:'',users:[]}
+const audienceBody=(a:Audience)=>({...a,topic:a.topic||null})
+const readyAudience=(a:Audience)=>a.scope!=='selected'||!!a.topic||a.users.length>0
+function AudiencePicker({tr,options,value,change,disabled}:{tr:Tr;options:Target[];value:Audience;change:(v:Audience)=>void;disabled:boolean}){
+  const [raw,type]=useState(value.users.join(', '))
+  const parse=(input:string)=>Array.from(new Set(input.split(/[\s,;，；]+/).filter(Boolean)))
+  return <>
+    <Choice label={tr('共享范围','Who can use this Bot')} disabled={disabled} value={value.scope}
+      items={[[ 'private',tr('仅自己','Only me')],['selected',tr('指定用户或团队','Selected users or team')],['public',tr('所有用户','Everyone')]]}
+      change={scope=>change({...onlyMe,scope,users:scope==='selected'?parse(raw):[]})}/>
+    {value.scope==='selected'&&<>
+      <Choice label={tr('团队','Team')} disabled={disabled} value={value.topic}
+        items={[[ '',tr('不选团队','No team')],...options.map(t=>[t.id,t.name] as [string,string])]}
+        change={topic=>change({...value,topic})}/>
+      <textarea rows={2} className={s.entry} aria-label={tr('指定用户','Selected users')} disabled={disabled} value={raw}
+        placeholder={tr('邮箱、手机号或 WTT 用户 ID，多个用逗号分隔','Emails, phone numbers or WTT user IDs, separated by commas')}
+        onChange={e=>{type(e.target.value);change({...value,users:parse(e.target.value)})}}/>
+    </>}
+    {value.scope==='public'&&<p>{tr('所有 WTT 用户可查看名称和指令并进行问答。不共享应用、私聊或云电脑。','All WTT users can see the name and instructions and ask questions. Apps, private chats and computers stay private.')}</p>}
+  </>
+}
+
+function EditAudience({api,tr,item,options,done}:{api:Api;tr:Tr;item:Shared;options:Target[];done:(saved:boolean)=>void}){
+  const [audience,set]=useState<Audience>()
+  const [busy,wait]=useState(false)
+  const [error,warn]=useState('')
+  useEffect(()=>{
+    let live=true
+    api<{recipients?:string[]}>('/shared/'+item.id+'/manage').then(data=>{
+      if(live)set({scope:item.scope||'selected',topic:item.topic,users:data.recipients||[]})
+    }).catch(()=>warn(tr('加载失败','Could not load recipients')))
+    return ()=>{live=false}
+  },[api,item.id,item.scope,item.topic,tr])
+  async function save(){
+    if(!audience||busy)return
+    wait(true);warn('')
+    try{
+      await api('/shared/'+item.id+'/audience','PUT',{...audienceBody(audience),revision:item.revision||''})
+      done(true)
+    }catch(e){warn(e instanceof Error?e.message:tr('请核对账号和共享范围','Check accounts and audience'))}finally{wait(false)}
+  }
+  return <Group name={tr('更改共享范围','Change access')}>
+    {audience&&<AudiencePicker tr={tr} options={options} value={audience} change={set} disabled={busy}/>}
+    <p>{tr('修改范围会重置管理角色和群聊连接，保留个人对话。已有团队资料不能直接公开。','Changing access resets managers and channel links but keeps private conversations. Existing team resources cannot be published publicly.')}</p>
+    <div className={s.actions}><button disabled={busy} onClick={()=>done(false)}>{tr('取消','Cancel')}</button>
+      <button disabled={busy||!audience||!readyAudience(audience)} onClick={save}>{tr('保存范围','Save access')}</button></div>
+    {error&&<p role="alert">{error}</p>}
+  </Group>
+}
+
 type DraftBot={id:string;name:string;avatar:number;model:string;instructions:string;revision:string}
 function TeamEditor({api,tr,original,options,done,invite}:{api:Api;tr:Tr;original?:DraftBot;options:{id:string;name:string}[];done:(key?:string)=>void;invite:()=>void}){
   const [bot,set]=useState<DraftBot>(()=>original||{id:crypto.randomUUID(),name:'',model:'flash',instructions:'',avatar:0,revision:''})
-  const [topic,choose]=useState('')
+  const [audience,choose]=useState(onlyMe)
   const [busy,wait]=useState(false)
   const [error,warn]=useState(false)
   const [confirm,ask]=useState(false)
-  const team=topic||options[0]?.id
   async function submit(action:'save'|'publish'|'delete'){
     if(busy)return
     wait(true);warn(false)
@@ -663,25 +713,24 @@ function TeamEditor({api,tr,original,options,done,invite}:{api:Api;tr:Tr;origina
         await api('/team-drafts/'+bot.id+'?revision='+encodeURIComponent(bot.revision),'DELETE')
         done()
       }else{
-        const result=await api<{id:string}>('/team-drafts','PUT',{...bot,name:bot.name.trim(),topic:action==='publish'?team:undefined})
+        const result=await api<{id:string}>('/team-drafts','PUT',{...bot,name:bot.name.trim(),...action==='publish'?audienceBody(audience):{}})
         done(action==='publish'?result.id:undefined)
       }
     }catch{warn(true)}finally{wait(false)}
   }
-  return <Group name={tr('团队 Bot','Team Bot')}>
+  return <Group name={tr('共享 Bot','Shared Bot')}>
     <Row label={<Face index={bot.avatar} size={40}/>}>
       <input className={s.entry} aria-label={tr('名称','Name')} maxLength={60} value={bot.name} placeholder={tr('名称','Name')} onChange={e=>set({...bot,name:e.target.value})}/>
     </Row>
     <FacePicker tr={tr} value={bot.avatar} onChange={avatar=>set({...bot,avatar})}/>
     <Choice label={tr('模型','Model')} value={bot.model} change={model=>set({...bot,model})} items={[[ 'flash','DeepSeek Flash'],['pro','DeepSeek Pro']]}/>
-    <textarea className={s.entry} rows={5} maxLength={4000} placeholder={tr('这个 Bot 为团队做什么？','What does this Bot do for the team?')} value={bot.instructions} onChange={e=>set({...bot,instructions:e.target.value})}/>
-    {options.length?<Choice label={tr('发布到','Publish to')} value={team} change={choose} items={options.map(t=>[t.id,t.name])}/>:
-      <LinkRow label={tr('新建私有团队','New private team')} go={invite}/>}
-    <p>{tr('草稿仅自己可见。发布后，团队成员可以查看指令，分别与 Bot 私聊。','Drafts are private. After publishing, members can see instructions and start individual chats.')}</p>
+    <textarea className={s.entry} rows={5} maxLength={4000} placeholder={tr('这个 Bot 擅长什么？','What does this Bot do?')} value={bot.instructions} onChange={e=>set({...bot,instructions:e.target.value})}/>
+    <AudiencePicker options={options} tr={tr} value={audience} change={choose} disabled={busy}/>
+    {audience.scope==='selected'&&!options.length&&<LinkRow label={tr('新建私有团队','New private team')} go={invite}/>}
     <div className={s.actions}>
       {original&&<button disabled={busy} onClick={()=>confirm?submit('delete'):ask(true)}>{confirm?tr('确认删除','Confirm deletion'):tr('删除草稿','Delete draft')}</button>}
       <button disabled={busy||!bot.name.trim()} onClick={()=>submit('save')}>{tr('保存草稿','Save draft')}</button>
-      <button disabled={busy||!team||!bot.name.trim()||!bot.instructions.trim()} onClick={()=>submit('publish')}>{tr('发布','Publish')}</button>
+      <button disabled={busy||!readyAudience(audience)||!bot.name.trim()||!bot.instructions.trim()} onClick={()=>submit('publish')}>{tr('发布','Publish')}</button>
     </div>
     {error&&<p role="alert">{tr('未保存，请检查团队权限或草稿是否已在其他设备更新。','Not saved. Check team access or changes made on another device.')}</p>}
   </Group>
@@ -694,13 +743,14 @@ type TeamViewProps=Pick<Props,'api'|'token'|'tr'|'bots'> & {
 export function TeamView({api,tr,token,bots,initial,selected,toggle,pins,pin,invite,visit,back,modifiedEnter}:TeamViewProps){
   const catalog=useSWR<Shared[]>(['shared',token],()=>api('/shared'))
   const editing=initial==='publish'
+  const [changing,changeAccess]=useState(false)
   const creating=initial==='create'||initial.startsWith('draft:')
   const drafts=useSWR<DraftBot[]>(!initial||creating?['team-drafts',token]:null,()=>api('/team-drafts'),{refreshInterval:45000})
   const original=drafts.data?.find(x=>'draft:'+x.id===initial)
-  const teams=useSWR<{teams:{id:string;name:string;private:boolean}[]}>(editing||creating?['bot-invites',token]:null,()=>api('/invitations'))
+  const teams=useSWR<{teams:{id:string;name:string;private:boolean}[]}>(editing||creating||changing?['bot-invites',token]:null,()=>api('/invitations'))
   const options=teams.data?.teams.filter(t=>t.private)||[]
   const [source,select]=useState(selected||'')
-  const [topic,choose]=useState('')
+  const [audience,choose]=useState(onlyMe)
   const [instructions,type]=useState('')
   const [confirm,ask]=useState(false)
   const [notice,tell]=useState('')
@@ -709,16 +759,15 @@ export function TeamView({api,tr,token,bots,initial,selected,toggle,pins,pin,inv
   const [scope,narrow]=useState('all')
   const current=catalog.data?.find(x=>x.id===initial)
   const added=pins.includes(initial)
-  const team=topic||options[0]?.id
   const id=source||bots[0]?.id
-  const exists=catalog.data?.find(x=>x.topic===team&&x.bot===id)
+  const exists=catalog.data?.find(x=>x.topic===audience.topic&&x.bot===id)
   const list=catalog.data?.filter(x=>(scope==='all'||(scope==='mine'?x.mine:pins.includes(x.id)))&&
     [x.name,x.team,x.instructions].some(v=>v.toLowerCase().includes(filter.trim().toLowerCase())))
   async function publish(){
-    if(busy||!team||!id||!instructions.trim()||exists)return
+    if(busy||!readyAudience(audience)||!id||!instructions.trim()||exists)return
     wait(true);tell('')
     try{
-      const result=await api<{id:string}>('/shared','POST',{bot:id,topic:team,instructions})
+      const result=await api<{id:string}>('/shared','POST',{bot:id,...audienceBody(audience),instructions})
       await catalog.mutate()
       if(!pins.includes(result.id))pin(result.id)
       visit(result.id)
@@ -738,53 +787,55 @@ export function TeamView({api,tr,token,bots,initial,selected,toggle,pins,pin,inv
       const url=new URL('/bot',location.origin)
       url.searchParams.set('team_bot',initial)
       await navigator.clipboard.writeText(url.href)
-      tell(tr('已复制链接，仅限团队成员','Link copied. Team members only.'))
+      tell(tr('链接已复制，访问范围不变','Link copied. Access is unchanged.'))
     }catch{tell(tr('未能复制链接','Could not copy link'))}
   }
-  const publishLabel=tr('分享到团队','Share with team')
+  const publishLabel=tr('共享现有 Bot','Share existing Bot')
   const addLabel=added?tr('从侧栏移除','Remove from sidebar'):tr('添加到侧栏','Add to sidebar')
-  const browse=tr('浏览团队 Bot','Browse Team Bots')
+  const browse=tr('浏览共享 Bot','Browse Shared Bots')
   return <>
     <header>
       {toggle}
       <button className={shell.icon} disabled={busy} aria-label={tr('返回','Back')} onClick={()=>initial?visit():back()}><ArrowLeft/></button>
       {current?<div className={s.teamTitle}>
-        <Face index={current.avatar} size={30} ambient/><span><b>{current.name}</b><small>{current.team} · {tr('私聊','Private chat')}</small></span>
-      </div>:<strong>{creating?tr('编辑团队 Bot','Edit Team Bot'):editing?publishLabel:browse}</strong>}
+        <Face index={current.avatar} size={30} ambient/><span><b>{current.name}</b><small>{audienceName(current,tr)} · {tr('私聊','Private chat')}</small></span>
+      </div>:<strong>{creating?tr('编辑共享 Bot','Edit Shared Bot'):editing?publishLabel:browse}</strong>}
       {current&&<><button className={shell.icon} title={addLabel} aria-label={addLabel} aria-pressed={added} onClick={()=>pin(initial)}>{added?<Check/>:<Plus/>}</button>
         <ActionMenu label={tr('分享','Share')} trigger={<Share2/>}>{close=><>
-          <button disabled><LockKeyhole size={15}/>{tr('仅限 ','Only ')}{current.team}</button>
+          <button disabled={!current.mine} onClick={()=>{close();changeAccess(true)}}><LockKeyhole size={15}/>{current.mine?tr('更改共享范围','Change access'):audienceName(current,tr)}</button>
           <button onClick={()=>{close();void copy()}}><Copy size={15}/>{tr('复制链接','Copy link')}</button>
-          {current.mine&&<button onClick={()=>{close();invite(current.topic)}}><Users size={15}/>{tr('邀请队友','Invite teammates')}</button>}
+          {current.mine&&current.topic&&<button onClick={()=>{close();invite(current.topic)}}><Users size={15}/>{tr('邀请队友','Invite teammates')}</button>}
           {current.mine&&<button onClick={()=>{close();ask(true)}}><X size={15}/>{tr('停止共享','Stop sharing')}</button>}
         </>}</ActionMenu></>}
     </header>
     <div className={s.teamBody}>
       {notice&&<div className={s.actions} role="status"><span>{notice}</span><button aria-label={tr('关闭','Close')} onClick={()=>tell('')}><X size={14}/></button></div>}
       {confirm&&current?.mine&&<div className={s.actions}>
-        <span>{tr('停止共享将删除所有人的团队 Bot 对话，无法撤销。','Stopping sharing permanently deletes every member’s chats with this Team Bot.')}</span>
+        <span>{tr('停止共享将删除所有人的共享 Bot 对话，无法撤销。','Stopping sharing permanently deletes every member’s chats with this Shared Bot.')}</span>
         <button disabled={busy} onClick={()=>ask(false)}>{tr('取消','Cancel')}</button>
         <button disabled={busy} onClick={revoke}>{tr('确认删除对话并停止共享','Delete chats and stop sharing')}</button>
       </div>}
       {catalog.error||teams.error||creating&&drafts.error?<LinkRow label={tr('加载失败，重试','Failed to load. Retry')} go={()=>{void catalog.mutate();if(editing||creating)void teams.mutate();if(creating)void drafts.mutate()}}/>:
         !catalog.data||(editing||creating)&&!teams.data||creating&&!drafts.data?<p role="status">{tr('加载中…','Loading…')}</p>:
         creating?(original||initial==='create'?<TeamEditor tr={tr} api={api} options={options} original={original} invite={()=>invite()}
-          done={key=>{void drafts.mutate();void catalog.mutate();visit(key)}}/>:<LinkRow label={tr('草稿不可用，返回目录','Draft unavailable. Browse Team Bots')} go={()=>visit()}/>):
-        editing?<Group name={tr('发布到私有团队','Publish to a private team')}>
-          {options.length&&bots.length?<><Choice label="Bot" value={id} disabled={busy} change={select} items={bots.map(x=>[x.id,x.name])}/>
-            <Choice label={tr('团队','Team')} value={team||''} disabled={busy} change={choose} items={options.map(t=>[t.id,t.name])}/>
-            {exists?<LinkRow label={tr('已共享，查看团队 Bot','Already shared. Open Team Bot')} go={()=>visit(exists.id)}/>:<>
+          done={key=>{void drafts.mutate();void catalog.mutate();visit(key)}}/>:<LinkRow label={tr('草稿不可用，返回目录','Draft unavailable. Browse Shared Bots')} go={()=>visit()}/>):
+        editing?<Group name={publishLabel}>
+          {bots.length?<><Choice label="Bot" value={id} disabled={busy} change={select} items={bots.map(x=>[x.id,x.name])}/>
+            <AudiencePicker tr={tr} options={options} value={audience} change={choose} disabled={busy}/>
+            {exists?<LinkRow label={tr('已共享，查看共享 Bot','Already shared. Open Shared Bot')} go={()=>visit(exists.id)}/>:<>
               <p>{tr('成员可见名称、头像、模型和以下指令。私人对话、记忆、保险库和设备不会共享。','Members see the name, avatar, model and instructions below. Personal chats, memory, vault and devices stay private.')}</p>
-              <textarea className={s.entry} maxLength={4000} placeholder={tr('这个 Bot 为团队做什么？','What does this Bot do for the team?')} value={instructions} onChange={e=>type(e.target.value)}/>
-              <div className={s.actions}><button disabled={busy||!instructions.trim()} onClick={publish}>{tr('发布','Publish')}</button></div>
+              <textarea className={s.entry} maxLength={4000} placeholder={tr('这个 Bot 擅长什么？','What does this Bot do?')} value={instructions} onChange={e=>type(e.target.value)}/>
+              <div className={s.actions}><button disabled={busy||!instructions.trim()||!readyAudience(audience)} onClick={publish}>{tr('发布','Publish')}</button></div>
             </>}
           </>:!bots.length?<p>{tr('请先创建一个 Bot','Create a Bot first')}</p>:<LinkRow label={tr('新建私有团队','New private team')} go={()=>invite()}/>}
-        </Group>:current?<TeamSpace api={api} tr={tr} token={token} share={current} modifiedEnter={modifiedEnter}/>:
-        initial?<LinkRow label={tr('无权访问或已停止共享，返回目录','No access or no longer shared. Browse Team Bots')} go={()=>visit()}/>:
+        </Group>:current?.mine&&changing?<EditAudience api={api} tr={tr} item={current} options={options} done={saved=>{
+          if(saved)void catalog.mutate();changeAccess(false)
+        }}/>:current?<TeamSpace api={api} tr={tr} token={token} share={current} modifiedEnter={modifiedEnter}/>:
+        initial?<LinkRow label={tr('无权访问或已停止共享，返回目录','No access or no longer shared. Browse Shared Bots')} go={()=>visit()}/>:
         <>
           <div className={s.directoryBar}>
             <label><Search size={16}/><input type="search" placeholder={tr('搜索 Bot、团队或职责','Search Bots, teams or tasks')} value={filter} onChange={e=>search(e.target.value)}/></label>
-            <button onClick={()=>visit('create')}><Plus size={16}/>{tr('新建团队 Bot','New Team Bot')}</button>
+            <button onClick={()=>visit('create')}><Plus size={16}/>{tr('新建共享 Bot','New Shared Bot')}</button>
           </div>
           <div className={s.teamNav}>
             {[['all',tr('全部','All')],['added',tr('已添加','Added')],['mine',tr('我共享的','Shared by me')]].map(([k,label])=>
@@ -794,10 +845,10 @@ export function TeamView({api,tr,token,bots,initial,selected,toggle,pins,pin,inv
           </div>
           {scope!=='added'&&drafts.data?.filter(x=>x.name.toLowerCase().includes(filter.trim().toLowerCase())).map(x=>
             <LinkRow key={x.id} label={<><Face index={x.avatar} size={26}/> {x.name}</>} detail={tr('草稿','Draft')} go={()=>visit('draft:'+x.id)}/>)}
-          {!list?.length&&!drafts.data?.length&&<p>{catalog.data.length?tr('没有匹配的 Bot','No matching Bots'):tr('暂无团队 Bot','No Team Bots yet')}</p>}
+          {!list?.length&&!drafts.data?.length&&<p>{catalog.data.length?tr('没有匹配的 Bot','No matching Bots'):tr('暂无共享 Bot','No Shared Bots yet')}</p>}
           {list?.map(item=><div className={s.teamItem} key={item.id}>
             <button onClick={()=>visit(item.id)}><Face index={item.avatar} size={36}/><span><b>{item.name}</b>
-              <small>{item.team}{item.mine?tr(' · 所有者',' · Owner'):''}</small><span>{item.instructions}</span></span></button>
+              <small>{audienceName(item,tr)}{item.mine?tr(' · 所有者',' · Owner'):''}</small><span>{item.instructions}</span></span></button>
             <button aria-pressed={pins.includes(item.id)} onClick={()=>pin(item.id)}>{pins.includes(item.id)?tr('移除','Remove'):tr('添加','Add')}</button>
           </div>)}
         </>}
@@ -886,7 +937,7 @@ export default function BotSettings(props:Props){
     ['devices',tr('电脑','Computer'),Monitor],
     ['permissions',tr('权限','Permissions'),ShieldCheck],['vault',tr('保险库','Vault'),Vault],
     ['invite',tr('邀请队友','Invite teammates'),Users],
-    ['shared',tr('团队 Bot','Team Bots'),Bot],
+    ['shared',tr('共享 Bot','Shared Bots'),Bot],
   ] as const
   useEffect(()=>{
     const el=dialog.current!
@@ -967,8 +1018,8 @@ export default function BotSettings(props:Props){
         {page==='vault'&&<Connections {...props}/>}
         {page==='invite'&&<Invitations {...props}/>}
         {page==='shared'&&<Group>
-          <button className={s.link} disabled={props.teamDisabled} onClick={()=>props.visitTeam()}><Bot size={17}/><span>{tr('浏览团队 Bot','Browse Team Bots')}</span><ChevronRight size={16}/></button>
-          <button className={s.link} disabled={props.teamDisabled} onClick={()=>props.visitTeam('publish')}><Share2 size={17}/><span>{tr('分享到团队','Share with team')}</span><ChevronRight size={16}/></button>
+          <button className={s.link} disabled={props.teamDisabled} onClick={()=>props.visitTeam()}><Bot size={17}/><span>{tr('浏览共享 Bot','Browse Shared Bots')}</span><ChevronRight size={16}/></button>
+          <button className={s.link} disabled={props.teamDisabled} onClick={()=>props.visitTeam('publish')}><Share2 size={17}/><span>{tr('共享现有 Bot','Share existing Bot')}</span><ChevronRight size={16}/></button>
           <LinkRow label={tr('邀请队友','Invite teammates')} go={()=>set('invite')}/>
         </Group>}
         </>}

@@ -89,7 +89,7 @@ import {
 import { CLIENT_WTT_API_BASE, resolveWttUploadUrl } from '@/lib/api/base-url'
 import { useI18n } from '@/lib/i18n-provider'
 import { withoutChatPassword } from './private-login'
-import { active, Api, clock, Directory, Profile, Run, stages, Summary, Timeline, Tr, VoiceCall } from './model'
+import { active, Api, audienceName, clock, Directory, Profile, Run, stages, Summary, Timeline, Tr, VoiceCall } from './model'
 import Face, { avatarId, avatarColor } from './face'
 import {accents,sendsMessage,usePreferences} from './preferences'
 import type {Section,Shared} from './settings'
@@ -499,7 +499,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
       await refreshShared(rows=>rows?.map(x=>x.id===key?{...x,pinned:result.pinned}:x))
     }catch{warn(tr('同步失败，请重试','Sync failed. Retry.'))}
   }
-  const browseTeams=tr('浏览团队 Bot','Browse Team Bots')
+  const browseTeams=tr('浏览共享 Bot','Browse Shared Bots')
   const mainChatKey=accountId && getDesktopBridge() ? 'wtt.bot.main.'+accountId : ''
   useEffect(()=>{
     if(!roster.data||initialLink.current)return
@@ -1298,7 +1298,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
         commands={[
           {label:tr('设置','Settings'),open:()=>configure()},
           {label:browseTeams,open:()=>visitTeam()},
-          ...(sharedBots.data||[]).map(x=>({label:x.name+' · '+x.team,open:()=>visitTeam(x.id)})),
+          ...(sharedBots.data||[]).map(x=>({label:x.name+' · '+audienceName(x,tr),open:()=>visitTeam(x.id)})),
           {label:headings.apps,open:()=>open('apps')},
           {label:headings.routines,open:()=>open('routines')},
           {label:headings.settings,open:()=>open('settings')},
@@ -1312,7 +1312,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
             {close=><>
               <button onClick={()=>{close();open('new')}}><Bot size={16}/>{headings.new}</button>
               <button disabled={!!autoRun||!!owner} onClick={()=>{close();open('newGroup')}}><Users size={16}/>{headings.newGroup}</button>
-              <button disabled={!!autoRun||!!owner} onClick={()=>{close();visitTeam('create')}}><Users size={16}/>{tr('新建团队 Bot','New Team Bot')}</button>
+              <button disabled={!!autoRun||!!owner} onClick={()=>{close();visitTeam('create')}}><Users size={16}/>{tr('新建共享 Bot','New Shared Bot')}</button>
               <button disabled={!!autoRun||!!owner} onClick={()=>{close();visitTeam()}}><Search size={16}/>{browseTeams}</button>
             </>}
           </ActionMenu>
@@ -1331,7 +1331,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
           </div>}
           {sharedBots.data?.filter(team=>pins.includes(team.id)).map(team=>
             <button key={team.id} aria-current={teamId===team.id} disabled={!!autoRun||!!owner} onClick={()=>visitTeam(team.id)}>
-              <Face index={team.avatar} size={30}/><span><b>{team.name}</b><small>{team.team}</small></span>
+              <Face index={team.avatar} size={30}/><span><b>{team.name}</b><small>{audienceName(team,tr)}</small></span>
             </button>)}
           {!searching&&<div className={s.groupActions}>
             <button disabled={!!autoRun || !!owner} onClick={() => open('groups')}><Users size={17}/>{headings.groups}</button>
@@ -1403,7 +1403,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
           {b && !!running && icon(headings.live,<PanelsTopLeft/>,openingComputer,panel==='live',true)}
           {b && <ActionMenu label={tr('分享','Share')} trigger={<Share2 size={17}/>}>
             {close => <>
-            <button disabled={!!autoRun||!!owner} onClick={()=>{close();visitTeam('publish')}}><Users size={15}/>{tr('分享到团队','Share with team')}</button>
+            <button disabled={!!autoRun||!!owner} onClick={()=>{close();visitTeam('publish')}}><Users size={15}/>{tr('共享现有 Bot','Share existing Bot')}</button>
             <button type="button" onClick={()=>{close(); open('template')}}><CopyPlus size={15}/>{headings.template}</button>
             <button type="button" onClick={() => {close();void copyPrivateLink()}}>
               <Copy size={15}/>{tr('复制私有链接','Copy private link')}

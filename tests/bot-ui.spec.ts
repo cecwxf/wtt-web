@@ -215,7 +215,7 @@ test('Chat explains provider restrictions and keeps the original prompt',async({
   }
 })
 
-test('Team Bot directory, pinned private thread, and revoked link', async ({page}, info) => {
+test('Shared Bot directory, pinned private thread, and revoked link', async ({page}, info) => {
   await prepare(page, false)
   await page.addInitScript(()=>{
     navigator.mediaDevices.getUserMedia=async()=>{throw new DOMException('No audio input','NotFoundError')}
@@ -241,7 +241,7 @@ test('Team Bot directory, pinned private thread, and revoked link', async ({page
   await page.goto('/bot')
   const click=(name:string)=>page.getByRole('button',{name,exact:true}).click()
   await click('Create and browse')
-  await page.getByRole('group',{name:'Create and browse'}).getByText('Browse Team Bots').click()
+  await page.getByRole('group',{name:'Create and browse'}).getByText('Browse Shared Bots').click()
   await page.getByRole('searchbox').fill('design')
   await click('Add')
   await page.screenshot({path:info.outputPath('directory.png')})

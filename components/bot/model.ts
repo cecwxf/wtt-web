@@ -95,6 +95,9 @@ export type Agent = { id: string; name: string; host: string; adapter: string; p
 export type Directory = { agents: Agent[]; projects: { id: string; name: string }[] }
 export type Api = <T>(path: string, method?: string, data?: unknown) => Promise<T>
 export type Tr = (zh: string, en: string) => string
+export type Audience={scope:'private'|'selected'|'public';topic:string;users:string[]}
+export const audienceName=(x:{scope?:string;team:string},tr:Tr)=>x.scope==='public'?tr('所有用户','Everyone'):
+  x.scope==='private'?tr('仅自己','Only me'):x.team||tr('指定用户','Selected users')
 export const active = (status?: string) =>
   ['queued', 'thinking', 'waiting', 'approval'].includes(status || '')
 export const stages = (tr: Tr): Record<string, string> => ({
@@ -107,6 +110,8 @@ export const stages = (tr: Tr): Record<string, string> => ({
   sleeping:tr('休眠中','Sleeping'),cloud_resume:tr('恢复检查','Resumed'),
   references:tr('参考资料','References'),excerpt:tr('按需补读','Read excerpt'),
   connected_app:tr('已选择应用','Selected apps'),app_search:tr('搜索应用内容','Search connected app'),
+  find_shared_bots:tr('查找共享 Bot','Find shared Bots'),consult_shared_bot:tr('调用共享 Bot','Consult shared Bot'),
+  shared_result:tr('收到共享 Bot 回复','Shared Bot replied'),shared_unavailable:tr('共享 Bot 暂不可用','Shared Bot unavailable'),
   connector_schema:tr('读取工具参数','Read tool schema'),connector:tr('确认调用应用','Approve app call'),
   connector_approved:tr('执行应用操作','Running app tool'),connector_result:tr('已获取工具结果','Tool result received'),
   search_attachment:tr('搜索附件原文','Search original'),

@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, ArrowUp, Users, Square } from 'lucide-react'
-import useSWR from 'swr'
+import useSWR,{useSWRConfig} from 'swr'
 import Markdown from './markdown'
 import Face from './face'
-import type {Guest} from './groups'
+import {Groups,type Guest} from './groups'
+import {audienceName} from './model'
 import {Originals} from './attachments'
 import type {Run} from './model'
 import {getBotBridge} from '@/lib/desktop'
@@ -25,6 +26,10 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access }: {
   room: string; bots: Summary[]; token: string; api: Api; tr: Tr; back: () => void
 }) {
   const url = '/rooms/' + room
+  const {mutate:refresh}=useSWRConfig()
+  const [editing,edit]=useState<Room>()
+  const dialog=useRef<HTMLDialogElement>(null)
+  useEffect(()=>{if(editing)dialog.current?.showModal()},[editing])
   const { data, error, mutate } = useSWR<History>(['bot-room', token, room], () => api(url), {
     refreshInterval: current => running(current) ? 1400 : 0, dedupingInterval: 800,
   })
@@ -42,7 +47,7 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access }: {
   const guests=useSWR<Guest[]>(data?.members.some(id=>!bots.some(b=>b.id===id))?['bot-room-guests',api]:null,()=>api('/shared'))
   const guestList=(guests.data||[]).filter(x=>data?.members.includes(x.id))
   const personal=bots.filter(b=>data?.members.includes(b.id))
-  const members=[...personal,...guestList.map(x=>({...x,name:x.name+' · '+x.team}))]
+  const members=[...personal,...guestList.map(x=>({...x,name:x.name+' · '+audienceName(x,tr)}))]
   const goal=/^\/goal(\s|$)/.test(draft.trimStart())
   const [topic,setTopic]=useState('')
   const teams=useSWR<{name:string;id:string}[]>(goal?['goal-teams',token]:null,()=>api('/teams'))
@@ -89,8 +94,21 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access }: {
   return <section className={s.chat}>
     <header>
       <button className={s.icon} onClick={back} aria-label={tr('返回群聊','Back to groups')}><ArrowLeft /></button>
-      <Users size={17} /><strong className="truncate">{data?.name}</strong><small>{members.length} Bot</small>
+      <strong className="truncate">{data?.name}</strong>
+      <button type="button" className={s.identity} disabled={!data||sending||running(data)} onClick={()=>edit(data)}
+        aria-label={tr('管理成员','Manage members')} title={tr('管理成员','Manage members')}>
+        <Users size={17}/><small>{members.length} Bot · {tr('管理成员','Manage members')}</small>
+      </button>
     </header>
+    {editing&&<dialog ref={dialog} className={s.memberDialog} aria-label={tr('管理成员','Manage members')}
+      onClose={()=>edit(undefined)}>
+      <Groups creating editing={editing} api={api} tr={tr} bots={bots} rooms={[]}
+        onNew={()=>{}} onNewBot={()=>{}} cancel={()=>dialog.current?.close()}
+        onRoom={()=>{
+          select([]);dialog.current?.close()
+          void mutate();void refresh(['bot-rooms',token]);void refresh(['bot-room-guests',api])
+        }}/>
+    </dialog>}
     <div className={s.stream} ref={stream} onScroll={e => {
       const el = e.currentTarget
       pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 64

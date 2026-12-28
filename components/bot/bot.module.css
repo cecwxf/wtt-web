@@ -364,6 +364,15 @@
 .groupItems span { flex: 1; overflow-wrap: anywhere; }
 .groupItems small { display: block; color: var(--quiet); font-size: 12px; }
 .groupItems b { color: var(--accent); font-size: 12px; }
+.memberDialog {
+  margin:auto; width:min(440px,94vw); max-height:85dvh; overflow:auto;
+  background:var(--bg); color:var(--ink); padding:20px;
+  border:1px solid var(--line); border-radius:8px; box-shadow:var(--shadow);
+}
+.memberDialog::backdrop { background:rgb(0 0 0 / .5); }
+.memberDialog .groupItems { max-height:48dvh; overflow:auto; }
+.memberDialog .groupItems span {min-width:0}
+.memberDialog .groupItems input {flex:none}
 .roster nav button[aria-current='true'] {
   background: var(--select);
 }
