@@ -47,6 +47,32 @@ test('GitHub results keep a following Chinese status outside the link',async({pa
   await expect(page.getByText('（状态 open）',{exact:false}).first()).toBeVisible()
 })
 
+test('A reply plays on demand, pauses without another synthesis request, and shows its transcript',async({page})=>{
+  await prepare(page,true)
+  let requests=0
+  const wav=Buffer.alloc(44+8000*2*5)
+  wav.write('RIFF',0);wav.writeUInt32LE(wav.length-8,4);wav.write('WAVEfmt ',8)
+  wav.writeUInt32LE(16,16);wav.writeUInt16LE(1,20);wav.writeUInt16LE(1,22)
+  wav.writeUInt32LE(8000,24);wav.writeUInt32LE(16000,28);wav.writeUInt16LE(2,32)
+  wav.writeUInt16LE(16,34);wav.write('data',36);wav.writeUInt32LE(wav.length-44,40)
+  await page.route('**/bot/*/speech/output',route=>{
+    requests+=1
+    expect(route.request().postDataJSON().text).toContain('The desktop build passed.')
+    return route.fulfill({body:wav,contentType:'audio/wav',headers:{'access-control-allow-origin':'*'}})
+  })
+  await page.goto('/bot')
+  const answer=page.getByText('The desktop build passed.',{exact:false})
+  await answer.hover()
+  expect(requests).toBe(0)
+  await page.getByRole('button',{name:'Read aloud'}).click()
+  await page.getByRole('button',{name:'Pause reading'}).click()
+  await page.getByRole('button',{name:'Reading transcript'}).click()
+  await expect(answer).toHaveCount(2)
+  await page.getByRole('button',{name:'Read aloud'}).click()
+  await expect(page.getByRole('button',{name:'Pause reading'})).toBeVisible()
+  expect(requests).toBe(1)
+})
+
 test('Chat previews a private Markdown attachment and keeps download available',async({page})=>{
   await prepare(page,false)
   const markdown='# Stable release\n\nThe preview is ready.'

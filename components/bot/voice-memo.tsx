@@ -19,9 +19,11 @@ export function VoiceMemo({bot,token,text,tr,blocked=false}:{bot:string;token:st
   const utterance=useRef<SpeechSynthesisUtterance>()
   const request=useRef<AbortController>()
   const url=useRef('')
+  const startTimeout=useRef<number>()
   function stop(reset=true){
     request.current?.abort()
     request.current=undefined
+    window.clearTimeout(startTimeout.current)
     if(utterance.current){
       utterance.current.onend=null;utterance.current.onerror=null
       window.speechSynthesis.cancel()
@@ -42,10 +44,10 @@ export function VoiceMemo({bot,token,text,tr,blocked=false}:{bot:string;token:st
     return ()=>{window.removeEventListener(startEvent,replace);stop(false)}
   },[bot,text])
   useEffect(()=>{if(blocked)stop()},[blocked])
-  async function play(blob:Blob){
+  async function play(blob:Blob,ended=()=>stop()){
     url.current=URL.createObjectURL(blob)
     const audio=playback.current=new Audio(url.current)
-    audio.onended=()=>stop()
+    audio.onended=ended
     audio.onerror=()=>{stop();fail(true)}
     await audio.play()
     if(playback.current===audio)set('playing')
@@ -89,18 +91,35 @@ export function VoiceMemo({bot,token,text,tr,blocked=false}:{bot:string;token:st
       const voices=window.speechSynthesis?.getVoices()||[]
       const lang=/[\u3400-\u9fff]/.test(words)?'zh-CN':'en-US'
       const chosen=voices.find(v=>v.lang.startsWith(lang.slice(0,2))||lang==='zh-CN'&&v.lang.startsWith('cmn'))
-      if(chosen||!getDesktopBridge()?.synthesizeSpeech){
+      const synthesize=getDesktopBridge()?.synthesizeSpeech||window.wttBotWindow?.synthesizeSpeech
+      if(chosen||lang==='zh-CN'||!synthesize){
         if(!window.speechSynthesis)throw Error()
         const u=utterance.current=new SpeechSynthesisUtterance(words)
         u.lang=lang
         u.voice=chosen||null
-        u.onstart=()=>{if(utterance.current===u)set('playing')}
+        startTimeout.current=window.setTimeout(()=>{stop();fail(true)},8000)
+        u.onstart=()=>{window.clearTimeout(startTimeout.current);if(utterance.current===u)set('playing')}
         u.onend=()=>{if(utterance.current===u)stop()}
         u.onerror=()=>{if(utterance.current===u){stop();fail(true)}}
         window.speechSynthesis.speak(u)
       }else{
-        const bytes=await getDesktopBridge()!.synthesizeSpeech!(Array.from(words).slice(0,250).join(''),'',1)
-        if(!req.signal.aborted)await play(new Blob([new Uint8Array(bytes)],{type:'audio/wav'}))
+        const chars=Array.from(words)
+        const next=async(offset:number)=>{
+          if(req.signal.aborted)return
+          if(offset>=chars.length){stop();return}
+          if(url.current){URL.revokeObjectURL(url.current);url.current=''}
+          set('loading')
+          let end=Math.min(offset+240,chars.length)
+          if(end<chars.length){
+            const space=chars.lastIndexOf(' ',end)
+            if(space>offset)end=space+1
+          }
+          try{
+            const bytes=await synthesize(chars.slice(offset,end).join(''),'',1)
+            if(!req.signal.aborted)await play(new Blob([new Uint8Array(bytes)],{type:'audio/wav'}),()=>void next(end))
+          }catch{if(!req.signal.aborted){stop();fail(true)}}
+        }
+        await next(0)
       }
     }catch{if(!req.signal.aborted){stop();fail(true)}}
   }

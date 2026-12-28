@@ -853,6 +853,7 @@
   .toolbar { grid-template-columns:minmax(0,1fr); }
   .composerControls { justify-self:end; }
   .composerTools .mode span { max-width:82px; }
+  .input textarea { min-height:60px; }
 }
 .voiceRow {display:flex;align-items:center;gap:3px;min-height:36px;font-size:13px}
 .voiceRow > span {flex:1;max-height:80px;overflow:auto;overflow-wrap:anywhere}
