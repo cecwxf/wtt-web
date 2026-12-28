@@ -412,6 +412,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const [jump, setJump] = useState('')
   const drafts = useRef(new Map<string, string>())
   const retryLabel = tr('请重试', 'Try again')
+  const offlineLabel=tr('暂时无法连接服务，请稍后刷新。','Service temporarily unavailable. Refresh in a moment.')
   const fail = useCallback((err: unknown) => warn(err instanceof Error ? err.message : retryLabel), [retryLabel])
   const api: Api = useCallback(
     async (path: string, method = 'GET', body?: unknown) => {
@@ -424,7 +425,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
       })
       if ([502,503,504].includes(res.status))
         throw Error(method==='GET'
-          ? tr('暂时无法连接服务，请稍后刷新。','Service temporarily unavailable. Refresh in a moment.')
+          ? offlineLabel
           : tr('未收到确认，请先查看任务状态，避免重复提交。','No confirmation received. Check the task before resending.'))
       const json = await res.json()
       if(!res.ok && path.endsWith('/steer')){
@@ -443,11 +444,12 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
         )
       return json
     },
-    [token,tr],
+    [token,tr,offlineLabel],
   )
   const roster = useSWR<Roster>(['bots', token], () => api(''), {
     refreshInterval: (data) => (data?.bots.some((b) => active(b.status)) ? 5000 : 30000),
     refreshWhenHidden: prefs.taskAlerts && !!getDesktopBridge()?.notify,
+    onSuccess:()=>warn(previous=>previous===offlineLabel?'':previous),
   })
   const bots = roster.data?.bots || []
   const observed = useRef(new Map<string,string>())
@@ -823,6 +825,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
     return ()=>clearTimeout(timer)
   },[standalone,room,id,token,lastId,lastStatus,refresh,computer.place])
   const sleeping=last?.steps.at(-1)?.name==='cloud_sleep'
+  const awaitingReceipt=last?.updates?.at(-1)?.state==='received'
   useEffect(() => {
     if (room) return
     if (summary?.unread && !document.hidden)
@@ -845,7 +848,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
     updateTimeline,
   ])
   useEffect(() => {
-    if (!lastId || !live || (lastId===autoRun&&!last?.action.remote_state) || lastStatus === 'approval') return
+    if (!lastId || !live || (lastId===autoRun&&!last?.action.remote_state&&!awaitingReceipt) || lastStatus === 'approval') return
     let disposed = false
     let timer: ReturnType<typeof setTimeout>
     async function poll() {
@@ -874,7 +877,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
       disposed = true
       clearTimeout(timer)
     }
-  }, [root, lastId, lastStatus, live, api, fail, refresh, updateTimeline,sleeping,autoRun,last?.action.remote_state])
+  }, [root, lastId, lastStatus, live, api, fail, refresh, updateTimeline,sleeping,autoRun,last?.action.remote_state,awaitingReceipt])
   useEffect(() => {
     const el = scroll.current
     if (pin.current && el) el.scrollTop = el.scrollHeight
@@ -1948,6 +1951,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                   void uploads.add([f])
                 }}/>
                 <textarea data-bot-input spellCheck={prefs.spell}
+                  aria-label={controlling||steering?tr('补充当前任务','Update current task'):tr('发消息给 ','Message ')+(b?.name||'WTT Bot')}
                   onPaste={e=>{
                     const files=Array.from(e.clipboardData.files)
                     if(files.length){e.preventDefault();void uploads.add(files)}
