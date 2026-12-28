@@ -1731,7 +1731,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                             </button>
                           </div>
                         ) : (
-                          <small>{r.outcome?stateLabel(r,labels):labels[r.steps.at(-1)?.name || r.status]}</small>
+                          <small>{r.outcome||remoteTurn(r)?stateLabel(r,labels):labels[r.steps.at(-1)?.name || r.status]}</small>
                         )}
                       </div>
                     )}
@@ -1760,7 +1760,9 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                 </div>
               </article>
             ))}
-          {!live&&id===primary&&proactive&&suggestions.data?.map(tip=>{
+          {!live&&id===primary&&proactive&&!!suggestions.data?.length&&<details className={s.reminders}>
+            <summary><Star size={14}/>{tr('待跟进','Follow-ups')} · {suggestions.data.length}</summary>
+            {suggestions.data.map(tip=>{
             const target=bots.find(item=>item.id===tip.bot)
             if(!target)return null
             return <div className={s.tip} key={tip.key}>
@@ -1772,7 +1774,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
               }}>{tip.kind==='schedule'?tr('设置','Set up'):tr('查看','Review')}</button>
               {icon(tr('忽略','Dismiss'),<X/>,()=>void assistantChange({dismiss:tip.key}))}
             </div>
-          })}
+          })}</details>}
         </div>
         <footer>
           {away && <button className={s.bottom} aria-label={tr('回到最新消息', 'Jump to latest')} onClick={()=>{
@@ -2361,6 +2363,8 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                     <button disabled={busy||reviewId===detail.id} className={s.primary} onClick={()=>decision(detail,'approve')}>{detail.action.kind==='desktop_tool'?tr('在本机确认','Review on desktop'):tr('批准','Approve')}</button>
                   </div>
                 </>}
+                {!!detail.attachments?.length&&<Originals files={detail.attachments} root={root} token={token} tr={tr} fail={fail}/>}
+                {!!detail.deliveries?.length&&<Originals files={detail.deliveries} root={root} token={token} tr={tr} fail={fail}/>}
                 {detail.artifact.name && <button className={s.taskLink} onClick={()=>open('file',detail)}><FileText size={15}/>{detail.artifact.name}</button>}
                 </div>
                 {detail.steps.map((item, i) => (

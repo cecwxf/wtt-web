@@ -279,6 +279,10 @@
 }
 .moreTools summary:hover { background: var(--hover); color: var(--ink); }
 .moreTools[open] summary { border-bottom: 1px solid var(--line); }
+.reminders summary { display:flex; align-items:center; gap:6px; width:fit-content; padding:8px 0; font-size:13px; color:var(--muted); cursor:pointer; }
+.reminders summary::after { content:""; width:5px; height:5px; border:solid currentColor; border-width:0 1px 1px 0; transform:rotate(45deg); }
+.reminders[open] summary::after { transform:rotate(225deg); }
+.reminders summary:hover { color:var(--ink); }
 .app .menuContent label { display:flex; align-items:center; gap:8px; padding:6px 8px; font-size:13px; }
 .menuContent select { margin-inline-start:auto; color:inherit; background:var(--field); border:1px solid var(--line); border-radius:5px; max-width:112px; }
 .tip {display:flex; align-items:center; gap:9px; padding:10px 12px; border-top:1px solid var(--line); font-size:13px;}
