@@ -9,7 +9,8 @@ import type { SettingsPage } from '@/components/ui/wtt-settings-modal'
 import { TemplatePanel } from './template'
 import { Originals, Thumb, UploadLibrary, useUploads, type Reference } from './attachments'
 import {APP_MENTION,AppCatalog} from './apps'
-import {Marketplace,type ConnectorDirectory} from './market'
+import {Marketplace,publicApps,type ConnectorDirectory} from './market'
+import {appRequest,resolveApp} from './discovery'
 import {McpCard} from './mcp-card'
 import BotWelcome from './welcome'
 import { ToolApprovalPanel } from '@/components/ui/tool-approval-panel'
@@ -398,6 +399,8 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const [access,setAccess]=useState<{bot:string;run:string}>()
   const [ask,setAsk]=useState(false)
   const [draft, write] = useState('')
+  const [discovery,suggest]=useState<{filter:string;title:string;detail:string;connect:boolean}>()
+  useEffect(()=>{if(panel!=='apps')suggest(undefined)},[panel])
   const [group, team] = useState('')
   const goal = /^\/goal( |$)/.test(draft.trimStart())
   const longText=draft.length>12000
@@ -500,26 +503,27 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const initialLink=useRef(false)
   const accountId=session?.userId || session?.user?.id
   const pinKey=accountId?'wtt.bot.team.pins.'+accountId:''
-  const [pins,setPins]=useState<string[]>([])
+const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshInterval:45000})
+  const pins=sharedBots.data?.filter(x=>x.pinned).map(x=>x.id)||[]
+  const {data:sharedRows,mutate:refreshShared}=sharedBots
   useEffect(()=>{
-    if(!pinKey)return
-    function readPins(){
-      try{
-        const ids=JSON.parse(localStorage.getItem(pinKey)||'[]')
-        setPins(Array.isArray(ids)?ids.filter(v=>typeof v==='string'):[])
-      }catch{setPins([])}
-    }
-    readPins()
-    const sync=(e:StorageEvent)=>{if(e.key===pinKey)readPins()}
-    window.addEventListener('storage',sync)
-    return ()=>window.removeEventListener('storage',sync)
-  },[pinKey])
-  function pinTeam(key:string){
-    const next=pins.includes(key)?pins.filter(k=>k!==key):[key,...pins]
-    setPins(next)
-    try{if(pinKey)localStorage.setItem(pinKey,JSON.stringify(next))}catch{/* session only */}
+    if(!pinKey||!sharedRows)return
+    try{
+      const ids=JSON.parse(localStorage.getItem(pinKey)||'[]')
+      if(!Array.isArray(ids)||!ids.length)return
+      const migrate=sharedRows.filter(x=>x.pinned==null&&ids.includes(x.id))
+      void Promise.all(migrate.map(x=>api('/shared/'+x.id+'/options','POST',{action:'add'}))).then(()=>{
+        localStorage.removeItem(pinKey)
+        if(migrate.length)void refreshShared()
+      }).catch(()=>{})
+    }catch{/* storage unavailable */}
+  },[pinKey,sharedRows,api,refreshShared])
+  async function pinTeam(key:string){
+    try{
+      const result=await api<{pinned:boolean}>('/shared/'+key+'/options','POST',{action:pins.includes(key)?'remove':'add'})
+      await refreshShared(rows=>rows?.map(x=>x.id===key?{...x,pinned:result.pinned}:x))
+    }catch{warn(tr('同步失败，请重试','Sync failed. Retry.'))}
   }
-  const sharedBots=useSWR<Shared[]>(teamView||pins.length?['shared',token]:null,()=>api('/shared'))
   const browseTeams=tr('浏览团队 Bot','Browse Team Bots')
   const mainChatKey=accountId && getDesktopBridge() ? 'wtt.bot.main.'+accountId : ''
   useEffect(()=>{
@@ -678,7 +682,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     open(null)
     setMode('direct')
     setNotify('')
-    const base=mention===undefined?draft.trimStart():draft.slice(0,-mention.length-1)
+    const base=discovery?.connect?'':mention===undefined?draft.trimStart():draft.slice(0,-mention.length-1)
     write(base.split(/\s+/).includes('@'+name)?base:mention===undefined?'@'+name+' '+base:base+'@'+name+' ')
     requestAnimationFrame(()=>composer.current?.focus())
   }
@@ -1027,6 +1031,36 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     }
     if (!draftText.trim() || live || busy || !b || (goal && (!group || attachment)) || (execution === 'agent' && attachment)) return
     if(execution==='cloud' && (attachment || !draft.includes('https://')))return warn(tr('请输入公开 HTTPS 网址，不要添加附件','Include a public HTTPS URL without attachments'))
+    const request=!ssh&&!sandbox&&!cli&&!appTurn&&!refs.length&&!notify&&!quote&&!room&&!goal&&!autoTeam&&!searchTerm&&['auto','direct'].includes(execution)&&appRequest(draft.trim())
+    if(request){
+      lock(true)
+      try{
+        const apps=await api<{id:string;connected:boolean}[]>('/apps')
+        const dir=await api<ConnectorDirectory>('/connectors')
+        const match=resolveApp(request,apps,dir)
+        if(match){
+          const {key,title,native,installed,connect}=match
+          let app=match.id
+          if(!app&&connect&&!native&&publicApps.includes(key)&&!installed.length){
+            const result=await api<{id:string}>('/connectors','POST',{provider:key,title})
+            app=result.id
+            void mutate(['bot-connectors',token])
+          }
+          if(!app){
+            suggest({filter:native?key:title,title,detail:native||installed.length>1?'':installed[0]?.id||key,connect})
+            open('apps')
+          }else if(connect){
+            setMode('direct');write('@'+app+' ');requestAnimationFrame(()=>composer.current?.focus())
+          }else{
+            await api(root+'/send','POST',{prompt:'@'+app+' '+draft.trim(),mode:'direct',request_id:crypto.randomUUID()})
+            drafts.current.delete(id);write('');pin.current=true
+            void refresh()
+          }
+          return
+        }
+      }catch{warn(tr('应用请求失败，草稿已保留。','App request failed. Draft kept.'));return}
+      finally{lock(false)}
+    }
     const route=!ssh&&!sandbox&&!cli&&!attachment?.upload_id&&!draft.startsWith('@')&&!longText&&!quote&&!autoTeam&&singleLocal&&canBrowse && getBotBridge()?.liveBrowser?.chat && !goal && ['auto','direct'].includes(execution) && browserRoute(draft)
     if(route){
       if(owner||full) return warn(tr('已有浏览器任务，请先完成或停止','Another browser task is active'))
@@ -1296,6 +1330,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
             {close=><>
               <button onClick={()=>{close();open('new')}}><Bot size={16}/>{headings.new}</button>
               <button disabled={!!autoRun||!!owner} onClick={()=>{close();open('newGroup')}}><Users size={16}/>{headings.newGroup}</button>
+              <button disabled={!!autoRun||!!owner} onClick={()=>{close();visitTeam('create')}}><Users size={16}/>{tr('新建团队 Bot','New Team Bot')}</button>
               <button disabled={!!autoRun||!!owner} onClick={()=>{close();visitTeam()}}><Search size={16}/>{browseTeams}</button>
             </>}
           </ActionMenu>
@@ -2024,7 +2059,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
               }}/>}
             {panel==='template' && <TemplatePanel key={incoming || id} tr={tr} api={api} source={info} incoming={incoming}
               refresh={refresh} finish={async next=>{await updateRoster();choose(next)}}/>}
-            {panel==='apps' && <Marketplace api={api} tr={tr} token={token} draft={draftText} pick={attachApp} close={()=>open(null)}
+            {panel==='apps' && <Marketplace initial={discovery} api={api} tr={tr} token={token} draft={draftText} pick={attachApp} close={()=>open(null)}
               insert={prompt=>{open(null);setMode('direct');write(prompt);requestAnimationFrame(()=>composer.current?.focus())}}
               template={b?()=>open('template'):undefined}>
               {(category,query)=><AppCatalog api={api} tr={tr} token={token} use={attachApp} category={category} mention={query}>

@@ -56,16 +56,48 @@ test('App filters separate anonymous tools, sign-in and unavailable providers', 
   await expect(dialog.getByText('Microsoft Learn')).toHaveCount(0)
 })
 
+test('Chat discovers an anonymous connector and opens the requested OAuth app',async({page})=>{
+  await prepare(page,false)
+  await page.setViewportSize({width:1100,height:740})
+  const installed:object[]=[]
+  const id='mcp-0123456789abcdef01'
+  await page.route('**/bot/connectors',r=>{
+    if(r.request().method()==='POST'){
+      const body=r.request().postDataJSON()
+      expect(body.provider).toBe('draw-io')
+      installed.push({...body,id,tools:['draw'],connected:true})
+      return r.fulfill({json:{id}})
+    }
+    return r.fulfill({json:{installed,oauth:['canva'],directory:{
+      canva:{title:'Canva',category:'design'},'draw-io':{title:'draw.io',category:'design'}
+    }}})
+  })
+  await page.goto('/bot')
+  const input=page.locator('[data-bot-input]')
+  await input.fill('连接 draw.io')
+  await page.locator('[data-bot-send]').click()
+  await expect(input).toHaveValue('')
+  expect(installed.length).toBe(1)
+  await page.reload()
+  await input.fill('Connect Canva')
+  await page.locator('[data-bot-send]').click()
+  await expect(page.getByRole('dialog',{name:'Connect apps'}).getByText('Canva').first()).toBeVisible()
+})
+
 test('Team Bot directory, pinned private thread, and revoked link', async ({page}, info) => {
   await prepare(page, false)
   await page.setViewportSize({width:1100,height:740})
   const id='8ae52438-8924-4ca8-8862-ffb66cc14414'
   const share={id,name:'Launch',avatar:47,team:'Design',mine:true,topic:'design',instructions:'Check release plans and prepare the launch notes.'}
-  let allowed=true
+  let allowed=true,pinned=false
   const prompts:string[]=[]
   await page.route('**/bot/shared**', route=>{
     const request=route.request(),path=new URL(request.url()).pathname
-    if(path.endsWith('/shared'))return route.fulfill({json:allowed?[share]:[]})
+    if(path.endsWith('/shared'))return route.fulfill({json:allowed?[{...share,pinned}]:[]})
+    if(path.endsWith('/options')){
+      pinned=request.postDataJSON().action==='add'
+      return route.fulfill({json:{pinned}})
+    }
     if(!allowed||!path.includes(id))return route.fulfill({status:404,json:{}})
     if(path.endsWith('/manage'))return route.fulfill({json:{
       role:'owner',instructions:share.instructions,members:[],entries:[],linked:['github'],grants:[]}})

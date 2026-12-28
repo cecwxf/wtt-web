@@ -17,17 +17,17 @@ type Props={api:Api;tr:Tr;token:string;draft?:string;pick:(id:string)=>void;inse
 const colors=['#007e80','#3165bd','#ae422e','#975129','#2b7251','#98528c','#565ab3']
 const icons:Record<string,typeof Globe>={work:Blocks,dev:Code2,design:Palette,data:Database,business:Users,research:BookOpen}
 // Only list services that expose a usable tool catalog without credentials.
-const publicApps=['learn','cloudflare-docs','deepwiki','draw-io','excalidraw','svelte','context7']
+export const publicApps=['learn','cloudflare-docs','deepwiki','draw-io','excalidraw','svelte','context7']
 function Tile({item,id}:{item:Listing;id:string}){
   const Icon=icons[item.category]||Globe
   return <Brand id={id}><i style={{background:colors[item.title.charCodeAt(0)%colors.length]}}><Icon size={19}/></i></Brand>
 }
 
-export function Marketplace({api,tr,token,pick,insert,template,mention,close,children,draft=''}:Props){
+export function Marketplace({api,tr,token,pick,insert,template,mention,close,children,draft='',initial}:Props&{initial?:{filter:string;detail:string;title:string}}){
   const compact=mention!==undefined
   const modal=useRef<HTMLDialogElement>(null)
-  const [filter,search]=useState(''),[section,choose]=useState('all')
-  const [detail,select]=useState(''),[title,label]=useState(''),[address,setURL]=useState('')
+  const [filter,search]=useState(initial?.filter||''),[section,choose]=useState('all')
+  const [detail,select]=useState(initial?.detail||''),[title,label]=useState(initial?.title||''),[address,setURL]=useState('')
   const [mode,transport]=useState('http'),[error,fail]=useState(''),[busy,wait]=useState(false)
   const [link,oauth]=useState('')
   const [review,preview]=useState<(Discovery&{reconnect?:Installed})>()
@@ -64,8 +64,9 @@ export function Marketplace({api,tr,token,pick,insert,template,mention,close,chi
     if(!link||busy||!active)return
     if((active.connected&&active.updated!==waiting?.updated)||(active.authStatus&&!pending)){
       oauth('');select(active.id);track(undefined)
+      if(initial&&active.connected&&active.updated!==waiting?.updated)pick(active.id)
     }
-  },[active,busy,link,waiting,pending])
+  },[active,busy,link,waiting,pending,initial,pick])
   useEffect(()=>{
     if(!link)return
     const t=setTimeout(()=>{oauth('');track(undefined);void mutate()},610000)
@@ -90,7 +91,8 @@ export function Marketplace({api,tr,token,pick,insert,template,mention,close,chi
         oauth(r.url);window.open(r.url,'_blank','noopener,noreferrer')
       }
       await mutate()
-      if(r.id)view(r.id)
+      if(r.id&&!r.url&&initial)pick(r.id)
+      else if(r.id)view(r.id)
     }catch(e){
       preview(undefined)
       const msg=e instanceof Error?e.message:''
