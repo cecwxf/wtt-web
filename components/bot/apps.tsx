@@ -16,20 +16,33 @@ const catalog = {
   slack: ['Slack', '搜索公开频道消息，结果临时显示', 'Public channel search, temporary results', MessageSquare],
   'microsoft-365': ['Microsoft 365', '查找邮件、日程和 OneDrive 文件', 'Find mail, events and OneDrive files', LayoutGrid],
 } as const
-type App={id:keyof typeof catalog;connected:boolean;available?:boolean}
+type App={id:keyof typeof catalog;connected:boolean;available?:boolean;updated?:string|null
+  authStatus?:'start'|'waiting'|'cancelled'|'failed'|'expired'|null}
 export const APP_MENTION = /^@(notion|linear|github|gmail|google-drive|google-calendar|slack|microsoft-365|mcp-[0-9a-f]{18})(?![a-z0-9_.-])/i
 export function AppCatalog({api,tr,token,use,mention,manage,children,category}:{api:Api;tr:Tr;token:string;use:(name:string)=>void
   mention?:string;category?:string;manage?:()=>void;children?:React.ReactNode}){
   const [filter,search]=useState('')
   const [pending,set]=useState('')
   const [error,fail]=useState('')
-  const [link,wait]=useState<{url:string;id:string}>()
+  const [link,wait]=useState<{url:string;id:string;before?:string|null}>()
   const [confirm,ask]=useState('')
   const {data,error:loadError,mutate}=useSWR<App[]>(['bot-apps',token],()=>api('/apps'),{
-    refreshInterval:link?5000:0,revalidateOnFocus:true})
+    refreshInterval:rows=>link||rows?.some(a=>a.authStatus==='start'||a.authStatus==='waiting')?5000:0,revalidateOnFocus:true})
+  const current=data?.find(a=>a.id===link?.id)
+  const status={
+    start:tr('等待打开浏览器','Waiting for browser'),waiting:tr('等待浏览器授权','Waiting for authorization'),
+    failed:tr('授权未完成，请重试','Authorization failed. Try again.'),
+    cancelled:tr('已取消授权','Authorization cancelled'),expired:tr('授权已过期','Authorization expired')}
+  useEffect(()=>{
+    if(!link||pending||!current)return
+    if(current.connected&&current.updated!==link.before){
+      wait(undefined)
+      if(!link.before)use(current.id)
+    }else if(current.authStatus&&current.authStatus!=='start'&&current.authStatus!=='waiting')wait(undefined)
+  },[current,link,pending,use])
   useEffect(()=>{
     if(!link)return
-    const timer=setTimeout(()=>wait(undefined),120000)
+    const timer=setTimeout(()=>wait(undefined),720000)
     return ()=>clearTimeout(timer)
   },[link])
   async function update(item:App,remove=false){
@@ -45,8 +58,9 @@ export function AppCatalog({api,tr,token,use,mention,manage,children,category}:{
         const origin=native?'https://www.ultraspace.ai':'https://www.waxbyte.com'
         const path=native?'/api/bot-oauth/':'/bot/apps/'
         if(url.origin!==origin||url.pathname!==path+item.id+'/start')throw Error('Invalid URL')
-        wait({id:item.id,url:result.url})
+        wait({id:item.id,url:result.url,before:item.updated})
         window.open(result.url,'_blank','noopener,noreferrer')
+        await mutate()
       }
     }catch(e){fail(e instanceof Error?e.message:tr('连接失败','Connection failed'))}
     finally{set('')}
@@ -66,7 +80,9 @@ export function AppCatalog({api,tr,token,use,mention,manage,children,category}:{
       return <div key={a.id}>
         <div className={s.appRow}>
           <Brand id={a.id}><Icon size={18}/></Brand>
-          <span><b>{name}</b><small>{tr(zh,en)}</small></span>
+          <span><b>{name}</b><small>{tr(zh,en)}</small>
+            {a.authStatus&&<small role="status">{status[a.authStatus]}{a.connected&&tr(' · 保留原连接',' · Previous connection kept')}</small>}
+          </span>
           {a.connected&&<Check size={14} aria-label={tr('已连接','Connected')}/>}
           {a.available===false?<small>{a.id==='gmail'||a.id.startsWith('google-')?
             tr('尚未开放','Not available yet'):tr('待平台配置','Not configured')}</small>:
@@ -77,7 +93,7 @@ export function AppCatalog({api,tr,token,use,mention,manage,children,category}:{
         {confirm===a.id&&<div className={s.appRow}>
           {a.available!==false&&<button onClick={()=>void update(a)}>{tr('重新授权','Reconnect')}</button>}
           <button onClick={()=>void update(a,true)}>{tr('从此账号断开','Disconnect account')}</button></div>}
-        {link?.id===a.id&&<a href={link.url} target="_blank" rel="noreferrer">{tr('继续在浏览器授权','Continue in browser')} <ArrowUpRight size={14}/></a>}
+        {link?.id===a.id&&a.authStatus!=='waiting'&&<a href={link.url} target="_blank" rel="noreferrer">{tr('继续在浏览器授权','Continue in browser')} <ArrowUpRight size={14}/></a>}
       </div>
     })}</div>
     {!category&&mention!==undefined&&<Marketplace api={api} tr={tr} token={token} pick={use} mention={mention}/>}
