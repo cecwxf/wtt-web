@@ -107,6 +107,8 @@ export const stages = (tr: Tr): Record<string, string> => ({
   sleeping:tr('休眠中','Sleeping'),cloud_resume:tr('恢复检查','Resumed'),
   references:tr('参考资料','References'),excerpt:tr('按需补读','Read excerpt'),
   connected_app:tr('已选择应用','Selected apps'),app_search:tr('搜索应用内容','Search connected app'),
+  connector_schema:tr('读取工具参数','Read tool schema'),connector:tr('确认调用应用','Approve app call'),
+  connector_approved:tr('执行应用操作','Running app tool'),connector_result:tr('已获取工具结果','Tool result received'),
   search_attachment:tr('搜索附件原文','Search original'),
   team_revision:tr('复核后返工','Revision requested'),
   sampled:tr('已检查','Checked'),unchanged:tr('页面无变化','No change'),notify:tr('已开启通知','Notifications enabled'),

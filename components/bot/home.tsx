@@ -9,6 +9,7 @@ import type { SettingsPage } from '@/components/ui/wtt-settings-modal'
 import { TemplatePanel } from './template'
 import { Originals, Thumb, UploadLibrary, useUploads, type Reference } from './attachments'
 import {APP_MENTION,AppCatalog} from './apps'
+import {Marketplace} from './market'
 import BotWelcome from './welcome'
 import { ToolApprovalPanel } from '@/components/ui/tool-approval-panel'
 import MemoryPanel from './memory'
@@ -548,7 +549,8 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const portable=!localUI && mode==='auto' && !needsDevice && !refs.length && !quote && !longText && !draft.trimStart().startsWith('/') &&
     /^(?:请)?(?:用\s*(?:bash|shell|node|jq|awk)\b|运行脚本|执行脚本|运行命令|执行命令|(?:run|execute)\s+(?:a\s+)?(?:bash|shell|node|script)\b)/i.test(draft.trimStart()) &&
     !/(?:\/[\w.-]+\/|https?:|密码|密钥|\b(?:token|key|password|secret)\b)/i.test(draft)
-  const configured=localUI&&mode==='auto'
+  const appTurn=APP_MENTION.test(draft.trimStart())
+  const configured=localUI&&mode==='auto'&&!appTurn
   const dispatch=useDispatch('team',id,members,token||'',tr)
   useEffect(()=>{if(mode!=='team'||room)dispatch.toggle(false)},[mode,room])
   const ssh=configured&&computer.place==='remote'
@@ -619,13 +621,13 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     window.addEventListener('online',check)
     return ()=>{disposed=true;clearTimeout(first);clearInterval(timer);clearTimeout(retry);window.removeEventListener('online',check)}
   },[standalone,token])
-  const mention=/^@([a-z0-9-]*)$/i.exec(draft)?.[1]
-  const appTurn=APP_MENTION.test(draft.trimStart())
+  const mention=/^(?:@[a-z0-9-]+\s+)*@([a-z0-9-]*)$/i.exec(draft)?.[1]
   function attachApp(name:string){
     open(null)
     setMode('direct')
     setNotify('')
-    write('@'+name+' '+(mention===undefined?draft.trimStart().replace(APP_MENTION,'').trimStart():''))
+    const base=mention===undefined?draft.trimStart():draft.slice(0,-mention.length-1)
+    write(base.split(/\s+/).includes('@'+name)?base:mention===undefined?'@'+name+' '+base:base+'@'+name+' ')
     requestAnimationFrame(()=>composer.current?.focus())
   }
   const focused=runs.find((r) => r.id === focus)
@@ -1868,7 +1870,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
           cancel={()=>open(null)} finish={async next=>{await updateRoster();choose(next)}}/>
       </NewBotDialog>}
       {panel && panel!=='live' && panel!=='new' && (
-        <aside className={s.panel} data-large={expanded} data-live={panel==='interactive'||undefined} aria-label={headings[panel]}>
+        <aside className={s.panel} data-market={panel==='apps'||undefined} data-large={expanded} data-live={panel==='interactive'||undefined} aria-label={headings[panel]}>
           <header>
             {panel === 'newGroup' && icon(headings.groups, <ArrowLeft/>, () => open('groups'))}
             {((detailTab && panel !== 'activity' && panel !== 'work') || panel === 'tasks') && icon(
@@ -1935,7 +1937,10 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
               }}/>}
             {panel==='template' && <TemplatePanel key={incoming || id} tr={tr} api={api} source={info} incoming={incoming}
               refresh={refresh} finish={async next=>{await updateRoster();choose(next)}}/>}
-            {panel==='apps' && <AppCatalog api={api} tr={tr} token={token} use={attachApp}>
+            {panel==='apps' && <Marketplace api={api} tr={tr} token={token} pick={attachApp} close={()=>open(null)}
+              insert={prompt=>{open(null);setMode('direct');write(prompt);requestAnimationFrame(()=>composer.current?.focus())}}
+              template={b?()=>open('template'):undefined}>
+              {(category,query)=><AppCatalog api={api} tr={tr} token={token} use={attachApp} category={category} mention={query}>
               <button className={s.line} onClick={()=>account('ilink')}><Plug size={16}/>{tr('连接微信','Connect WeChat')}<ChevronRight size={15}/></button>
               <button className={s.line} onClick={()=>account('feishu')}><Plug size={16}/>{tr('连接飞书','Connect Feishu')}<ChevronRight size={15}/></button>
             {panel==='apps'&&b&&<fieldset className={s.remoteSettings} disabled={busy}>
@@ -1958,7 +1963,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                 <CalendarClock size={16}/>{tr('GitHub、邮件与 Webhook','GitHub, email and webhooks')}<ChevronRight size={15}/>
               </button>
             </>}
-            </AppCatalog>}
+            </AppCatalog>}</Marketplace>}
             {panel === 'settings' && b && config}
             {panel === 'settings' && b && <button className={s.line} onClick={()=>open('memories')}>
               <Brain size={16}/>{headings.memories}<ChevronRight size={15}/>

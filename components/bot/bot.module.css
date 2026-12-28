@@ -1045,6 +1045,11 @@
 .viewer>div {margin-bottom:9px}
 .viewer img,.viewer video {max-height:80dvh;max-width:100%;object-fit:contain}
 .catalog {display:grid;gap:7px;min-width:0}
+.personalGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:4px 18px}
+.personalGrid .appRow{min-height:56px}
+.personalGrid .appRow span{overflow-wrap:anywhere}
+.personalGrid .appRow button{flex:none}
+.panel[data-market=true]{position:absolute;width:0;height:0;overflow:hidden;border:0}
 .composer .catalog {padding:6px 9px;max-height:28vh;overflow:auto;border-bottom:1px solid var(--line)}
 .catalog label {padding:8px 10px;border-radius:8px;background:var(--side);color:var(--quiet)}
 .catalog input {background:transparent;color:var(--ink);min-width:0;flex:1}

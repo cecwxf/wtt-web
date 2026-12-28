@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Users, ChevronRight } from 'lucide-react'
+import useSWR from 'swr'
 import type { Api, Summary, Tr } from './model'
 import type { Room } from './room'
 import Face from './face'
@@ -17,7 +18,10 @@ type Props = {
   onNewBot: () => void
 }
 
+export type Guest={id:string;name:string;avatar:number;team:string}
 export function Groups({ tr, creating, onNew, onNewBot, bots, rooms, api, onRoom, roomError }: Props) {
+  const shared=useSWR<Guest[]>(creating?['bot-room-guests',api]:null,()=>api('/shared'))
+  const choices=[...bots,...(shared.data||[]).map(g=>({...g,role:tr('团队 Bot · ','Team Bot · ')+g.team}))]
   const [name, setName] = useState('')
   const [query, search] = useState('')
   const [ids, select] = useState<string[]>([])
@@ -31,7 +35,7 @@ export function Groups({ tr, creating, onNew, onNewBot, bots, rooms, api, onRoom
   }, [])
   const matches = (value: string) => value.toLowerCase().includes(query.trim().toLowerCase())
   const visibleRooms = rooms.filter(g => matches(g.name))
-  const botChoices = bots.filter(b => matches(b.name + ' ' + b.role))
+  const botChoices = choices.filter(b => matches(b.name + ' ' + b.role))
   const canCreate = !busy && ids.length >= 2 && name.trim().length > 0
 
   async function create() {
@@ -65,7 +69,7 @@ export function Groups({ tr, creating, onNew, onNewBot, bots, rooms, api, onRoom
     </div>
   </div>
 
-  if (bots.length < 2) return <div className={s.form}>
+  if (choices.length < 2) return <div className={s.form}>
     <small>{tr('群聊至少需要两个 Bot','Group chats need at least two Bots')}</small>
     <button className={s.primary} onClick={onNewBot}>{tr('新建 Bot','New Bot')}</button>
   </div>
@@ -79,7 +83,7 @@ export function Groups({ tr, creating, onNew, onNewBot, bots, rooms, api, onRoom
       placeholder={tr('搜索 Bot','Search Bots')} />
     {failure && <div role="alert">{failure}</div>}
     <div className={s.row}>
-      <small>{tr('至少选 2 个 Bot','Select 2+ Bots')} · {ids.length}/{bots.length}</small>
+      <small>{tr('至少选 2 个 Bot','Select 2+ Bots')} · {ids.length}/{choices.length}</small>
       <button className={s.primary} disabled={!canCreate}>
         {busy ? tr('创建中…','Creating…') : tr('创建群聊','Create group')}
       </button>

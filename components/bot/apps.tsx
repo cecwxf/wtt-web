@@ -3,6 +3,7 @@ import { ArrowUpRight, BookOpen, CalendarDays, ChartNoAxesColumn, Check, Cloud, 
 import useSWR from 'swr'
 import type {Api,Tr} from './model'
 import s from './bot.module.css'
+import {Marketplace} from './market'
 
 const catalog = {
   notion: ['Notion', '搜索页面', 'Page search', BookOpen],
@@ -15,9 +16,9 @@ const catalog = {
   'microsoft-365': ['Microsoft 365', '查找邮件、日程和 OneDrive 文件', 'Find mail, events and OneDrive files', LayoutGrid],
 } as const
 type App={id:keyof typeof catalog;connected:boolean;available?:boolean}
-export const APP_MENTION = /^@(notion|linear|github|gmail|google-drive|google-calendar|slack|microsoft-365)(?![a-z0-9_.-])/i
-export function AppCatalog({api,tr,token,use,mention,manage,children}:{api:Api;tr:Tr;token:string;use:(name:string)=>void
-  mention?:string;manage?:()=>void;children?:React.ReactNode}){
+export const APP_MENTION = /^@(notion|linear|github|gmail|google-drive|google-calendar|slack|microsoft-365|mcp-[0-9a-f]{18})(?![a-z0-9_.-])/i
+export function AppCatalog({api,tr,token,use,mention,manage,children,category}:{api:Api;tr:Tr;token:string;use:(name:string)=>void
+  mention?:string;category?:string;manage?:()=>void;children?:React.ReactNode}){
   const [filter,search]=useState('')
   const [pending,set]=useState('')
   const [error,fail]=useState('')
@@ -50,13 +51,16 @@ export function AppCatalog({api,tr,token,use,mention,manage,children}:{api:Api;t
     finally{set('')}
   }
   const query=(mention??filter).trim().toLowerCase()
-  const items=data?.filter(a=>catalog[a.id]&&(a.id.includes(query)||catalog[a.id].slice(0,3).some(x=>typeof x==='string'&&x.toLowerCase().includes(query))))
+  const items=data?.filter(a=>catalog[a.id]&&(!category||category==='all'||(category==='installed'?a.connected:
+    (['gmail','slack','microsoft-365'].includes(a.id)?'communication':a.id==='github'?'dev':'work')===category))&&
+    (a.id.includes(query)||catalog[a.id].slice(0,3).some(x=>typeof x==='string'&&x.toLowerCase().includes(query))))
     .sort((a,b)=>Number(b.connected)-Number(a.connected)||Number(b.available!==false)-Number(a.available!==false))
   return <div className={s.catalog}>
-    {mention===undefined&&<label><Search size={15}/><input type="search" placeholder={tr('搜索应用','Search apps')}
+    {mention===undefined&&!category&&<label><Search size={15}/><input type="search" placeholder={tr('搜索应用','Search apps')}
       value={filter} onChange={e=>search(e.target.value)}/></label>}
     {loadError?<button onClick={()=>void mutate()}>{tr('重新加载','Retry')}</button>:!data&&<small>{tr('加载中','Loading')}</small>}
-    {items?.map(a=>{
+    {category&&!!items?.length&&<b>{tr('个人应用','Personal apps')}</b>}
+    <div className={category?s.personalGrid:undefined}>{items?.map(a=>{
       const [name,zh,en,Icon]=catalog[a.id]
       return <div key={a.id}>
         <div className={s.appRow}>
@@ -67,18 +71,18 @@ export function AppCatalog({api,tr,token,use,mention,manage,children}:{api:Api;t
             tr('尚未开放','Not available yet'):tr('待平台配置','Not configured')}</small>:
           <button disabled={!!pending} onClick={()=>a.connected?use(a.id):void update(a)}>
             {pending===a.id?'…':a.connected?tr('使用','Use'):tr('连接','Connect')}</button>}
-          {a.connected&&mention===undefined&&<button title={tr('管理连接','Manage connection')} onClick={()=>ask(a.id===confirm?'':a.id)}><Unplug size={15}/></button>}
+          {a.connected&&(category||mention===undefined)&&<button title={tr('管理连接','Manage connection')} onClick={()=>ask(a.id===confirm?'':a.id)}><Unplug size={15}/></button>}
         </div>
         {confirm===a.id&&<div className={s.appRow}>
           {a.available!==false&&<button onClick={()=>void update(a)}>{tr('重新授权','Reconnect')}</button>}
           <button onClick={()=>void update(a,true)}>{tr('从此账号断开','Disconnect account')}</button></div>}
         {link?.id===a.id&&<a href={link.url} target="_blank" rel="noreferrer">{tr('继续在浏览器授权','Continue in browser')} <ArrowUpRight size={14}/></a>}
       </div>
-    })}
+    })}</div>
+    {!category&&mention!==undefined&&<Marketplace api={api} tr={tr} token={token} pick={use} mention={mention}/>}
     {error&&<small role="alert">{error}</small>}
     {manage&&<button className={s.line} onClick={manage}>{tr('管理应用','Manage apps')}</button>}
     {mention===undefined&&!!items?.length&&<small>{tr('账号下的 Bot 共享连接，只读查询。','Connections are shared by your Bots. Read-only search.')}</small>}
-    {mention===undefined&&(!query||'wechat 微信 feishu 飞书 github 邮件 email webhook 技能 skills'.includes(query))?children:
-      !items?.length&&items&&!manage?<small>{tr('没有匹配的应用','No matching apps')}</small>:null}
+    {category&&['all','communication'].includes(category)&&(!query||'wechat 微信 feishu 飞书 github 邮件 email webhook 技能 skills'.includes(query))?children:null}
   </div>
 }
