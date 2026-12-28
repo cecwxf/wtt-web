@@ -859,6 +859,26 @@
 .voiceRow > time {color:var(--quiet);font-variant-numeric:tabular-nums}
 .voiceRow > svg {color:var(--accent);margin-inline:4px}
 .voiceBar .form, .transcript {max-height:28vh;overflow:auto;overflow-wrap:anywhere;padding:8px;border-bottom:1px solid var(--line);font-size:14px}
+.voiceBar .form { max-height:min(255px,42dvh);gap:10px;scrollbar-gutter:stable; }
+.voiceBar .form input[type=range] {
+  appearance:none; box-sizing:border-box; padding:0; border:0; height:22px; background:none;
+}
+.voiceBar .form input[type=range]::-webkit-slider-runnable-track {
+  height:4px; border-radius:8px;
+  background:linear-gradient(to right,var(--accent) var(--range-progress),var(--line) var(--range-progress));
+}
+.voiceBar .form input[type=range]::-webkit-slider-thumb {
+  appearance:none; margin-top:-5px; width:14px; height:14px; border-radius:50%;
+  background:var(--accent); border:1px solid var(--field);
+}
+.voiceSelect { display:block; position:relative; }
+.voiceSelect > svg { position:absolute; right:10px; top:50%; translate:0 -50%; pointer-events:none; }
+.voiceBar .voiceSelect > select { appearance:none; padding-inline-end:30px; height:38px; }
+.voiceBar .form::-webkit-scrollbar,.transcript::-webkit-scrollbar { width:8px;height:8px; }
+.voiceBar .form::-webkit-scrollbar-thumb,.transcript::-webkit-scrollbar-thumb {
+  background:color-mix(in srgb,var(--quiet) 42%,transparent);
+  border:2px solid transparent;background-clip:padding-box;border-radius:6px;
+}
 .transcript p:nth-child(odd) {color:var(--quiet);margin-top:8px}
 .app .hangup {display:grid;place-items:center;border-radius:50%;width:33px;height:33px;background:#c33339;color:white}
 @media (prefers-reduced-motion:no-preference) {

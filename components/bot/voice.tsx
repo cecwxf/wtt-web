@@ -1,8 +1,8 @@
 'use client'
 
-import { useEffect, useRef, useState, type RefObject } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react'
 import {mutate} from 'swr'
-import { ArrowRightLeft, AudioLines, Check, Captions, Mic, MicOff, PhoneOff, Settings2, X, SkipForward } from 'lucide-react'
+import { ArrowRightLeft, AudioLines, Check, Captions, ChevronDown, Mic, MicOff, PhoneOff, Settings2, X, SkipForward } from 'lucide-react'
 import { cleanSpeechText, getSpeechRuntime, type SpeechRuntimeEvent } from '@/lib/speech/runtime'
 import { type Tr, type Run, type Api, active } from './model'
 import { withoutChatPassword } from './private-login'
@@ -13,7 +13,7 @@ import s from './bot.module.css'
 type Phase = 'idle'|'starting'|'listening'|'recognizing'|'waiting'|'speaking'|'muted'
 type Props = {bot:string; token:string; tr:Tr; api:Api; input:RefObject<HTMLTextAreaElement>; value:string; microphone?:string
   selection?:{name:string;upload_id:string}; consumed:(id:string)=>void; blocked:boolean; callBlocked:boolean
-  setValue:(text:string)=>void; refresh:()=>Promise<void>; fail:(e:unknown)=>void; runs:Run[]}
+  setValue:(text:string)=>void; refresh:()=>Promise<void>; fail:(e:unknown)=>void; clearError:()=>void; runs:Run[]}
 
 export function useBotVoice(props:Props) {
   const {tr,bot,input}=props
@@ -121,6 +121,7 @@ export function useBotVoice(props:Props) {
     if(!ready)return fail(tr('当前环境不支持录音','Voice capture is unavailable'))
     if(chat&&!window.speechSynthesis&&!getDesktopBridge()?.synthesizeSpeech&&!window.wttBotWindow?.synthesizeSpeech)
       return fail(tr('当前环境不支持语音播放','Voice playback is unavailable'))
+    latest.current.clearError()
     state.generation++
     state.started=Date.now()
     state.owner=bot
@@ -296,15 +297,17 @@ export function useBotVoice(props:Props) {
   </>
   const bar=activeVoice && <div className={s.voiceBar} data-phase={phase}>
     {transcript && <div className={s.transcript}>{turns.map((line,index)=><p key={index}>{line}</p>)}</div>}
-    {settings && <div className={s.form}>
-      <label>{tr('声音','Voice')}<select value={options.voice} onChange={e=>change({...options,voice:e.target.value})}>
+    {settings && <div className={s.form} data-voice-settings>
+      <label>{tr('声音','Voice')}<span className={s.voiceSelect}><select value={options.voice} onChange={e=>change({...options,voice:e.target.value})}>
         <option value="">{tr('系统默认','System default')}</option>
         {voices.map(v=><option key={v.voiceURI} value={v.voiceURI}>{v.name}</option>)}
-      </select></label>
-      <label>{tr('语言','Language')}<select value={options.lang} onChange={e=>change({...options,lang:e.target.value,voice:''})}>
+      </select><ChevronDown size={14}/></span></label>
+      <label>{tr('语言','Language')}<span className={s.voiceSelect}><select value={options.lang} onChange={e=>change({...options,lang:e.target.value,voice:''})}>
         <option value="">{tr('自动','Auto')}</option><option value="zh-CN">中文</option><option value="en-US">English</option>
-      </select></label>
-      <label>{tr('语速','Speed')} · {options.rate}x<input type="range" min=".6" max="1.6" step=".1" value={options.rate} onChange={e=>change({...options,rate:+e.target.value})}/></label>
+      </select><ChevronDown size={14}/></span></label>
+      <label>{tr('语速','Speed')} · {options.rate}x<input type="range" min=".6" max="1.6" step=".1" value={options.rate}
+        style={{'--range-progress':(options.rate-.6)*100+'%'} as CSSProperties}
+        onChange={e=>change({...options,rate:+e.target.value})}/></label>
     </div>}
     <div className={s.voiceRow}>
       <AudioLines size={18}/>

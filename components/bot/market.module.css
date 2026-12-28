@@ -12,7 +12,9 @@
 .tabs{overflow-x:auto;scrollbar-width:thin;flex:none;padding:0 22px 10px;gap:3px;border-bottom:1px solid var(--line)}
 .modal button:hover,.compact button:hover{background:var(--hover)}
 .tabs button[aria-pressed=true],.modal button.dark{color:var(--bg);background:var(--ink)}
-.scroll{overflow:auto;min-height:0;flex:1;padding:18px 24px 28px;scrollbar-width:thin}
+.scroll{overflow:auto;min-height:0;flex:1;padding:18px 24px 28px;scrollbar-gutter:stable}
+.scroll::-webkit-scrollbar{width:8px;height:8px}
+.scroll::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--quiet) 42%,transparent);border:2px solid transparent;background-clip:padding-box;border-radius:6px}
 .shelf{margin:0 0 22px}
 .heading{min-height:32px}
 .heading button,.modal small,.modal a{color:var(--quiet)}

@@ -686,7 +686,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
     blocked:busy||!!live||reading||controlling,
     callBlocked:!!quote||!!draft||!!refs.length||!!owner||execution!=='auto',
     selection:screenAttachment,consumed:fileId=>setRefs(items=>items.filter(x=>x.upload_id!==fileId)),
-    setValue:text=>{changeQuery();write(text)},refresh,fail,runs})
+    setValue:text=>{changeQuery();write(text)},refresh,fail,clearError:()=>warn(''),runs})
   useEffect(()=>{
     if(selecting||reading||!pointFile.current)return
     const file=pointFile.current

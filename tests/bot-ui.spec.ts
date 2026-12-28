@@ -444,8 +444,15 @@ test('voice reports a missing microphone and can be retried', async ({ page }) =
   await page.setViewportSize({ width: 1024, height: 768 })
   await prepare(page, false)
   await page.addInitScript(() => {
+    let calls=0
     navigator.mediaDevices.getUserMedia = async () => {
-      throw new DOMException('Requested device not found', 'NotFoundError')
+      if(!calls++)throw new DOMException('Requested device not found', 'NotFoundError')
+      const ctx=new AudioContext()
+      await ctx.resume()
+      const stream=ctx.createMediaStreamDestination().stream
+      const track=stream.getAudioTracks()[0],stop=track.stop.bind(track)
+      track.stop=()=>{stop();void ctx.close()}
+      return stream
     }
   })
   await page.goto('/desktop?bot=1')
@@ -453,6 +460,14 @@ test('voice reports a missing microphone and can be retried', async ({ page }) =
   await voice.click()
   await expect(page.getByText('No microphone found.', { exact: false })).toContainText('enable microphone sharing')
   await expect(voice).toBeEnabled()
+  await voice.click()
+  await expect(page.getByRole('status').filter({hasText:'Listening'})).toBeVisible()
+  await expect(page.getByText('No microphone found.',{exact:false})).toHaveCount(0)
+  await page.getByRole('button',{name:'Voice settings',exact:true}).click()
+  const slider=page.locator('[data-voice-settings]').getByRole('slider')
+  await expect(slider).toBeVisible()
+  await expect(slider).toHaveCSS('appearance','none')
+  await page.getByRole('button',{name:'Hang up',exact:true}).click()
 })
 
 test('voice switches to another Bot only on request and logs each call separately', async ({ page }) => {
