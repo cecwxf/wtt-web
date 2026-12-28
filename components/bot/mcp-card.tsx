@@ -16,8 +16,8 @@ function documentFor(card:Card){
   return '<!doctype html><meta http-equiv="Content-Security-Policy" content="'+policy+'"><meta name="referrer" content="no-referrer">'+card.html
 }
 
-export function McpCard({api,tr,path,token,compose}:{api:Api;tr:Tr;path:string;token:string;compose:(text:string)=>void}){
-  const [visible,show]=useState(false)
+export function McpCard({api,tr,path,token,compose,initiallyOpen=false}:{api:Api;tr:Tr;path:string;token:string;compose:(text:string)=>void;initiallyOpen?:boolean}){
+  const [visible,show]=useState(initiallyOpen)
   const {data,error,mutate}=useSWR<Card>(visible?['mcp-card',path,token]:null,()=>api(path),{
     revalidateOnFocus:false,revalidateOnReconnect:false,shouldRetryOnError:false})
   const ref=useRef<HTMLIFrameElement>(null)

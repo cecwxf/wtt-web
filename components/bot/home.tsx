@@ -1077,6 +1077,8 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     })
     composer.current?.focus()
   }
+  const [cardTurn,setCardTurn]=useState<{id:string;after:number}>()
+  useEffect(()=>setCardTurn(undefined),[id])
   function decision(run: Run, op: string) {
     if(op==='approve'&&run.action.kind==='desktop_tool'){
       if(reviewId)return
@@ -1098,6 +1100,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     if(op==='cancel' && (run.action.computer||run.steps[0]?.name==='browser_agent'))
       window.dispatchEvent(new CustomEvent('bot-stop',{detail:run.id}))
     void act(async () => {
+      if(op==='approve'&&run.action.kind==='connector')setCardTurn({id:run.id,after:run.steps.length})
       await api(root + '/runs/' + run.id + '/' + op, 'POST')
       if(run.id===focus)open(null)
       pin.current = true
@@ -1461,7 +1464,8 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                         <ChevronRight size={13} />
                       </button>
                     )}
-                    {r.steps.map(step=>step.card&&<McpCard key={step.card} api={api} token={token} tr={tr}
+                    {r.steps.map((step,index)=>step.card&&<McpCard key={step.card} api={api} token={token} tr={tr}
+                      initiallyOpen={cardTurn?.id===r.id&&index>=cardTurn.after}
                       path={root+'/cards/'+step.card} compose={value=>{write(draft?draft+'\n'+value:value);composer.current?.focus()}}/>)}
                     {resumed.has(r.id) ? <small>{labels.dsh_checkpoint}</small> : r.status === 'failed' ? (
                       <div className={s.row}>
