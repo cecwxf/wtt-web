@@ -10,6 +10,7 @@ import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import {OnlineSpeech} from './online-speech'
 import {AppCatalog} from './apps'
+import {McpCard} from './mcp-card'
 import {Marketplace,type ConnectorDirectory} from './market'
 import {appRequest,resolveApp} from './discovery'
 import {TeamBrowser,TeamReview,type BrowserState,type Operation} from './team-work'
@@ -285,7 +286,7 @@ function CloudComputer({api,token,bot,tr,paid}:Props){
 }
 
 export type Shared={id:string;name:string;avatar:number;team:string;instructions:string;mine:boolean;topic:string;bot?:string;pinned?:boolean|null}
-type TeamTurn={id:string;prompt:string;answer:string;status:string;created:string;cloud?:boolean;steps?:string[];approval?:{text:string;call:string}}
+type TeamTurn={id:string;prompt:string;answer:string;status:string;created:string;cloud?:boolean;steps?:string[];cards?:string[];approval?:{text:string;call:string}}
 function TeamThread({api,tr,token,share,apps,skills,modifiedEnter,enabled,connectors,refresh,active}:{api:Api;tr:Tr;token:string;share:Shared;apps:string[];skills:TeamData['entries'];modifiedEnter:boolean;enabled:boolean;connectors:NonNullable<TeamData['connectors']>;refresh:()=>Promise<unknown>;active:boolean}){
   const path='/shared/'+share.id+'/messages'
   const [draft,type]=useState('')
@@ -340,7 +341,7 @@ function TeamThread({api,tr,token,share,apps,skills,modifiedEnter,enabled,connec
   async function send(){
     const prompt=draft.trim()+(file?'\n[Attachment: '+file.name+']\n'+file.content:'')
     if(!draft.trim()||busy||phase||last?.status==='pending')return
-    if(prompt.length>16000||provider&&!apps.includes(provider)||skill&&!skills.some(e=>e.id===skill))return warn(true)
+    if(prompt.length>16000||provider&&(file||!apps.includes(provider))||skill&&!skills.some(e=>e.id===skill))return warn(true)
     wait(true);warn(false)
     try{
       let chosen=provider
@@ -372,7 +373,9 @@ function TeamThread({api,tr,token,share,apps,skills,modifiedEnter,enabled,connec
     <div className={s.thread} role="log">
       {(older?.more??thread.data?.more)&&<button disabled={busy} onClick={earlier}>{tr('更早的消息','Earlier messages')}</button>}
       {!messages.length&&thread.data&&<div className={s.greeting}><Face index={share.avatar} size={48}/><b>{share.name}</b><p>{share.instructions}</p></div>}
-      {messages.map(m=><div key={m.id}><div className={s.question}>{m.cloud?tr('云端 · ','Cloud · ')+m.prompt.replace(/^\/sandbox /,''):m.prompt}</div>
+      {messages.map(m=><div key={m.id}><div className={s.question}>{m.cloud?tr('云端 · ','Cloud · ')+m.prompt.replace(/^\/sandbox /,''):m.prompt.split('\n[Attachment:')[0]}
+        {!m.cloud&&m.prompt.includes('\n[Attachment:')&&<details><summary>{m.prompt.split('\n[Attachment:')[1].split(']')[0]}</summary>
+          <pre>{m.prompt.slice(m.prompt.indexOf(']\n',m.prompt.indexOf('\n[Attachment:'))+2)}</pre></details>}</div>
         <div className={s.teamAnswer}><Face index={share.avatar} size={26} status={m.status==='pending'?'thinking':m.status}/>
           <div className={shell.markdown}>
             {m.status==='pending'&&<small role="status">{m.approval?tr('等待批准','Waiting for approval'):
@@ -382,6 +385,8 @@ function TeamThread({api,tr,token,share,apps,skills,modifiedEnter,enabled,connec
               <button disabled={busy} onClick={()=>void decide(m,'cancel')}>{tr('拒绝','Decline')}</button>
               <button disabled={busy} onClick={()=>void decide(m,'approve')}>{tr('允许一次','Allow once')}</button></div></>}
             {m.answer&&<ReactMarkdown remarkPlugins={[remarkGfm]} components={{img:()=>null}}>{m.answer}</ReactMarkdown>}
+            {m.cards?.map(card=><McpCard key={card} api={api} token={token} tr={tr}
+              path={'/team-'+share.id+'/cards/'+card} compose={text=>type(v=>v?v+'\n'+text:text)}/>)}
             {m.status==='failed'&&tr('回复失败，请重试','Reply failed. Please retry.')}
             {m.status==='cancelled'&&tr('已停止','Stopped')}
           </div>
@@ -395,7 +400,7 @@ function TeamThread({api,tr,token,share,apps,skills,modifiedEnter,enabled,connec
     {cloud&&<p>{enabled?tr('/work 中的文件对这个 Bot 的所有成员可见。','Files in /work are shared with all members of this Bot.'):tr('已停用，请切换到对话。','Disabled. Switch to chat.')}</p>}
     {!cloud&&(skills.length>0||skill)&&<Choice label="Skill" disabled={busy} value={skill}
       items={[[ '',tr('不使用','None')],...skills.map(e=>[e.id,e.body.slice(0,48)] as [string,string])]} change={select}/>}
-    {!cloud&&(apps.length>0||provider)&&<Choice label={tr('本次查询','Search with')} disabled={busy} value={provider}
+    {!cloud&&!file&&(apps.length>0||provider)&&<Choice label={tr('本次查询','Search with')} disabled={busy} value={provider}
       items={[[ '',tr('不使用应用','No app')],...apps.map(a=>[a,a==='learn'?'Microsoft Learn · MCP':
         a.startsWith('mine:')?(connectors.find(c=>c.id===a.slice(5))?.title||appTitle(a.slice(5)))+tr(' · 个人',' · Personal'):appTitle(a)+tr(' · 共享',' · Shared')] as [string,string])]} change={setProvider}/>}
     {provider&&<p>{apps.includes(provider)?tr('仅搜索词发送给所选应用，结果交给模型回答。','Only the search terms go to the app. Results go to the model.'):tr('共享已停止，请重新选择。','Sharing stopped. Select again.')}</p>}
@@ -408,8 +413,8 @@ function TeamThread({api,tr,token,share,apps,skills,modifiedEnter,enabled,connec
     <div className={s.sendRow}>
       {!cloud&&<>
         <input type="file" hidden ref={upload} onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)void extract(f)}}/>
-        <button title={tr('添加附件','Attach file')} disabled={busy} onClick={()=>upload.current?.click()}><Paperclip size={17}/></button>
-        <button title={tr('连接应用','Connect apps')} disabled={busy} onClick={()=>open({filter:'',detail:'',title:''})}><Plug size={17}/></button>
+        <button title={tr('添加附件','Attach file')} disabled={busy||!!provider} onClick={()=>upload.current?.click()}><Paperclip size={17}/></button>
+        <button title={tr('连接应用','Connect apps')} disabled={busy||!!file} onClick={()=>open({filter:'',detail:'',title:''})}><Plug size={17}/></button>
       </>}
       <span className={s.voice}>{phase==='listening'?tr('聆听中','Listening'):phase?tr('语音识别中','Transcribing'):''}</span>
       <button title={tr('语音输入 · Cloudflare Whisper','Dictate · Cloudflare Whisper')} aria-pressed={!!phase}
@@ -422,6 +427,7 @@ function TeamThread({api,tr,token,share,apps,skills,modifiedEnter,enabled,connec
 }
 const appTitle=(id:string)=>({github:'GitHub',slack:'Slack',linear:'Linear',notion:'Notion','google-drive':'Google Drive','google-calendar':'Google Calendar'} as Record<string,string>)[id]||id
 type TeamData={
+  channels?:{provider:string;available:boolean;connected:boolean;linked:boolean}[]
   usage?:Record<string,{requests:number;tokens:number}>
   connectors?:{id:string;title:string;provider:string}[]
   cloud:boolean;feishu:boolean
@@ -475,7 +481,8 @@ function TeamSpace({tr,api,token,share,modifiedEnter}:{tr:Tr;api:Api;token:strin
   }
   const tabs=[['chat',tr('对话','Chat')],['knowledge',tr('知识','Knowledge')+(pending?' · '+pending:'')],['tasks',tr('任务','Tasks')],
     ['tools',tr('技能与工具','Skills & tools')],['browser',tr('浏览器','Browser')],['review',tr('审批','Review')],
-    ...(admin?[['apps',tr('应用权限','App access')],['members',tr('管理','Manage')]]:[])]
+    ...(admin?[['apps',tr('应用权限','App access')],['members',tr('管理','Manage')]]:[]),
+    ...(!owner&&data.channels?.length?[['channels',tr('群聊连接','Channels')]]:[])]
   function switchTab(id:string){
     if(!id||id===tab)return
     view(id);type('');set('');warn(false);void mutate()
@@ -535,6 +542,8 @@ function TeamSpace({tr,api,token,share,modifiedEnter}:{tr:Tr;api:Api;token:strin
       </div>:<LinkRow key={id} label={appTitle(id)} detail={tr('共享此连接','Share connection')} go={()=>set(id)}/>)}
     </Group>}
     {owner&&tab==='members'&&<TeamChannels tr={tr} api={api} share={share} data={data} refresh={mutate}/>}
+    {(owner&&tab==='members'||!owner&&tab==='channels')&&data.channels?.map(c=>
+      <Channel key={c.provider} tr={tr} api={api} share={share} item={c} refresh={mutate}/>)}
     {admin&&tab==='members'&&<Group name={roles[data.role]}>
       <textarea value={instructions??data.instructions} aria-label={tr('团队指令','Team instructions')} className={s.entry}
         onChange={e=>edit(e.target.value)} maxLength={4000}/>
@@ -545,6 +554,32 @@ function TeamSpace({tr,api,token,share,modifiedEnter}:{tr:Tr;api:Api;token:strin
         <Row key={m.id} label={m.name}>{roles[m.role]}</Row>)}
     </Group>}
   </>
+}
+function Channel({api,tr,share,item,refresh}:{api:Api;tr:Tr;share:Shared;item:NonNullable<TeamData['channels']>[number];refresh:()=>Promise<unknown>}){
+  const [command,show]=useState(''),[busy,wait]=useState(false),[error,warn]=useState(false)
+  useEffect(()=>{
+    if(item.linked)show('')
+    if(!command)return
+    const timer=setTimeout(()=>show(''),600000)
+    return ()=>clearTimeout(timer)
+  },[command,item.linked])
+  async function change(action:string){
+    wait(true);warn(false)
+    try{
+      const r=await api<{command?:string}>('/shared/'+share.id+'/channels/'+item.provider+'/'+action,'POST')
+      show(r.command||'');await refresh()
+    }catch{warn(true)}finally{wait(false)}
+  }
+  const connected=item.linked||share.mine&&item.connected
+  return <Group><Row label={item.provider==='slack'?'Slack':'Microsoft Teams'}>
+    {item.available||connected?<button disabled={busy} onClick={()=>void change(connected?'unlink':'link')}>
+      {connected?(share.mine?tr('断开群聊','Disconnect channel'):tr('解除绑定','Unlink')):tr('连接','Connect')}</button>:
+      <small>{tr('服务暂未启用','Not configured')}</small>}
+  </Row>
+    {command&&<><p>{tr('在目标频道发送，10 分钟内有效。群内可能看到团队知识。','Send in the channel within 10 minutes. Team knowledge may be visible there.')}</p>
+      <code style={{overflowWrap:'anywhere'}}>{command}</code></>}
+    {error&&<p role="alert">{tr('连接操作失败','Connection failed')}</p>}
+  </Group>
 }
 function TeamChannels({api,tr,share,data,refresh}:{api:Api;tr:Tr;share:Shared;data:TeamData;refresh:()=>Promise<unknown>}){
   const [command,show]=useState('')
