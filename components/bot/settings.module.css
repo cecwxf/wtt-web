@@ -49,6 +49,12 @@
 .group {border-radius:24px;background:color-mix(in srgb,var(--ink) 6%,var(--bg));border:1px solid color-mix(in srgb,var(--ink) 12%,var(--bg));padding:0 16px;overflow:hidden}
 .group p {padding:14px 0;color:var(--quiet)}
 .group p[role=alert] {color:#dc5151}
+.teamNav{display:flex;flex-wrap:wrap;gap:4px;padding:16px 0}
+.teamNav button,.textFile{padding:7px 10px;border-radius:8px;color:var(--quiet);cursor:pointer}
+.teamNav button[aria-pressed=true],.teamNav button:hover,.textFile:hover{background:var(--select);color:var(--ink)}
+.note{padding:14px 0 4px;overflow-wrap:anywhere}
+.note small{color:var(--quiet)}
+.note>div:first-of-type{white-space:pre-wrap;max-height:200px;overflow:auto;margin-top:6px}
 .thread {max-height:36vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:14px 0;line-height:1.55}
 .thread .question {width:fit-content;max-width:88%;margin:14px 0 12px auto;padding:8px 13px;border-radius:15px;background:var(--bg)}
 .group .entry {display:block;box-sizing:border-box;width:100%;resize:vertical;min-height:88px;padding:12px;border-radius:10px;background:var(--bg);color:inherit;font:inherit;border:1px solid var(--line)}
