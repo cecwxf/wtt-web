@@ -26,6 +26,7 @@ export type Schedule = {
 }
 export type Routine = Schedule & { id: string; due: string | null; paused: boolean; error: string; key_active?: boolean; email_address?: string; notify?:'feishu'|'' }
 export type Run = {
+  updates?:import('./steering').Update[]
   id: string
   request_id?:string
   reaction?:string
@@ -43,6 +44,9 @@ export type Run = {
   steps: { name: string; card?:string; remote_ssh?:boolean; adapter?:string; device?: string; source?: string; at?: string; files?: string[]; url?: string; title?: string; shot?: string; chat?:boolean; child?:string; bot?:string; recipient?:string;resume?:string;summary?:string;automatic?:boolean;previous?:string;origin?:string }[]
   artifact: { name?: string; content?: string }
   action: {
+    selected_cli?:boolean
+    cloud_cli?:boolean
+    consult?:string
     remote_state?:string
     github?:{repository:string;kind:string;title:string;url:string;branch?:string;number?:number;conclusion?:string}
     github_followup?:boolean
@@ -218,6 +222,7 @@ export const stages = (tr: Tr): Record<string, string> => ({
   ci_succeeded: tr('CI 成功','CI succeeded'),
   github_evidence: tr('核对 GitHub 证据','Checked GitHub evidence'),
   notify_queued: tr('飞书通知已排队','Feishu notification queued'),
+  steer:tr('已收到补充','Update received'),review_result:tr('根据补充整理结果','Reviewing result with updates'),
   notify_sent: tr('飞书已接收','Accepted by Feishu'),
   notify_failed: tr('飞书投递失败','Feishu delivery failed'),
   notify_unavailable: tr('原通知会话不可用','Original notification chat unavailable'),

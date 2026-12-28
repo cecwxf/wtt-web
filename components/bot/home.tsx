@@ -96,6 +96,7 @@ import type {Section,Shared} from './settings'
 import { Groups } from './groups'
 import { RoomChat, type Room } from './room'
 import {destination,DispatchBar,useDispatch} from './dispatch'
+import {Updates,useSteer} from './steering'
 import { NewBotDialog, ProfileForm, RoutineForm, WebhookDetails } from './forms'
 import {adapterKeys,adapters,AdapterOptions,ExecutionSettings,useComputer,isAdapter,RemoteDot} from './adapters'
 import { ActionMenu, ResizeRail } from './navigation'
@@ -412,6 +413,10 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
         body: body instanceof FormData?body:JSON.stringify(body),
       })
       const json = await res.json()
+      if(!res.ok && path.endsWith('/steer')){
+        if(res.status===422)throw Error(tr('请缩短补充内容，草稿已保留。','Shorten the update. Draft kept.'))
+        throw Error(tr('当前任务已结束或暂时无法补充，草稿已保留。','Task finished or cannot take an update right now. Draft kept.'))
+      }
       if(!res.ok && json.detail==='Bot busy')
         throw Error(tr('这个 Bot 正在执行另一个任务，请在群聊或任务列表查看进度。草稿已保留。','This Bot is busy. Check group chats or tasks. Draft kept.'))
       if(!res.ok && json.detail==='No active Cloud Agent sandbox')
@@ -568,8 +573,8 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
     !/(?:\/[\w.-]+\/|https?:|密码|密钥|\b(?:token|key|password|secret)\b)/i.test(draft)
   const appTurn=APP_MENTION.test(draft.trimStart())
   const configured=localUI&&mode==='auto'&&!appTurn
-  const dispatch=useDispatch('team',id,members,token||'',tr)
-  useEffect(()=>{if(mode!=='team'||room)dispatch.toggle(false)},[mode,room])
+  const dispatch=useDispatch('team',id,members,token||'',tr,mode==='team'&&!room)
+  const steer=useSteer(api)
   const ssh=configured&&computer.place==='remote'
   const sandbox=configured&&computer.place==='cloud'
   const cli=configured&&computer.agent!=='bot'?computer.agent:undefined
@@ -598,6 +603,8 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
     if(origin&&r.steps.some(s=>s.name==='dsh_resume'&&s.previous===origin))resumed.add(prior.id)
   })
   const live = active(last?.status)
+  const steering=live&&!controlling
+  const reviewingResult=last?.action.selected_cli||last?.action.cloud_cli||last?.action.consult
   const uploads=useUploads(root,token,api,tr,refs,setRefs,warn,!!b&&!room&&!busy&&!controlling&&!goal&&!['agent','cloud'].includes(execution))
   const reading=uploads.reading
   const [selecting,setSelecting]=useState(false)
@@ -963,6 +970,18 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
     })
   }
   async function send(searchTerm?:string) {
+    if(steering&&last){
+      if(busy||reading||!draft.trim()||voice.active||includesSshPassword())return
+      if(refs.length||quote||/^[\/@]/.test(draft.trimStart())||draft.length>12000)
+        return warn(tr('请单独发送 12000 字以内的文字补充。','Send an update as plain text up to 12,000 characters.'))
+      await act(async()=>{
+        await steer(root+'/runs/'+last.id,draft)
+        drafts.current.delete(id)
+        if(currentChat.current===id){write('');pin.current=true}
+      })
+      if(currentChat.current===id)composer.current?.focus()
+      return
+    }
     if(ssh&&!computer.remote)return warn(tr('请先配置 SSH 连接','Configure SSH first'))
     if(ssh&&computer.connection&&computer.connection!=='online')return warn(computer.connectionText!)
     if(cli&&!available.includes(cli))return warn(tr('请重新检测执行 Agent','Check the selected agent again'))
@@ -1520,6 +1539,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                     <CalendarClock size={15} />
                   </button>}
                 </div>}
+                <Updates items={r.updates} tr={tr}/>
                 <div className={s.reply}>
                   <button
                     className={s.avatar}
@@ -1814,7 +1834,8 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                   rows={1}
                   ref={composer}
                   maxLength={execution==='cloud'?1207:undefined}
-                  placeholder={controlling?tr('追加指令…','Update task…'):execution==='cloud'?tr('只读公开网页 · https://','Public pages only · https://'):b ? tr('发消息给 ', 'Message ') + b.name : ''}
+                  placeholder={steering&&reviewingResult?tr('补充要求，Bot 将在结果返回后处理…','Update how Bot handles the result…'):
+                    controlling||steering?tr('补充当前任务…','Update current task…'):execution==='cloud'?tr('只读公开网页 · https://','Public pages only · https://'):b ? tr('发消息给 ', 'Message ') + b.name : ''}
                   value={draftText}
                   readOnly={voice.dictating}
                   disabled={!b || busy}
@@ -1912,7 +1933,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                 </div>
                 <div className={s.composerControls}>
                 {voice.controls}
-                {live && !controlling ? (
+                {steering && (
                   <button
                     className={s.send}
                     disabled={busy}
@@ -1925,11 +1946,13 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                   >
                     <Square size={14} fill="currentColor" />
                   </button>
-                ) : (
+                )}
+                {(!steering || !!draftText.trim()) && (
                   <button
                     className={s.send}
-                    disabled={voice.active || !draftText.trim() || busy || !b || reading || (execution==='team'&&(!members.length||dispatch.missing)) || (goal && (!group || !!attachment))}
-                    data-bot-send aria-label={tr('发送', 'Send')}
+                    disabled={voice.active || !draftText.trim() || busy || !b || reading || (!steering&&((execution==='team'&&(!members.length||dispatch.missing)) || (goal && (!group || !!attachment))))}
+                    data-bot-send aria-label={steering?tr('补充当前任务','Update current task'):tr('发送', 'Send')}
+                    title={steering?reviewingResult?tr('结果返回后由 Bot 处理','Bot will apply this to the result'):tr('补充当前任务','Update current task'):undefined}
                     onClick={() => void send(query?.trim())}
                   >
                     <ArrowUp size={19} />

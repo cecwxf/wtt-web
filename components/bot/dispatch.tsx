@@ -12,12 +12,12 @@ export function destination(d:{place?:string;agent?:string},tr:Tr){
   return place+' · '+(d.agent&&isAdapter(d.agent)?adapters[d.agent]:'WTT Bot')
 }
 
-export function useDispatch(kind:'room'|'team',target:string,ids:string[],token:string,tr:Tr){
-  const [enabled,toggle]=useState(false)
+export function useDispatch(kind:'room'|'team',target:string,ids:string[],token:string,tr:Tr,eligible=true){
+  const [enabled,toggle]=useState(true)
   const [,refresh]=useState(0)
   const available=!!getBotBridge()?.sendBotDispatch
-  const on=available&&enabled
-  useEffect(()=>{toggle(false)},[target,token])
+  const on=available&&enabled&&eligible
+  useEffect(()=>{toggle(true)},[target,token])
   useEffect(()=>{
     if(!on)return
     const sync=()=>refresh(v=>v+1)
@@ -41,7 +41,6 @@ export function useDispatch(kind:'room'|'team',target:string,ids:string[],token:
     if(prompt.length>8000||prompt.trimStart().startsWith('/'))
       throw Error(tr('请发送 8000 字以内的纯文本任务','Send plain text up to 8,000 characters'))
     await bridge.sendBotDispatch(target,token,{prompt,request_id,kind,destinations:entries})
-    toggle(false)
   }
   return {on,available,entries,kind,target,toggle,send,missing,ssh}
 }
@@ -52,8 +51,13 @@ export function DispatchBar({state,bots,tr,disabled,access}:{
 }){
   if(!state.available)return null
   return <div className={s.members} data-dispatch-kind={state.on?state.kind:undefined} data-dispatch-target={state.target}>
-    <label><input type="checkbox" checked={state.on} disabled={disabled}
-      onChange={e=>state.toggle(e.target.checked)}/>{tr('按各自电脑执行','Run on assigned computers')}</label>
+    <label title={tr('本机指当前发送消息的电脑。每个 Bot 的电脑和 Agent 可在设置中更改。','Local means this computer. Change each Bot’s computer and agent in Settings.')}>
+      <select aria-label={tr('执行位置','Execution target')} value={state.on?'assigned':'chat'} disabled={disabled}
+        onChange={e=>state.toggle(e.target.value==='assigned')}>
+        <option value="assigned">{tr('各自的电脑','Assigned computers')}</option>
+        <option value="chat">{state.kind==='room'?tr('仅对话','Chat only'):tr('不指定电脑','No assigned computers')}</option>
+      </select>
+    </label>
     {state.on&&access&&<label data-access={access.ask?'ask':'allow'}>
       <select disabled={disabled} aria-label={tr('本机权限','Local permissions')} value={access.ask?'ask':'allow'}
         onChange={e=>access.change(e.target.value==='ask')}>

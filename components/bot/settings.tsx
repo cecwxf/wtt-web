@@ -8,6 +8,7 @@ import Face,{FacePicker} from './face'
 import {Mic,Paperclip,Plug,Square} from 'lucide-react'
 import Markdown from './markdown'
 import {VoiceMemo} from './voice-memo'
+import {Updates,useSteer,type Update} from './steering'
 import {TextAttachment} from './attachments'
 import {OnlineSpeech,microphoneError} from './online-speech'
 import {AppCatalog} from './apps'
@@ -288,9 +289,10 @@ function CloudComputer({api,token,bot,tr,paid}:Props){
 }
 
 export type Shared={id:string;name:string;avatar:number;team:string;instructions:string;mine:boolean;topic:string;bot?:string;pinned?:boolean|null;scope?:Audience['scope'];revision?:string}
-type TeamTurn={id:string;prompt:string;answer:string;status:string;created:string;cloud?:boolean;steps?:string[];cards?:string[];approval?:{text:string;call:string}}
+type TeamTurn={id:string;prompt:string;answer:string;status:string;created:string;updates?:Update[];cloud?:boolean;steps?:string[];cards?:string[];approval?:{text:string;call:string}}
 function TeamThread({api,tr,token,share,apps,skills,modifiedEnter,enabled,connectors,refresh,active}:{api:Api;tr:Tr;token:string;share:Shared;apps:string[];skills:TeamData['entries'];modifiedEnter:boolean;enabled:boolean;connectors:NonNullable<TeamData['connectors']>;refresh:()=>Promise<unknown>;active:boolean}){
   const path='/shared/'+share.id+'/messages'
+  const steer=useSteer(api)
   const [draft,type]=useState('')
   const [busy,wait]=useState(false)
   const [error,warn]=useState(false)
@@ -340,7 +342,8 @@ function TeamThread({api,tr,token,share,apps,skills,modifiedEnter,enabled,connec
   const thread=useSWR<{messages:TeamTurn[];more:boolean}>(['team-thread',token,path],()=>api(path),{
     refreshInterval:data=>data?.messages.at(-1)?.status==='pending'?1800:30000,shouldRetryOnError:false})
   const last=thread.data?.messages.at(-1)
-  useEffect(()=>{bottom.current?.scrollIntoView({block:'nearest'})},[last?.id,last?.status,last?.approval?.call])
+  const steering=last?.status==='pending'
+  useEffect(()=>{bottom.current?.scrollIntoView({block:'nearest'})},[last?.id,last?.status,last?.approval?.call,last?.updates?.length])
   const messages=[...(older?.messages||[]),...(thread.data?.messages||[])]
   async function earlier(){
     wait(true);warn(false)
@@ -351,7 +354,16 @@ function TeamThread({api,tr,token,share,apps,skills,modifiedEnter,enabled,connec
   }
   async function send(){
     const prompt=draft.trim()+(file?'\n[Attachment: '+file.name+']\n'+file.content:'')
-    if(!draft.trim()||busy||phase||last?.status==='pending')return
+    if(!draft.trim()||busy||phase)return
+    if(steering){
+      if(file||provider||skill||last.approval)return warn(true)
+      wait(true);warn(false)
+      try{
+        await steer(path+'/'+last.id,draft)
+        type('');await thread.mutate()
+      }catch{warn(true);void thread.mutate()}finally{wait(false)}
+      return
+    }
     if(prompt.length>16000||provider&&(file||!apps.includes(provider))||skill&&!skills.some(e=>e.id===skill))return warn(true)
     wait(true);warn(false)
     try{
@@ -389,6 +401,7 @@ function TeamThread({api,tr,token,share,apps,skills,modifiedEnter,enabled,connec
         return <div key={m.id}><div className={s.question}>{m.cloud?tr('云端 · ','Cloud · ')+m.prompt.replace(/^\/sandbox /,''):
           attachment?m.prompt.slice(0,attachment.index):m.prompt}
           {attachment&&<TextAttachment name={attachment[1]} text={attachment[2]} tr={tr}/>}</div>
+        <Updates items={m.updates} tr={tr}/>
         <div className={s.teamAnswer}><Face index={share.avatar} size={26} status={m.status==='pending'?'thinking':m.status}/>
           <div className={shell.markdown}>
             {m.status==='pending'&&<small role="status">{m.approval?tr('等待批准','Waiting for approval'):
@@ -413,25 +426,25 @@ function TeamThread({api,tr,token,share,apps,skills,modifiedEnter,enabled,connec
       <div ref={bottom}/>
     </div>
     <div className={s.writeBox+' '+shell.composer} data-bot-composer>
-    {(enabled||cloud)&&<Choice label={tr('执行方式','Run on')} disabled={busy} value={cloud?'cloud':'chat'}
+    {!steering&&(enabled||cloud)&&<Choice label={tr('执行方式','Run on')} disabled={busy} value={cloud?'cloud':'chat'}
       items={[[ 'chat',tr('对话','Chat')],['cloud',tr('创建者的云电脑','Creator’s cloud computer')]]}
       change={v=>{runCloud(v==='cloud');select('');setProvider('');attach(undefined)}}/>}
     {cloud&&<p>{enabled?tr('/work 中的文件对这个 Bot 的所有成员可见。','Files in /work are shared with all members of this Bot.'):tr('已停用，请切换到对话。','Disabled. Switch to chat.')}</p>}
-    {!cloud&&(skills.length>0||skill)&&<Choice label="Skill" disabled={busy} value={skill}
+    {!steering&&!cloud&&(skills.length>0||skill)&&<Choice label="Skill" disabled={busy} value={skill}
       items={[[ '',tr('不使用','None')],...skills.map(e=>[e.id,e.body.slice(0,48)] as [string,string])]} change={select}/>}
-    {!cloud&&!file&&(apps.length>0||provider)&&<Choice label={tr('本次查询','Search with')} disabled={busy} value={provider}
+    {!steering&&!cloud&&!file&&(apps.length>0||provider)&&<Choice label={tr('本次查询','Search with')} disabled={busy} value={provider}
       items={[[ '',tr('不使用应用','No app')],...apps.map(a=>[a,a==='learn'?'Microsoft Learn · MCP':
         a.startsWith('mine:')?(connectors.find(c=>c.id===a.slice(5))?.title||appTitle(a.slice(5)))+tr(' · 个人',' · Personal'):appTitle(a)+tr(' · 共享',' · Shared')] as [string,string])]} change={setProvider}/>}
     {provider&&<p>{apps.includes(provider)?tr('仅搜索词发送给所选应用，结果交给模型回答。','Only the search terms go to the app. Results go to the model.'):tr('共享已停止，请重新选择。','Sharing stopped. Select again.')}</p>}
     <div className={shell.input}>
-      <textarea data-bot-input value={draft} rows={1} maxLength={cloud?12000:16000} placeholder={provider?tr('搜索词','Search terms'):tr('发消息给 ','Message ')+share.name} disabled={busy||cloud&&!enabled}
+      <textarea data-bot-input value={draft} rows={1} maxLength={cloud||steering?12000:16000} placeholder={steering?tr('补充当前任务…','Update current task…'):provider?tr('搜索词','Search terms'):tr('发消息给 ','Message ')+share.name} disabled={busy||cloud&&!enabled}
         onChange={e=>type(e.target.value)} onKeyDown={e=>{if(sendsMessage(e,modifiedEnter)){e.preventDefault();void send()}}}/>
     </div>
     {file&&<button onClick={()=>attach(undefined)}>{file.name} · {file.content.length} {file.truncated&&tr('部分内容','Excerpt')} <X size={14}/></button>}
     {file&&file.content.length+file.name.length+draft.length+16>16000&&<p>{tr('内容过长，请缩短问题或换用较小的文件。','Shorten your message or use a smaller file.')}</p>}
     <div className={shell.toolbar}>
       <div className={shell.composerTools}>
-      {!cloud&&<>
+      {!steering&&!cloud&&<>
         <input type="file" hidden ref={upload} onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)void extract(f)}}/>
         <button className={shell.icon} title={tr('添加附件','Attach file')} disabled={busy||!!provider} onClick={()=>upload.current?.click()}><Paperclip size={17}/></button>
         <button className={shell.icon} title={tr('连接应用','Connect apps')} disabled={busy||!!file} onClick={()=>open({filter:'',detail:'',title:''})}><Plug size={17}/></button>
@@ -446,8 +459,8 @@ function TeamThread({api,tr,token,share,apps,skills,modifiedEnter,enabled,connec
       <button className={shell.icon} title={tr('语音输入','Voice input')}
         aria-label={phase==='listening'?tr('结束录音','Finish recording'):tr('开始语音输入','Start voice input')} aria-pressed={!!phase}
         disabled={busy||!!phase&&phase!=='listening'} onClick={record}>{phase==='listening'?<Square size={14}/>:<Mic size={17}/>}</button>
-      {last?.status==='pending'?<button className={shell.send} aria-label={tr('停止','Stop')} disabled={busy} onClick={()=>void decide(last,'cancel')}><Square size={14}/></button>:
-      <button data-bot-send className={shell.send} aria-label={tr('发送','Send')} disabled={busy||!!phase||!draft.trim()||!!provider&&!apps.includes(provider)||cloud&&!enabled} onClick={send}><ArrowUp size={18}/></button>}
+      {steering&&<button className={shell.send} aria-label={tr('停止','Stop')} disabled={busy} onClick={()=>void decide(last,'cancel')}><Square size={14}/></button>}
+      {(!steering||draft.trim())&&<button data-bot-send className={shell.send} aria-label={steering?tr('补充当前任务','Update current task'):tr('发送','Send')} disabled={busy||!!phase||!draft.trim()||!!provider&&!apps.includes(provider)||cloud&&!enabled||!!last?.approval} onClick={send}><ArrowUp size={18}/></button>}
       </div>
     </div></div>
     {error&&<p role="alert">{tr('请求失败，请重试','Request failed. Try again.')}</p>}

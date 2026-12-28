@@ -9,13 +9,14 @@ import {Originals} from './attachments'
 import type {Run} from './model'
 import {getBotBridge} from '@/lib/desktop'
 import {destination,DispatchBar,useDispatch} from './dispatch'
+import {Updates,useSteer,type Update} from './steering'
 import {sendsMessage,type Preferences} from './preferences'
 import { active, clock, stages, type Api, type Summary, type Tr } from './model'
 import s from './bot.module.css'
 
 export type Room = { id: string; name: string; members: string[]; updated: string }
 type Reply = { bot: string; name: string; avatar: number; run: string; status: string; answer: string; place?:string;agent?:string;deliveries?:Run['attachments'];shared?:boolean;team?:string;goal_calls?:Run['action']['goal_calls'] }
-type Turn = { id: string; prompt: string; created: string; replies: Reply[] }
+type Turn = { id: string; prompt: string; created: string; replies: (Reply & {updates?:Update[]})[] }
 type History = Room & { turns: Turn[]; more: boolean }
 const pending = (r: Reply) => active(r.status) || r.status === 'deferred'
 const running = (data?: History) => data?.turns.at(-1)?.replies.some(pending)
@@ -53,9 +54,14 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access }: {
   const teams=useSWR<{name:string;id:string}[]>(goal?['goal-teams',token]:null,()=>api('/teams'))
   const recipients=goal?[members.find(b=>targets.includes(b.id))?.id||members[0]?.id].filter(Boolean):
     targets.length?targets:members.map(b=>b.id)
-  const personalOnly=!goal&&!guestList.some(g=>recipients.includes(g.id))
-  const dispatch=useDispatch('room',room,recipients,token,tr)
-  const canSend = data && members.length && !sending && !running(data) && draft.trim() && (!personalOnly||!dispatch.missing)
+  const current=running(data)?data?.turns.at(-1):undefined
+  const steer=useSteer(api)
+  const unfinished=current?.replies.filter(pending)||[]
+  const selected=unfinished.filter(r=>!targets.length||targets.includes(r.bot))
+  const personalOnly=!goal&&recipients.every(id=>personal.some(b=>b.id===id))
+  const dispatch=useDispatch('room',room,recipients,token,tr,personalOnly&&!current)
+  const canSend = data && members.length && !sending && draft.trim() &&
+    (current?selected.length&&!goal&&!selected.some(r=>r.team):!guests.isLoading&&!guests.error&&!dispatch.missing)
     &&(!goal||topic&&members.length&&draft.trim().length>5)
   const turns = [...older, ...(data?.turns || [])]
   useEffect(() => {
@@ -76,6 +82,14 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access }: {
   }
   async function send() {
     if (!canSend) return
+    if(current){
+      lock(true);fail('')
+      try{
+        await steer(url+'/turns/'+current.id,draft,selected.map(r=>r.bot))
+        pinned.current=true;write('');await mutate()
+      }catch(e){fail(String(e));void mutate()}finally{lock(false)}
+      return
+    }
     const key = JSON.stringify([draft, recipients,dispatch.entries,topic])
     if (request.current.key !== key) request.current = { key, id: crypto.randomUUID() }
     lock(true)
@@ -122,6 +136,9 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access }: {
       {turns.map(t => <article key={t.id}>
         <time>{clock(t.created)}</time>
         <div className={s.question}>{t.prompt}</div>
+        {Array.from(new Map(t.replies.flatMap(r=>(r.updates||[]).map(u=>[u.id,u] as const))).values())
+          .sort((a,b)=>(a.at||'').localeCompare(b.at||'')).map(u=><Updates key={u.id} items={[u]} tr={tr}
+            to={t.replies.filter(r=>r.updates?.some(x=>x.id===u.id)).map(r=>r.name).join(', ')}/>)}
         {t.replies.map(r => <div key={r.run} className={s.reply}>
           <Face index={r.avatar} status={r.status} size={32} />
           <div className={s.body}>
@@ -157,8 +174,8 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access }: {
       {(failure || error) && <div role="alert">{failure || error?.message}</div>}
       <div className={s.composer} data-bot-composer>
         <div className={s.audience}>
-          {!goal&&<button disabled={sending} aria-pressed={!targets.length} onClick={() => select([])}>@{tr('全部','All')}</button>}
-          {members.map(b => <button key={b.id} aria-pressed={goal?recipients.includes(b.id):targets.includes(b.id)} disabled={sending}
+          {!goal&&<button disabled={sending} aria-pressed={!targets.length} onClick={() => select([])}>@{current?tr('执行中','Active'):tr('全部','All')}</button>}
+          {members.map(b => <button key={b.id} aria-pressed={goal?recipients.includes(b.id):targets.includes(b.id)} disabled={sending||!!current&&!unfinished.some(r=>r.bot===b.id)}
             onClick={() => select(goal?[b.id]:targets.includes(b.id) ? targets.filter(id => id !== b.id) : [...targets, b.id])}>
             <Face index={b.avatar} size={18} />{b.name}
           </button>)}
@@ -166,10 +183,12 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access }: {
         {goal&&<div className={s.row}>{members.length?<select aria-label={tr('目标团队','Target team')} value={topic} onChange={e=>setTopic(e.target.value)}>
           <option value="">{tr('选择有云 Agent 的 WTT 团队','Select a WTT team with a Cloud Agent')}</option>
           {teams.data?.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}</select>:tr('请选择协调者','Choose a coordinator')}</div>}
-        {personalOnly&&<DispatchBar state={dispatch} bots={bots} tr={tr} disabled={sending} access={access}/>}
+        {!current&&personalOnly&&<DispatchBar state={dispatch} bots={bots} tr={tr} disabled={sending} access={access}/>}
+        {!current&&!goal&&!personalOnly&&<small className={s.members}>{tr('含共享 Bot · 仅对话','Includes shared Bots · Chat only')}</small>}
         <div className={s.input}>
           <textarea data-bot-input value={draft} spellCheck={prefs.spell} maxLength={12000} disabled={sending} rows={2} aria-label={tr('群消息','Group message')}
-            placeholder={tr('发消息给 ','Message ') + (data?.name || '')} onChange={e => write(e.target.value)}
+            placeholder={current?selected.some(r=>r.agent&&r.agent!=='bot')?tr('外部 Agent 返回后由 Bot 处理补充…','Bot will apply updates to the agent result…'):tr('补充当前任务…','Update current task…'):
+              tr('发消息给 ','Message ') + (data?.name || '')} onChange={e => write(e.target.value)}
             onKeyDown={e => {
               if (sendsMessage(e,prefs.modifiedEnter)) {
                 e.preventDefault()
@@ -179,7 +198,7 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access }: {
         </div>
         <div className={s.toolbar}>
           <div className={s.composerTools}/>
-          <div className={s.composerControls}><button data-bot-send className={s.send} disabled={!canSend} aria-label={tr('发送','Send')} onClick={send}><ArrowUp size={18}/></button></div>
+          <div className={s.composerControls}><button data-bot-send className={s.send} disabled={!canSend} aria-label={current?tr('补充当前任务','Update current task'):tr('发送','Send')} onClick={send}><ArrowUp size={18}/></button></div>
         </div>
       </div>
     </footer>

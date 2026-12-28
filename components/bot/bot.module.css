@@ -693,6 +693,8 @@
   gap: 6px;
   margin-bottom: 4px;
 }
+.question[data-bot-update] { margin-top:6px; overflow-wrap:anywhere; }
+.question[data-bot-update] small { color:var(--quiet); font-size:12px; }
 .callLog {
   display:flex; gap:8px; justify-content:center; align-items:center; color:var(--quiet);
   font-size:13px; flex-wrap:wrap; margin:4px auto 24px; padding:7px 12px; width:fit-content;
