@@ -10,6 +10,7 @@ import {
   Copy,
   Check,
   Eraser,
+  KeyRound,
   Globe2,
   LoaderCircle,
   RotateCw,
@@ -379,6 +380,12 @@ export default function LiveBrowser({
         <button disabled={engaged && !paused} title={tr('访问', 'Go')} aria-label={tr('访问', 'Go')}>
           <ArrowRight />
         </button>
+        {tab && !engaged && getBotBridge()?.botVault && (
+          <button type="button" title={tr('从保险库填充','Fill from vault')} aria-label={tr('从保险库填充','Fill from vault')}
+            disabled={status?.busy} onClick={()=>void bridge.command(tab,'autofill',tr('zh','en')).catch(()=>say(tr('请检查网页或更新桌面版','Check this page or update the desktop app')))}>
+            <KeyRound />
+          </button>
+        )}
         {tab && !engaged && (
           <button type="button" title={reset} aria-label={reset} onClick={() => clear(!clearing)}>
             <Eraser />

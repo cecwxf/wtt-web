@@ -11,7 +11,7 @@ import s from './settings.module.css'
 import dynamic from 'next/dynamic'
 const Terminal=dynamic(()=>import('@/components/ui/agent-terminal-modal').then(m=>m.AgentTerminalPane),{ssr:false})
 
-export type Section='general'|'account'|'usage'|'bot'|'devices'|'permissions'|'vault'|'invite'
+export type Section='general'|'account'|'usage'|'bot'|'devices'|'permissions'|'vault'|'invite'|'shared'
 type Panel='settings'|'new'|'apps'|'memories'|'routines'|'skills'|'template'|'computer'|'hosts'|'tasks'
 type Props={
   start:Section; tr:Tr; prefs:Preferences; update:(v:Partial<Preferences>)=>void
@@ -54,7 +54,7 @@ function Usage({tr,api,token,bots,panel}:Props){
     </Group>
     {!!data?.length&&<Group name={tr('按 Bot 统计','By Bot')}>{data.map(row=>{
       const bot=bots.find(b=>b.id===row.id)
-      return <Row key={row.id} label={<><Face index={bot?.avatar||0} size={22}/>{bot?.name||'Bot'}</>}>
+      return <Row key={row.id} label={<><Face index={bot?.avatar||0} size={22}/>{row.id==='team'?tr('团队 Bot','Team Bots'):bot?.name||'Bot'}</>}>
         <small>{row.runs} {tr('项','tasks')} · {row.tokens.toLocaleString()} tokens</small>
       </Row>
     })}</Group>}
@@ -273,6 +273,134 @@ function CloudComputer({api,token,bot,tr,paid}:Props){
   </Group>
 }
 
+type Shared={id:string;name:string;avatar:number;team:string;instructions:string;mine:boolean;topic:string;bot?:string}
+type TeamTurn={id:string;prompt:string;answer:string;status:string;created:string}
+function TeamThread({api,tr,token,share}:{api:Api;tr:Tr;token:string;share:Shared}){
+  const path='/shared/'+share.id+'/messages'
+  const [draft,type]=useState('')
+  const [busy,wait]=useState(false)
+  const [error,warn]=useState(false)
+  const [older,prepend]=useState<{messages:TeamTurn[];more:boolean}>()
+  const bottom=useRef<HTMLDivElement>(null)
+  const retry=useRef({prompt:'',request:''})
+  const thread=useSWR<{messages:TeamTurn[];more:boolean}>(['team-thread',token,path],()=>api(path),{
+    refreshInterval:data=>data?.messages.at(-1)?.status==='pending'?1800:0,shouldRetryOnError:false})
+  const last=thread.data?.messages.at(-1)
+  useEffect(()=>{bottom.current?.scrollIntoView({block:'nearest'})},[last?.id,last?.status])
+  const messages=[...(older?.messages||[]),...(thread.data?.messages||[])]
+  async function earlier(){
+    wait(true);warn(false)
+    try{
+      const page=await api<{messages:TeamTurn[];more:boolean}>(path+'?before='+encodeURIComponent(messages[0].created))
+      prepend({more:page.more,messages:[...page.messages,...(older?.messages||[])]})
+    }catch{warn(true)}finally{wait(false)}
+  }
+  async function send(){
+    const prompt=draft.trim()
+    if(!prompt||busy||last?.status==='pending')return
+    wait(true);warn(false)
+    if(retry.current.prompt!==prompt)retry.current={prompt,request:crypto.randomUUID()}
+    try{
+      await api(path,'POST',retry.current)
+      retry.current={prompt:'',request:''};type('');prepend(undefined)
+      await thread.mutate()
+    }catch{warn(true)}finally{wait(false)}
+  }
+  if(thread.error)return <p role="alert">{tr('无法访问此团队 Bot','Team Bot unavailable')}</p>
+  return <Group name={tr('仅自己可见 · 文本对话','Private · Text chat')}>
+    <div className={s.thread} role="log">
+      {(older?.more??thread.data?.more)&&<button disabled={busy} onClick={earlier}>{tr('更早的消息','Earlier messages')}</button>}
+      {!messages.length&&<p>{share.instructions}</p>}
+      {messages.map(m=><div key={m.id}><div className={s.question}>{m.prompt}</div>
+        <div>{m.status==='pending'?tr('思考中…','Thinking…'):m.status==='failed'?tr('回复失败，请重试','Reply failed. Please retry.'):m.answer}</div></div>)}
+      <div ref={bottom}/>
+    </div>
+    <textarea className={s.entry} value={draft} maxLength={16000} placeholder={tr('发送消息','Message')} disabled={busy}
+      onChange={e=>type(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();void send()}}}/>
+    <div className={s.actions}><button disabled={busy||!draft.trim()||last?.status==='pending'} onClick={send}>{tr('发送','Send')}</button></div>
+    {error&&<p role="alert">{tr('请求失败，请重试','Request failed. Try again.')}</p>}
+  </Group>
+}
+function TeamBots({tr,token,api,bot,bots,invite}:Props&{invite:()=>void}){
+  const catalog=useSWR<Shared[]>(['shared',token],()=>api('/shared'))
+  const teams=useSWR<{teams:{id:string;name:string;private:boolean}[]}>(['shared-teams',token],()=>api('/invitations'))
+  const options=teams.data?.teams.filter(t=>t.private)||[]
+  const [active,pick]=useState('')
+  const [editing,edit]=useState(false)
+  const [id,select]=useState(bot?.id||bots[0]?.id||'')
+  const [topic,choose]=useState('')
+  const [instructions,type]=useState('')
+  const [confirm,ask]=useState(false)
+  const [error,warn]=useState(false)
+  const [busy,wait]=useState(false)
+  const current=catalog.data?.find(x=>x.id===active)
+  const team=topic||options[0]?.id
+  const exists=!active&&catalog.data?.some(x=>x.topic===team&&x.bot===id)
+  function reset(){pick('');edit(false);ask(false);type('');warn(false)}
+  async function save(remove=false){
+    if(busy)return
+    wait(true);warn(false)
+    try{
+      const result=await api<{id:string}>(remove?'/shared/'+active+'/revoke':'/shared','POST',remove?{}:{bot:id,topic:team,instructions})
+      await catalog.mutate()
+      reset();if(!remove)pick(result.id)
+    }catch{warn(true)}finally{wait(false)}
+  }
+  if(catalog.error||teams.error)return <Group><LinkRow label={tr('加载失败，重试','Failed to load. Retry')} go={()=>{void catalog.mutate();void teams.mutate()}}/></Group>
+  return <>
+    {(editing||active)&&<button type="button" className={s.returnLink} onClick={reset}><ArrowLeft size={16}/>{tr('全部团队 Bot','All Team Bots')}</button>}
+    {editing?<Group name={tr('发布到私有团队','Publish to a private team')}>
+      <Choice label="Bot" value={id} disabled={!!active||busy} change={select} items={bots.map(x=>[x.id,x.name])}/>
+      <Choice label={tr('团队','Team')} value={team||''} disabled={!!active||busy} change={choose} items={options.map(t=>[t.id,t.name])}/>
+      <p>{tr('仅共享名称、头像、模型和以下指令。不会共享私人对话、记忆、保险库或设备。','Only name, avatar, model and these instructions are shared. Personal chats, memories, vault and devices stay private.')}</p>
+      <textarea className={s.entry} maxLength={4000} placeholder={tr('团队指令','Team instructions')} value={instructions} onChange={e=>type(e.target.value)}/>
+      <div className={s.actions}><button onClick={()=>save()} disabled={busy||!team||!id||!instructions.trim()||exists}>
+        {exists?tr('已共享','Already shared'):active?tr('更新','Update'):tr('发布','Publish')}</button></div>
+    </Group>:current?<><Group><Row label={<><Face index={current.avatar} size={25}/>{current.name}</>}><small>{current.team}</small></Row>
+      {current.mine&&<div className={s.actions}>{confirm?<><button onClick={()=>ask(false)}>{tr('取消','Cancel')}</button>
+        <button disabled={busy} onClick={()=>save(true)}>{tr('确认撤销并删除所有团队对话','Revoke and delete all team chats')}</button></>:<>
+        <button onClick={()=>{select(current.bot!);choose(current.topic);type(current.instructions);edit(true)}}>{tr('编辑指令','Edit instructions')}</button>
+        <button onClick={()=>ask(true)}>{tr('撤销共享','Stop sharing')}</button></>}</div>}</Group>
+      <TeamThread key={current.id} api={api} tr={tr} token={token} share={current}/></>:<Group>
+        {catalog.data?.map(x=><LinkRow key={x.id} label={<><Face index={x.avatar} size={24}/>{x.name}</>} detail={x.team} go={()=>pick(x.id)}/>)}
+        {catalog.data&&!catalog.data.length&&<p>{tr('暂无团队 Bot','No Team Bots yet')}</p>}
+        {!!options.length&&!!bots.length&&<LinkRow label={tr('共享 Bot','Share Bot')} go={()=>edit(true)}/>}
+        <LinkRow label={tr('邀请队友','Invite teammates')} go={invite}/>
+      </Group>}
+    {error&&<p role="alert">{tr('更新失败，请重试','Update failed. Try again.')}</p>}
+  </>
+}
+
+function toolGroups(tr:Tr){
+  return [['read',tr('文件读取与搜索','Read and search')],['write',tr('文件写入与合并','Write and merge')],
+    ['command',tr('Shell 与后台进程','Shell and jobs')],['remote','SSH'],['agent',tr('本机 Agent','Local agents')],['mcp','MCP']]
+}
+type Device={device:string;platform:string;seen:string;version:number;rules:Record<string,string>}
+function DeviceRules({bot,api,token,tr}:Props){
+  const [local,setLocal]=useState('')
+  const [selected,pick]=useState('')
+  const [busy,wait]=useState(false)
+  const [error,warn]=useState(false)
+  const path='/'+bot?.id+'/device-rules'
+  const {data,mutate,error:failed}=useSWR<Device[]>(bot?['device-rules',token,path]:null,()=>api(path))
+  useEffect(()=>{void getBotBridge()?.botDevice?.().then(id=>setLocal(id||'')).catch(()=>{})},[])
+  const device=data?.find(x=>x.device===(selected||local))||data?.[0]
+  async function apply(group:string,rule:string){
+    if(busy||!device)return
+    wait(true);warn(false)
+    try{await api(path,'POST',{group,rule,device:device.device,version:device.version})}
+    catch{warn(true)}finally{await mutate();wait(false)}
+  }
+  return <Group name={bot?.name+tr(' · 跨设备权限',' · Device permissions')}>
+    {device&&!failed?<><Choice label={tr('设备','Device')} disabled={busy} value={device.device} change={pick}
+      detail={new Date(device.seen).toLocaleString()} items={data!.map(x=>[x.device,({darwin:'Mac',win32:'Windows',linux:'Linux'} as Record<string,string>)[x.platform]+' · '+x.device.slice(0,6)+(x.device===local?tr('（本机）',' (here)'):'')])}/>
+      {toolGroups(tr).map(([key,label])=><Choice key={key} label={label} value={device.rules[key]||'inherit'} disabled={busy}
+        change={v=>void apply(key,v)} items={[[ 'inherit',tr('遵循本机','Use local rules')],['ask',tr('始终询问','Always ask')],['deny',tr('禁止','Block')]]}/>)}
+      <p>{tr('新工具调用使用更严格的规则。已启动的任务不会被终止。','New tool calls use the stricter rule. Running processes are not stopped.')}</p></>:
+      <LinkRow label={tr('刷新设备','Refresh devices')} go={()=>void mutate()}/>}
+    {error&&<p role="alert">{tr('未保存，已刷新规则','Not saved. Rules refreshed.')}</p>}
+  </Group>
+}
 function ToolRules({bot,tr,ask}:{bot:Profile;tr:Tr;ask:boolean}){
   const get=getBotBridge()?.botRules
   const [policy,setPolicy]=useState<Record<string,string>>()
@@ -291,11 +419,7 @@ function ToolRules({bot,tr,ask}:{bot:Profile;tr:Tr;ask:boolean}){
   }
   if(!get)return null
   return <Group name={bot.name+tr(' · 本机工具例外',' · Local tool exceptions')}>
-    {policy&&[
-      ['read',tr('文件读取与搜索','Read and search')],['write',tr('文件写入与合并','Write and merge')],
-      ['command',tr('Shell 与后台进程','Shell and jobs')],['remote','SSH'],
-      ['agent',tr('本机 Agent','Local agents')],['mcp','MCP'],
-    ].map(([key,label])=><Choice key={key} label={label} disabled={busy} value={policy[key]||'inherit'}
+    {policy&&toolGroups(tr).map(([key,label])=><Choice key={key} label={label} disabled={busy} value={policy[key]||'inherit'}
       detail={!policy[key]||policy[key]==='inherit'?(ask?tr('当前询问','Currently ask'):tr('当前允许','Currently allow')):undefined}
       items={([['inherit',tr('跟随本机执行','Use local mode')],['ask',tr('始终询问','Always ask')],
         ['deny',tr('禁止','Block')],...(key==='read'?[['allow',tr('无需询问','Allow reads')]]:[])] as [string,string][])}
@@ -320,6 +444,7 @@ export default function BotSettings(props:Props){
     ['devices',tr('电脑','Computer'),Monitor],
     ['permissions',tr('权限','Permissions'),ShieldCheck],['vault',tr('保险库','Vault'),Vault],
     ['invite',tr('邀请队友','Invite teammates'),Users],
+    ['shared',tr('团队 Bot','Team Bots'),Bot],
   ] as const
   useEffect(()=>{
     const el=dialog.current!
@@ -390,6 +515,7 @@ export default function BotSettings(props:Props){
             <LinkRow label={tr('电脑与云端管理','Manage computers')} go={()=>set('devices')}/>
           </Group>
           {bot&&<ToolRules key={bot.id} bot={bot} tr={tr} ask={ask}/>}
+          {bot&&<DeviceRules key={'devices'+bot.id} {...props}/>}
           {bot&&<Group name={bot.name}>
             <LinkRow label={tr('知识库访问','Knowledge access')} detail={bot.knowledge?tr('允许','Allow'):tr('关闭','Off')} go={()=>panel('settings')}/>
             <LinkRow label={tr('记忆与自动学习','Memory and learning')} go={()=>panel('memories')}/>
@@ -398,6 +524,7 @@ export default function BotSettings(props:Props){
         </>}
         {page==='vault'&&<Connections {...props}/>}
         {page==='invite'&&<Invitations {...props}/>}
+        {page==='shared'&&<TeamBots {...props} invite={()=>set('invite')}/>}
         </>}
       </div>
       <button type="button" className={s.close} aria-label={tr('关闭对话框','Close dialog')} onClick={close}><X size={19}/></button>

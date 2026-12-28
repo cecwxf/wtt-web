@@ -49,6 +49,10 @@
 .group {border-radius:24px;background:color-mix(in srgb,var(--ink) 6%,var(--bg));border:1px solid color-mix(in srgb,var(--ink) 12%,var(--bg));padding:0 16px;overflow:hidden}
 .group p {padding:14px 0;color:var(--quiet)}
 .group p[role=alert] {color:#dc5151}
+.thread {max-height:36vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:14px 0;line-height:1.55}
+.thread .question {width:fit-content;max-width:88%;margin:14px 0 12px auto;padding:8px 13px;border-radius:15px;background:var(--bg)}
+.group .entry {display:block;box-sizing:border-box;width:100%;resize:vertical;min-height:88px;padding:12px;border-radius:10px;background:var(--bg);color:inherit;font:inherit;border:1px solid var(--line)}
+.content button.returnLink {display:flex;align-items:center;gap:8px;padding:0 0 16px;color:var(--quiet)}
 .row input.code{width:62%;padding:7px 10px;border-radius:8px;font:inherit;background:var(--bg);color:inherit;border:1px solid var(--line)}
 .group>*+* {border-top:1px solid color-mix(in srgb,var(--ink) 8%,transparent)}
 .row,.group button.link {min-height:59px;width:100%;display:flex;align-items:center;gap:10px;overflow-wrap:anywhere;text-align:left;padding:10px 0}

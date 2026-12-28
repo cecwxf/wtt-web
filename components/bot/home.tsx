@@ -67,6 +67,7 @@ import {
   Plus,
   Search,
   Settings2,
+  Bot,
   Settings,
   LogOut,
   UserRound,
@@ -438,6 +439,14 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const rooms = useSWR<Room[]>(['bot-rooms', token], () => api('/rooms'))
   const id = selected || bots.find(item=>!item.hidden)?.id || bots[0]?.id
   const localUI=standalone && !!getBotBridge()?.botDevice
+  useEffect(()=>{
+    const bridge=getBotBridge()
+    if(!localUI||!token||!bridge?.botDevice)return
+    const register=()=>void bridge.botDevice?.().then(device=>device&&api('/devices/register','POST',{device,platform:bridge.platform})).catch(()=>{})
+    register()
+    window.addEventListener('online',register)
+    return ()=>window.removeEventListener('online',register)
+  },[token,localUI,api])
   const computer=useComputer(id,token,api,localUI,tr)
   const detected=computer.local
   const available=computer.available
@@ -1198,6 +1207,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
         rooms={(rooms.data||[]).map(g=>({...g,open:()=>visitRoom(g.id)}))}
         commands={[
           {label:tr('设置','Settings'),open:()=>configure()},
+          {label:tr('团队 Bot','Team Bots'),open:()=>configure('shared')},
           {label:headings.apps,open:()=>open('apps')},
           {label:headings.routines,open:()=>open('routines')},
           {label:headings.settings,open:()=>open('settings')},
@@ -1218,6 +1228,9 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
             </button>)}
           <Conversations bots={bots} tr={tr} current={room?'':id} busy={busy} filter=""
             pick={choose} change={organize} fail={fail}/>
+          {!searching&&<div className={s.groupActions}>
+            <button onClick={()=>configure('shared')}><Bot size={17}/>{tr('团队 Bot','Team Bots')}</button>
+          </div>}
           {!searching&&<div className={s.groupActions}>
             <button disabled={!!autoRun || !!owner} onClick={() => open('groups')}><Users size={17}/>{headings.groups}</button>
             <button type="button" aria-label={headings.newGroup} title={headings.newGroup} disabled={!!autoRun || !!owner} onClick={() => open('newGroup')}><Plus size={17}/></button>
