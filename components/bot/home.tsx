@@ -167,7 +167,7 @@ function stateLabel(run: Run, labels: Record<string, string>) {
   if(run.outcome && labels['result_'+run.outcome])return labels['result_'+run.outcome]
   const step = run.steps.at(-1)
   if(remoteTurn(run)&&run.status==='waiting')return labels['remote_'+run.action.remote_state]||labels.remote_running
-  if(active(run.status)&&run.action.crew) return labels[run.action.phase==='planning'?'team_plan':
+  if(active(run.status)&&(run.action.crew||run.action.mission)) return labels[run.action.phase==='research'?'mission_research':run.action.phase==='planning'?'team_plan':
     run.action.phase==='replanning'?'team_replan':run.action.phase==='working'?'team_work':run.action.phase==='synthesis'?'team_summary':'team_check']
   if(active(run.status)&&run.action.computer)return labels[step?.name||'']||'Computer Use'
   if (active(run.status) && run.action.cloud) return labels.cloud_browser+' · '+(labels[step?.name||'']||labels[run.status])
@@ -447,18 +447,19 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   )
   const roster = useSWR<Roster>(['bots', token], () => api(''), {
     refreshInterval: (data) => (data?.bots.some((b) => active(b.status)) ? 5000 : 30000),
+    refreshWhenHidden: prefs.taskAlerts && !!getDesktopBridge()?.notify,
   })
   const bots = roster.data?.bots || []
-  const observed = useRef(new Set<string>())
+  const observed = useRef(new Map<string,string>())
   useEffect(()=>{
     const desktop=getDesktopBridge()
     if(!prefs.taskAlerts||!desktop?.notify){observed.current.clear();return}
     const previous=observed.current
-    observed.current=new Set(bots.flatMap(b=>!b.hidden&&b.latest&&active(b.status)?[b.latest]:[]))
+    observed.current=new Map(bots.filter(b=>!b.hidden).map(b=>[b.id,b.latest&&!active(b.status)?b.latest:'']))
     if(document.hasFocus())return
     let disposed=false
     for(const bot of bots){
-      if(bot.hidden||!bot.latest||!previous.has(bot.latest)||!['failed','done'].includes(bot.status||''))continue
+      if(bot.hidden||!bot.latest||!previous.has(bot.id)||previous.get(bot.id)===bot.latest||!['failed','done'].includes(bot.status||''))continue
       void api<{show:boolean;review:boolean}>('/assistant/notifications/'+bot.latest,'POST',{}).then(res=>{
         if(res.show&&!disposed&&!document.hasFocus())return desktop.notify('WTT Bot',res.review?
           tr('有任务需要核实','A task needs review'):tr('后台任务已结束','Background task ended'))
@@ -646,7 +647,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
     if(origin&&r.steps.some(s=>s.name==='dsh_resume'&&s.previous===origin))resumed.add(prior.id)
   })
   const live = active(last?.status)
-  const steering=live&&!controlling
+  const steering=(live||last?.status==='sleeping'&&!!last.action.cloud)&&!controlling
   const peers=bots.filter(x=>x.id!==id&&!x.hidden&&!active(x.status)&&!['deferred','sleeping'].includes(x.status||''))
   const match=id===primary&&!room&&!live&&!controlling&&mode==='auto'&&execution==='auto'&&!autoTeam&&
     !appTurn&&!quote&&!refs.length&&!notify&&!!peers.length&&shouldMatch(draft,peers)
@@ -1659,7 +1660,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                       r.status==='done' && <div className={s.localAnswer}>{localResults[r.id] || tr('浏览完成，结果仅在当次窗口显示。','Finished. Results were shown in the original window only.')}</div>
                     ) : r.artifact?.name ? (
                       <>
-                      {(r.action.coordinated || r.action.crew) && r.status==='done' && r.answer && <Markdown text={r.answer} />}
+                      {(r.action.coordinated || r.action.crew || r.action.mission) && r.status==='done' && r.answer && <Markdown text={r.answer} />}
                       {(r.action.cloud || r.steps[0]?.name==='browser_agent') && <div className={s.localAnswer}>{r.answer}</div>}
                       <button className={s.file} onClick={() => open('file', r)}>
                         <FileText size={20} />
@@ -2294,7 +2295,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                   <div key={r.id} className={s.item}>
                     <b>{r.prompt}</b>
                     {!!r.sources?.length&&<small>{r.sources.map(k=>labels[k]||k).join(' · ')}</small>}
-                    {r.collaborators&&<small>{tr('持续目标','Mission')} · {r.collaborators.map(bid=>bots.find(m=>m.id===bid)?.name||tr('已移除','Removed')).join(' · ')}</small>}
+                    {r.collaborators&&<small>{tr('持续目标','Mission')} · {r.collaborators.map(bid=>bots.find(m=>m.id===bid)?.name||tr('已移除','Removed')).join(' · ')||tr('主 Bot 独立执行','Primary Bot only')}</small>}
                     {['webhook', 'github'].includes(r.repeat) ? (
                       <WebhookDetails tr={tr} api={api} fail={fail} refresh={updateTimeline}
                         routine={r} path={root + '/routines/' + r.id}
@@ -2378,6 +2379,8 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                     <div className={s.stepName}>
                       {item.shot ? <Globe2 size={15}/> : ['failed','unavailable','cancelled'].includes(item.name) ? <X size={15}/> : i === detail.steps.length-1 && active(detail.status) ? <Clock3 size={15}/> : <Check size={15}/>}
                       {stepLabel(detail,item.name,labels)}{item.adapter&&isAdapter(item.adapter)?' · '+adapters[item.adapter]:''}
+                      {item.name==='read_batch'&&<> · {item.count}{!!item.reused&&' · '+tr('复用 ','Reused ')+item.reused}{!!item.deferred&&' · '+tr('待处理 ','Pending ')+item.deferred}</>}
+                      {item.checked!==undefined&&<> · {item.checked}{item.count!==undefined&&'/'+item.count}{item.review&&' · '+labels.result_review}</>}
                       {item.name==='remote_started'&&'resumed' in item&&item.resumed===true&&' · '+tr('已续接会话','Session resumed')}
                       <time>{item.at && clock(item.at)}</time>
                     </div>

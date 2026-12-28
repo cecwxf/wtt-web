@@ -292,7 +292,7 @@ export function RoutineForm({ tr, api, finish, fail, id, prompt, mail, collabora
         {tr('执行方式','Run with')}
         <select value={target} onChange={e=>setTarget(e.target.value)}>
           <option value="">DeepSeek</option>
-          {!!collaborators?.length&&<option value="mission">{tr('持续目标 · 主 Bot 协调','Mission · Primary Bot')}</option>}
+          {collaborators!==undefined&&<option value="mission">{tr('持续目标 · 主 Bot','Mission · Primary Bot')}</option>}
           <option value="sandbox">{labels.sandbox} · Sandbox</option>
           <option value="cloud">{tr('云浏览器 · 只读公开网页','Cloud browser · Public pages only')}</option>
         </select>
@@ -307,7 +307,7 @@ export function RoutineForm({ tr, api, finish, fail, id, prompt, mail, collabora
           <label key={key}><input type="checkbox" checked={sources.includes(key)} onChange={e=>
             grant(e.target.checked?[...sources,key]:sources.filter(x=>x!==key))}/>{names[key]}</label>)}
         {sources.some(key=>names[key])&&<small>{tr('每次运行读取所选应用，摘要用于本次协作。','Read selected apps each run and share summaries with collaborators.')}</small>}
-        <small>{tr('协作 Bot','Collaborators')}</small>
+        <small>{selected.length?tr('协作 Bot','Collaborators'):tr('主 Bot 独立执行 · 可选协作者','Primary Bot only · Optional collaborators')}</small>
         {collaborators?.map(item=><button type="button" key={item.id} className={s.line}
           aria-pressed={selected.includes(item.id)} disabled={!selected.includes(item.id)&&selected.length>=3}
           onClick={()=>pick(ids=>ids.includes(item.id)?ids.filter(id=>id!==item.id):[...ids,item.id])}>
@@ -334,7 +334,7 @@ export function RoutineForm({ tr, api, finish, fail, id, prompt, mail, collabora
         />
       </label>
       </>}
-      <button disabled={busy || !draft.prompt.trim() || (mission&&!selected.length)} className={s.primary}>
+      <button disabled={busy || !draft.prompt.trim() || (mission&&!selected.length&&!sources.length)} className={s.primary}>
         {mission?tr('创建持续目标','Create mission'):tr('创建例行任务', 'Create routine')}
       </button>
     </form>

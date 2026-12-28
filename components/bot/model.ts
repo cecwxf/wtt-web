@@ -43,7 +43,8 @@ export type Run = {
   created: string
   updated: string
   model: string
-  steps: { name: string; card?:string; remote_ssh?:boolean; adapter?:string; device?: string; source?: string; at?: string; files?: string[]; url?: string; title?: string; shot?: string; chat?:boolean; child?:string; bot?:string; recipient?:string;resume?:string;summary?:string;automatic?:boolean;previous?:string;origin?:string }[]
+  steps: { name: string; count?:number; checked?:number; reused?:number; deferred?:number; review?:boolean;
+    card?:string; remote_ssh?:boolean; adapter?:string; device?: string; source?: string; at?: string; files?: string[]; url?: string; title?: string; shot?: string; chat?:boolean; child?:string; bot?:string; recipient?:string;resume?:string;summary?:string;automatic?:boolean;previous?:string;origin?:string }[]
   artifact: { name?: string; content?: string }
   action: {
     selected_cli?:boolean
@@ -62,6 +63,7 @@ export type Run = {
     resume?:string
     goal_calls?:{step_id:string|null;role:string;status:string}[]
     dispatch?:{place:string;agent:string}
+    mission?:string
     crew?:{id:string;name:string;place?:string;agent?:string}[]
     tasks?:{member:number;task:string;after:number[];status:string;retried?:boolean;tokens?:number;spent?:number;child?:string;evidence?:string[];
       handoffs?:{from:number;child:string;reason:string}[]}[]
@@ -111,6 +113,13 @@ export const active = (status?: string) =>
   ['queued', 'thinking', 'waiting', 'approval'].includes(status || '')
 export const stages = (tr: Tr): Record<string, string> => ({
   mission_research:tr('收集资料','Research'),mission_ready:tr('资料已核对','Research complete'),
+  mission_audit:tr('目标核对','Mission check'),file_audit:tr('文件回读','File check'),
+  read_batch:tr('批量读取','Batch read'),batch_deferred:tr('待重新规划','Pending replanning'),
+  mission_reused:tr('复用已有结果','Reused prior results'),source_error:tr('读取未成功','Read failed'),
+  audit_retry:tr('按原始结果修正','Revising from records'),child_revision:tr('子任务已更新','Subtask updated'),
+  cloud_revision:tr('云端已更新','Cloud updated'),cli_received:tr('执行器已收到','Delivered to agent'),
+  cli_steered:tr('执行器已应用','Applied by agent'),
+  result_readback:tr('文件回读一致','File contents matched'),result_calculated:tr('计算结果已核对','Calculations checked'),
   calculate:tr('计算','Calculate'),documents:tr('成果文件','Bot reports'),
   team_plan:tr('拆分任务','Planning'),team_work:tr('执行分工','Working'),team_assigned:tr('已分派','Assigned'),
   participants:tr('请检查主 Bot、主动建议和协作者','Check primary Bot, suggestions and collaborators'),
