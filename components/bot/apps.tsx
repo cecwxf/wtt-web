@@ -4,6 +4,7 @@ import useSWR from 'swr'
 import type {Api,Tr} from './model'
 import s from './bot.module.css'
 import {Marketplace} from './market'
+import {ConnectionCheck} from './connection-check'
 import {Brand,keywords} from './brand'
 
 const catalog = {
@@ -90,6 +91,7 @@ export function AppCatalog({api,tr,token,use,mention,manage,children,category}:{
             {pending===a.id?'…':a.connected?tr('使用','Use'):tr('连接','Connect')}</button>}
           {a.connected&&(category||mention===undefined)&&<button title={tr('管理连接','Manage connection')} onClick={()=>ask(a.id===confirm?'':a.id)}><Unplug size={15}/></button>}
         </div>
+        {confirm===a.id&&<ConnectionCheck api={api} tr={tr} path={'/apps/'+a.id}/>}
         {confirm===a.id&&<div className={s.appRow}>
           {a.available!==false&&<button onClick={()=>void update(a)}>{tr('重新授权','Reconnect')}</button>}
           <button onClick={()=>void update(a,true)}>{tr('从此账号断开','Disconnect account')}</button></div>}

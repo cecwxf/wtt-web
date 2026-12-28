@@ -1,12 +1,13 @@
 import {siAtlassian,siCloudflare,siDiagramsdotnet,siDigitalocean,siExcalidraw,siFigma,siGithub,siGmail,siGooglecalendar,siGoogledrive,siLinear,siMiro,siNeon,siNotion,siPostman,siSentry,siStripe,siSupabase,siSvelte,siTodoist,siVercel,siWebflow,siNetdata,siResend,siAirbyte,siPagerduty,siSwagger} from 'simple-icons'
 import type {ReactNode} from 'react'
+import {siClickup,siIntercom} from 'simple-icons'
 const marks:Record<string,{path:string;hex:string}>={
   atlassian:siAtlassian,cloudflare:siCloudflare,'cloudflare-docs':siCloudflare,'draw-io':siDiagramsdotnet,
   digitalocean:siDigitalocean,excalidraw:siExcalidraw,figma:siFigma,github:siGithub,gmail:siGmail,
   'google-calendar':siGooglecalendar,'google-drive':siGoogledrive,linear:siLinear,miro:siMiro,neon:siNeon,
   notion:siNotion,postman:siPostman,sentry:siSentry,stripe:siStripe,supabase:siSupabase,svelte:siSvelte,
   todoist:siTodoist,vercel:siVercel,webflow:siWebflow,netdata:siNetdata,resend:siResend,airbyte:siAirbyte,
-  pagerduty:siPagerduty,swagger:siSwagger
+  pagerduty:siPagerduty,swagger:siSwagger,clickup:siClickup,intercom:siIntercom
 }
 export function Brand({id,children}:{id:string;children:ReactNode}){
   const mark=marks[id]
@@ -15,6 +16,8 @@ export function Brand({id,children}:{id:string;children:ReactNode}){
   </i>:children
 }
 const aliases:Record<string,string>={
+  canva:'设计 海报 素材 演示文稿',clickup:'项目管理 任务 看板',intercom:'客户支持 客服 消息',
+  supabase:'数据库 项目 组织', 'twelve-data':'市场 行情 财经',
   'draw-io':'流程图 架构图 画图 示意图 diagram flowchart mermaid',
   excalidraw:'白板 草图 画图 图表 图解 手绘 sketch diagram',
   'cloudflare-docs':'云端 技术文档 workers sandbox documentation',

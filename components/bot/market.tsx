@@ -5,11 +5,13 @@ import {getBotBridge,getDesktopBridge} from '@/lib/desktop'
 import type {Api,Tr} from './model'
 import s from './market.module.css'
 import {LocalMcp} from './local-mcp'
+import {ConnectionCheck} from './connection-check'
 import {Brand,keywords,suggested} from './brand'
 
 type Listing={title:string;category:string;url:string;transport:string;source:string}
 type AuthStatus='start'|'waiting'|'cancelled'|'failed'|'discovery_failed'|'expired'
-type Installed=Pick<Listing,'title'|'url'|'transport'>&{id:string;provider:string;tools:string[];connected:boolean;interactive?:boolean;updated:string;authStatus?:AuthStatus|null}
+type Installed=Pick<Listing,'title'|'url'|'transport'>&{id:string;provider:string;tools:string[];connected:boolean;interactive?:boolean;updated:string;authStatus?:AuthStatus|null;oauth?:boolean}
+type Discovery={discovery:string;issuer:string;resource:string;scope:string;registration:'dcr'|'cimd'}
 export type ConnectorDirectory={directory:Record<string,Listing>;installed:Installed[];oauth:string[]}
 type Props={api:Api;tr:Tr;token:string;draft?:string;pick:(id:string)=>void;insert?:(prompt:string)=>void;template?:()=>void;mention?:string;close?:()=>void;children?:(section:string,query:string)=>ReactNode}
 const colors=['#007e80','#3165bd','#ae422e','#975129','#2b7251','#98528c','#565ab3']
@@ -26,6 +28,7 @@ export function Marketplace({api,tr,token,pick,insert,template,mention,close,chi
   const [detail,select]=useState(''),[title,label]=useState(''),[address,setURL]=useState('')
   const [mode,transport]=useState('http'),[error,fail]=useState(''),[busy,wait]=useState(false)
   const [link,oauth]=useState('')
+  const [review,preview]=useState<(Discovery&{reconnect?:Installed})>()
   const [waiting,track]=useState<{name:string;provider:string;updated?:string}>()
   const authLabel:Record<AuthStatus,string>={
     start:tr('等待打开浏览器','Waiting for browser'),waiting:tr('等待浏览器授权','Waiting for authorization'),
@@ -33,7 +36,7 @@ export function Marketplace({api,tr,token,pick,insert,template,mention,close,chi
     failed:tr('授权失败，请重试','Authorization failed. Try again.'),
     discovery_failed:tr('未能加载工具，请重新授权','Could not load tools. Reconnect to try again.')}
   const {data,error:unavailable,mutate}=useSWR<ConnectorDirectory>(['bot-connectors',token],()=>api('/connectors'),{
-    refreshInterval:link?4000:0,shouldRetryOnError:false})
+    refreshInterval:rows=>link||!compact&&rows?.installed.some(x=>x.authStatus==='waiting'||x.authStatus==='start')?4000:0,shouldRetryOnError:false})
   const skills=useSWR<{id:string;prompt:string}[]>(compact?null:['bot-skills',token],()=>api('/skills'))
   const directory=data?.directory||{},installed=data?.installed||[]
   const app=directory[detail],custom=detail==='custom'
@@ -66,22 +69,36 @@ export function Marketplace({api,tr,token,pick,insert,template,mention,close,chi
     return ()=>clearTimeout(t)
   },[link,mutate])
   function view(next:string){
-    select(next);label(directory[next]?.title||'');fail('');oauth('');track(undefined);setURL('');transport('http')
+    select(next);label(directory[next]?.title||'');fail('');oauth('');track(undefined);preview(undefined);setURL('');transport('http')
   }
-  async function install(reconnect?:Installed){
+  async function install(reconnect?:Installed,discovery?:string){
     wait(true);fail('')
     try{
-      const provider=reconnect?.provider||detail
-      const r=await api<{id?:string;url?:string}>(reconnect?'/connectors/'+reconnect.id+'/reconnect':'/connectors','POST',custom?{title,url:address,transport:mode}:{title,provider})
+      const provider=reconnect?.provider??(custom?'':detail)
+      const body=reconnect?{discovery}:custom?{title,url:address.trim(),transport:mode,discovery}:{title,provider,discovery}
+      const r=await api<Discovery|{id?:string;url?:string}>(reconnect?'/connectors/'+reconnect.id+'/reconnect':'/connectors','POST',body)
+      if('discovery' in r){preview({...r,reconnect});return}
+      preview(undefined)
       if(r.url){
         const u=new URL(r.url)
-        if(u.origin!=='https://www.waxbyte.com'||u.pathname!=='/bot/apps/mcp-'+provider+'/start')throw Error('Invalid authorization URL')
+        if(u.origin!=='https://www.waxbyte.com'||(discovery?!/^\/bot\/apps\/mcp-auto-[a-f0-9]{24}\/start$/.test(u.pathname):
+          u.pathname!=='/bot/apps/mcp-'+provider+'/start'))throw Error('Invalid authorization URL')
         track({name:reconnect?.title||title.trim(),updated:reconnect?.updated,provider})
         oauth(r.url);window.open(r.url,'_blank','noopener,noreferrer')
       }
       await mutate()
       if(r.id)view(r.id)
-    }catch(e){fail(e instanceof Error?e.message:tr('连接失败','Connection failed'))}finally{wait(false)}
+    }catch(e){
+      preview(undefined)
+      const msg=e instanceof Error?e.message:''
+      const reasons:Record<string,string>={
+        issuer_not_approved:tr('授权域名尚未受信任','Unapproved authorization domain'),
+        registration_required:tr('服务商需要预注册客户端','Provider requires client registration'),
+        pkce_required:tr('服务商不支持 S256','Provider does not support S256'),
+        expired:tr('连接信息已过期，请重试','Connection details expired. Try again.')}
+      fail(msg.startsWith('OAuth: ')?reasons[msg.slice(7)]||tr('无法确认授权信息，请检查 MCP 地址','Cannot verify authorization. Check the MCP address.'):
+        msg||tr('连接失败','Connection failed'))
+    }finally{wait(false)}
   }
   async function remove(id:string){
     wait(true);fail('')
@@ -134,7 +151,20 @@ export function Marketplace({api,tr,token,pick,insert,template,mention,close,chi
       </>}
       <div className={s.scroll} key={section+detail}>
         {unavailable&&<button onClick={()=>void mutate()}>{tr('目录加载失败，重试','Reload catalog')}</button>}
-        {detail==='local'&&local?.botMcp?<LocalMcp bridge={local.botMcp} token={token} tr={tr} insert={insert}/>:detail?<div className={s.detail}>
+        {review?<div className={s.detail}>
+          <b>{review.reconnect?.title||title}</b>
+          <div className={s.consent}>
+            <small>{tr('服务地址','Service')}</small><strong>{review.resource}</strong>
+            <small>{tr('授权服务','Authorization server')} · {review.registration.toUpperCase()} · PKCE</small>
+            <strong>{review.issuer}</strong>
+            <small>{tr('申请权限','Requested permissions')}</small>
+            {review.scope||tr('以服务商授权页为准','Shown by the provider')}
+            {review.scope==='data:read_write'&&<b>{tr('包含读写权限','Includes write access')}</b>}
+          </div>
+          <button className={s.dark} disabled={busy} onClick={()=>install(review.reconnect,review.discovery)}>
+            <ExternalLink size={15}/>{tr('继续在浏览器中授权','Continue in browser')}</button>
+          <button disabled={busy} onClick={()=>preview(undefined)}>{tr('取消','Cancel')}</button>
+        </div>:detail==='local'&&local?.botMcp?<LocalMcp bridge={local.botMcp} token={token} tr={tr} insert={insert}/>:detail?<div className={s.detail}>
           {app&&<><Tile item={app} id={detail}/><b>{app.title}</b><small>{app.url} · {app.source}</small></>}
           {owned.map(x=><div key={x.id} className={s.account}>
             <b>{x.title}</b><small>{x.transport.toUpperCase()} · {x.url}</small>
@@ -143,7 +173,8 @@ export function Marketplace({api,tr,token,pick,insert,template,mention,close,chi
             {x.connected?<><div className={s.tools}>{x.tools.map(t=><code key={t}>{t}</code>)}</div>
               <button className={s.dark} disabled={busy} onClick={()=>pick(x.id)}>{tr('在对话中使用','Use in chat')}<ArrowUpRight size={15}/></button></>:
               !x.authStatus&&<small>{tr('需要授权','Needs authorization')}</small>}
-            {data?.oauth.includes(x.provider)&&<button disabled={busy} onClick={()=>install(x)}>{tr('重新授权','Reconnect')}</button>}
+            {x.connected&&<ConnectionCheck api={api} tr={tr} path={'/connectors/'+x.id}/>}
+            {(x.oauth||data?.oauth.includes(x.provider))&&<button disabled={busy} onClick={()=>install(x)}>{tr('重新授权','Reconnect')}</button>}
             <button disabled={busy} onClick={()=>void remove(x.id)}><Unplug size={14}/>{tr('移除连接','Remove connection')}</button>
           </div>)}
           {(app||custom)&&<>
@@ -157,6 +188,7 @@ export function Marketplace({api,tr,token,pick,insert,template,mention,close,chi
             <button className={s.dark} disabled={busy||!title.trim()||custom&&!address.startsWith('https://')||installed.some(x=>x.title===title.trim())}
               onClick={()=>install()}>{busy?<LoaderCircle size={16}/>:data?.oauth.includes(detail)?tr('在浏览器中授权','Authorize in browser'):tr('连接并获取工具','Connect and discover tools')}</button>
           </>}
+          {link&&active?.authStatus==='waiting'&&!owned.includes(active)&&<small role="status">{authLabel.waiting}</small>}
           {link&&active?.authStatus!=='waiting'&&<a href={link} target="_blank" rel="noreferrer">{tr('继续在浏览器中授权','Continue in browser')} <ExternalLink size={15}/></a>}
           {error&&<p role="alert">{error}</p>}
         </div>:<>
