@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, ArrowUp, Users, Square, Reply as ReplyIcon, Forward, Paperclip, X } from 'lucide-react'
+import { ArrowLeft, ArrowUp, Users, Square, Reply as ReplyIcon, Forward, Paperclip } from 'lucide-react'
 import useSWR,{useSWRConfig} from 'swr'
 import {routeMessage} from './room-routing'
 import Markdown from './markdown'
