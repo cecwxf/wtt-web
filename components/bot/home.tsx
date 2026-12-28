@@ -995,6 +995,14 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
       }
       if(localUI&&local&&(!desktop||!bridge?.sendBotFull||!bridge.localDsh))
         throw Error(tr('本机执行未就绪，草稿已保留。','Local execution unavailable. Draft kept.'))
+      // Native policy remains authoritative, including changes after this check.
+      if(local&&desktop&&bridge?.botRules&&(ssh||cli)&&!draft.trimStart().startsWith('/')){
+        const rules=await bridge.botRules(id)
+        if(ssh&&rules.remote==='deny')
+          throw Error(tr('设置 → 权限已禁止 SSH，消息未发送。','SSH is blocked in Settings → Permissions. Message not sent.'))
+        if(cli&&rules.agent==='deny')
+          throw Error(tr('设置 → 权限已禁止调用 Agent，消息未发送。','Agent calls are blocked in Settings → Permissions. Message not sent.'))
+      }
       const body={
         ...(cli?{local_adapter:cli}:{}),
         ...(ssh?{remote_id:computer.remote!.id}:{}),
