@@ -92,14 +92,8 @@
 .greeting {display:grid;justify-items:center;gap:10px;margin:clamp(12px,10vh,100px) auto 0;max-width:510px;text-align:center}
 .greeting b {font-size:20px}
 .greeting p,.writeBox p {color:var(--quiet);font-size:13px}
-.writeBox {border:1px solid var(--line);border-radius:22px;padding:8px 12px;background:var(--field);box-shadow:0 2px 8px #00000008}
+.writeBox {width:100%}
 .writeBox .row {min-height:34px;padding:1px 6px;font-size:13px}
-.sendRow {display:flex;align-items:flex-end;gap:6px}
-.sendRow textarea {flex:1;resize:none;background:none;font:inherit;color:inherit;padding:8px 4px;line-height:1.5}
-.sendRow button {display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:50%;background:var(--ink);color:var(--bg)}
-.sendRow button:not(:last-child) {background:transparent;color:var(--quiet)}
-.sendRow button:not(:last-child):hover,.sendRow button[aria-pressed=true] {background:var(--select);color:var(--ink)}
-.sendRow textarea {min-width:0;width:100%}
 .teamAnswer {display:grid;grid-template-columns:26px minmax(0,1fr);gap:12px;white-space:normal}
 .teamAnswer pre {max-width:100%;overflow:auto;white-space:pre-wrap}
 .teamAnswer small,.voice {font-size:13px;color:var(--quiet)}

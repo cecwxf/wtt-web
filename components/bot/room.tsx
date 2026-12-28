@@ -137,7 +137,7 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access }: {
     </div>
     <footer>
       {(failure || error) && <div role="alert">{failure || error?.message}</div>}
-      <div className={s.composer}>
+      <div className={s.composer} data-bot-composer>
         <div className={s.audience}>
           {!goal&&<button disabled={sending} aria-pressed={!targets.length} onClick={() => select([])}>@{tr('全部','All')}</button>}
           {members.map(b => <button key={b.id} aria-pressed={goal?recipients.includes(b.id):targets.includes(b.id)} disabled={sending}
@@ -158,7 +158,10 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access }: {
                 void send()
               }
             }} />
-          <button data-bot-send className={s.send} disabled={!canSend} aria-label={tr('发送','Send')} onClick={send}><ArrowUp size={18}/></button>
+        </div>
+        <div className={s.toolbar}>
+          <div className={s.composerTools}/>
+          <div className={s.composerControls}><button data-bot-send className={s.send} disabled={!canSend} aria-label={tr('发送','Send')} onClick={send}><ArrowUp size={18}/></button></div>
         </div>
       </div>
     </footer>

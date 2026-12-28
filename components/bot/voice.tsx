@@ -6,13 +6,13 @@ import { ArrowRightLeft, AudioLines, Check, Captions, Mic, MicOff, PhoneOff, Set
 import { cleanSpeechText, getSpeechRuntime, type SpeechRuntimeEvent } from '@/lib/speech/runtime'
 import { type Tr, type Run, type Api, active } from './model'
 import { withoutChatPassword } from './private-login'
-import { OnlineSpeech } from './online-speech'
+import { OnlineSpeech, microphoneError } from './online-speech'
 import { getDesktopBridge } from '@/lib/desktop'
 import s from './bot.module.css'
 
 type Phase = 'idle'|'starting'|'listening'|'recognizing'|'waiting'|'speaking'|'muted'
 type Props = {bot:string; token:string; tr:Tr; api:Api; input:RefObject<HTMLTextAreaElement>; value:string; microphone?:string
-  selection?:{name:string;upload_id:string}; consumed:(id:string)=>void
+  selection?:{name:string;upload_id:string}; consumed:(id:string)=>void; blocked:boolean; callBlocked:boolean
   setValue:(text:string)=>void; refresh:()=>Promise<void>; fail:(e:unknown)=>void; runs:Run[]}
 
 export function useBotVoice(props:Props) {
@@ -69,15 +69,7 @@ export function useBotVoice(props:Props) {
   }
   function fail(e:unknown){stop();latest.current.fail(typeof e==='string'?new Error(e):e)}
   function captureFailed(error:unknown) {
-    const name = error instanceof Error ? error.name : ''
-    if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
-      fail(tr(
-        '找不到麦克风。请连接麦克风；如果正在使用远程桌面，请开启麦克风共享后重新连接。',
-        'No microphone found. Connect a microphone, or enable microphone sharing and reconnect to Remote Desktop.',
-      ))
-    } else if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
-      fail(tr('无法访问麦克风。请在系统或浏览器设置中允许麦克风访问。', 'Microphone access was denied. Allow microphone access in your system or browser settings.'))
-    } else fail(error)
+    fail(microphoneError(error,tr)||error)
   }
   async function say(answer:string){
     const synthesize=getDesktopBridge()?.synthesizeSpeech || window.wttBotWindow?.synthesizeSpeech
@@ -125,7 +117,10 @@ export function useBotVoice(props:Props) {
     if(!state.muted) state.timer=window.setTimeout(listen,350)
   }
   function start(chat:boolean,screen?:Props['selection']){
-    if(!bot||!ready||state.phase!=='idle')return
+    if(!bot||state.phase!=='idle'||latest.current.blocked||chat&&!screen&&latest.current.callBlocked)return
+    if(!ready)return fail(tr('当前环境不支持录音','Voice capture is unavailable'))
+    if(chat&&!window.speechSynthesis&&!getDesktopBridge()?.synthesizeSpeech&&!window.wttBotWindow?.synthesizeSpeech)
+      return fail(tr('当前环境不支持语音播放','Voice playback is unavailable'))
     state.generation++
     state.started=Date.now()
     state.owner=bot
@@ -290,11 +285,15 @@ export function useBotVoice(props:Props) {
     <button type="button" className={s.icon} title={label} aria-label={label} aria-pressed={selected} onClick={click}>{icon}</button>
   const labels={idle:'',starting:tr('连接中…','Connecting…'),listening:tr('正在听','Listening'),recognizing:tr('识别中','Transcribing'),
     waiting:tr('思考中','Thinking'),speaking:tr('正在说话','Speaking'),muted:muted?tr('已静音','Muted'):'…'}
-  const inputButton=ready && !call && !activeVoice && bot && <span className={s.voiceMic} onMouseDown={e=>e.preventDefault()}>
-    {button(tr('开始语音输入','Start voice input'),<Mic/>,()=>start(false))}
-  </span>
-  const callButton=ready && bot && !call && !activeVoice && !!window.speechSynthesis &&
-    <button className={s.send} type="button" onMouseDown={e=>e.preventDefault()} title={tr('发起语音聊天','Start voice chat')} aria-label={tr('发起语音聊天','Start voice chat')} onClick={()=>start(true)}><AudioLines size={18}/></button>
+  const canQuickCall=ready&&!!bot&&!call&&!activeVoice&&!props.blocked&&!props.callBlocked
+  const controls=<>
+    <button type="button" className={s.icon} onMouseDown={e=>e.preventDefault()}
+      data-composer-control="dictate" title={tr('开始语音输入','Start voice input')}
+      aria-label={tr('开始语音输入','Start voice input')} disabled={!bot||props.blocked||activeVoice} onClick={()=>start(false)}><Mic size={18}/></button>
+    <button type="button" className={s.icon} onMouseDown={e=>e.preventDefault()}
+      data-composer-control="call" title={tr('发起语音聊天','Start voice chat')}
+      aria-label={tr('发起语音聊天','Start voice chat')} disabled={!bot||props.blocked||props.callBlocked||activeVoice} onClick={()=>start(true)}><AudioLines size={18}/></button>
+  </>
   const bar=activeVoice && <div className={s.voiceBar} data-phase={phase}>
     {transcript && <div className={s.transcript}>{turns.map((line,index)=><p key={index}>{line}</p>)}</div>}
     {settings && <div className={s.form}>
@@ -335,7 +334,7 @@ export function useBotVoice(props:Props) {
     {button(muted?tr('取消静音','Unmute'):tr('静音','Mute'),muted?<MicOff/>:<Mic/>,toggleMute,muted)}
     <button type="button" className={s.hangup} aria-label={tr('挂断','Hang up')} onClick={stop}><PhoneOff size={16}/></button>
   </div>
-  return {inputButton,callButton,bar,call:call&&!detached,owner:call?state.owner:'',phase,banner,dictating,active:activeVoice,stop,
+  return {controls,canQuickCall,bar,call:call&&!detached,owner:call?state.owner:'',phase,banner,dictating,active:activeVoice,stop,
     quickCall:(screen?:Props['selection'])=>start(true,screen),
     dictate:()=>{if(!activeVoice)start(false);else if(dictating&&phase==='listening')void capture.current?.finish()}}
 }

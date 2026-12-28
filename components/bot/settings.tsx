@@ -409,7 +409,7 @@ function TeamThread({api,tr,token,share,apps,skills,modifiedEnter,enabled,connec
         </div></div>})}
       <div ref={bottom}/>
     </div>
-    <div className={s.writeBox}>
+    <div className={s.writeBox+' '+shell.composer} data-bot-composer>
     {(enabled||cloud)&&<Choice label={tr('执行方式','Run on')} disabled={busy} value={cloud?'cloud':'chat'}
       items={[[ 'chat',tr('对话','Chat')],['cloud',tr('创建者的云电脑','Creator’s cloud computer')]]}
       change={v=>{runCloud(v==='cloud');select('');setProvider('');attach(undefined)}}/>}
@@ -420,28 +420,32 @@ function TeamThread({api,tr,token,share,apps,skills,modifiedEnter,enabled,connec
       items={[[ '',tr('不使用应用','No app')],...apps.map(a=>[a,a==='learn'?'Microsoft Learn · MCP':
         a.startsWith('mine:')?(connectors.find(c=>c.id===a.slice(5))?.title||appTitle(a.slice(5)))+tr(' · 个人',' · Personal'):appTitle(a)+tr(' · 共享',' · Shared')] as [string,string])]} change={setProvider}/>}
     {provider&&<p>{apps.includes(provider)?tr('仅搜索词发送给所选应用，结果交给模型回答。','Only the search terms go to the app. Results go to the model.'):tr('共享已停止，请重新选择。','Sharing stopped. Select again.')}</p>}
-    <div className={s.sendRow}>
-      <textarea value={draft} rows={2} maxLength={cloud?12000:16000} placeholder={provider?tr('搜索词','Search terms'):tr('发消息给 ','Message ')+share.name} disabled={busy||cloud&&!enabled}
+    <div className={shell.input}>
+      <textarea data-bot-input value={draft} rows={1} maxLength={cloud?12000:16000} placeholder={provider?tr('搜索词','Search terms'):tr('发消息给 ','Message ')+share.name} disabled={busy||cloud&&!enabled}
         onChange={e=>type(e.target.value)} onKeyDown={e=>{if(sendsMessage(e,modifiedEnter)){e.preventDefault();void send()}}}/>
     </div>
     {file&&<button onClick={()=>attach(undefined)}>{file.name} · {file.content.length} {file.truncated&&tr('部分内容','Excerpt')} <X size={14}/></button>}
     {file&&file.content.length+file.name.length+draft.length+16>16000&&<p>{tr('内容过长，请缩短问题或换用较小的文件。','Shorten your message or use a smaller file.')}</p>}
-    <div className={s.sendRow}>
+    <div className={shell.toolbar}>
+      <div className={shell.composerTools}>
       {!cloud&&<>
         <input type="file" hidden ref={upload} onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)void extract(f)}}/>
-        <button title={tr('添加附件','Attach file')} disabled={busy||!!provider} onClick={()=>upload.current?.click()}><Paperclip size={17}/></button>
-        <button title={tr('连接应用','Connect apps')} disabled={busy||!!file} onClick={()=>open({filter:'',detail:'',title:''})}><Plug size={17}/></button>
+        <button className={shell.icon} title={tr('添加附件','Attach file')} disabled={busy||!!provider} onClick={()=>upload.current?.click()}><Paperclip size={17}/></button>
+        <button className={shell.icon} title={tr('连接应用','Connect apps')} disabled={busy||!!file} onClick={()=>open({filter:'',detail:'',title:''})}><Plug size={17}/></button>
       </>}
       <span className={s.voice} role={phase?'status':undefined}>{phase==='listening'?tr('聆听中','Listening'):
         phase==='starting'?tr('正在连接麦克风','Connecting microphone'):phase?tr('语音识别中','Transcribing'):''}</span>
-      {(phase==='starting'||phase==='recognizing')&&<button aria-label={tr('取消语音输入','Cancel dictation')} onClick={()=>{
+      </div>
+      <div className={shell.composerControls}>
+      {(phase==='starting'||phase==='recognizing')&&<button className={shell.icon} aria-label={tr('取消语音输入','Cancel dictation')} onClick={()=>{
         mic.current?.cancel();mic.current=null;voice('')
       }}><X size={16}/></button>}
-      <button title={tr('语音输入','Voice input')}
+      <button className={shell.icon} title={tr('语音输入','Voice input')}
         aria-label={phase==='listening'?tr('结束录音','Finish recording'):tr('开始语音输入','Start voice input')} aria-pressed={!!phase}
         disabled={busy||!!phase&&phase!=='listening'} onClick={record}>{phase==='listening'?<Square size={14}/>:<Mic size={17}/>}</button>
-      {last?.status==='pending'?<button aria-label={tr('停止','Stop')} disabled={busy} onClick={()=>void decide(last,'cancel')}><Square size={14}/></button>:
-      <button aria-label={tr('发送','Send')} disabled={busy||!!phase||!draft.trim()||!!provider&&!apps.includes(provider)||cloud&&!enabled} onClick={send}><ArrowUp size={18}/></button>}
+      {last?.status==='pending'?<button className={shell.send} aria-label={tr('停止','Stop')} disabled={busy} onClick={()=>void decide(last,'cancel')}><Square size={14}/></button>:
+      <button data-bot-send className={shell.send} aria-label={tr('发送','Send')} disabled={busy||!!phase||!draft.trim()||!!provider&&!apps.includes(provider)||cloud&&!enabled} onClick={send}><ArrowUp size={18}/></button>}
+      </div>
     </div></div>
     {error&&<p role="alert">{tr('请求失败，请重试','Request failed. Try again.')}</p>}
     {speechError&&<p role="alert">{speechError}</p>}

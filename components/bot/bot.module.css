@@ -99,6 +99,13 @@
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
+.app :is(button,input,select,textarea) { font-family:inherit; }
+.app :is(nav,[role=log],section,aside) { scrollbar-gutter:stable; }
+.app :is(nav,[role=log],section,aside)::-webkit-scrollbar { width:8px;height:8px; }
+.app :is(nav,[role=log],section,aside)::-webkit-scrollbar-thumb {
+  background:color-mix(in srgb,var(--quiet) 42%,transparent);
+  border:2px solid transparent;background-clip:padding-box;border-radius:6px;
+}
 .app button:disabled {
   opacity: 0.5;
   cursor: default;
@@ -817,7 +824,6 @@
   flex: none;
 }
 .mode[data-access='allow'] > svg:first-child {color:var(--accent)}
-.toolbar:has([data-access]) {flex-wrap:wrap}
 .composer {
   max-width: var(--transcript-width);
   margin: auto;
@@ -827,42 +833,27 @@
   background: var(--field);
   box-shadow: var(--shadow);
 }
-.composer[data-compact='true']:not(:focus-within) {
-  min-height: 44px;
-  padding: 4px 6px;
-  border-radius: 22px;
-}
-.composer[data-compact='true']:not(:focus-within) .composeLine {
-  position: relative;
-  min-height: 34px;
-}
-.composer[data-compact='true']:not(:focus-within) .input { padding-inline: 34px; }
-.composer[data-compact='true']:not(:focus-within) textarea {
-  height: 34px !important;
-  min-height: 34px;
-  padding: 5px 3px;
-}
-.composer[data-compact='true']:not(:focus-within) .toolbar {
-  display: contents;
-}
-.composer[data-compact='true']:not(:focus-within) .toolbar > :not(.attach, .send, .voiceMic) {
-  display: none;
-}
-.composer[data-compact='true']:not(:focus-within) .attach,
-.composer[data-compact='true']:not(:focus-within) .send {
-  position: absolute;
-  inset-block-start: 1px;
-}
-.composer[data-compact='true']:not(:focus-within) .attach { inset-inline-start: 0; }
-.composer[data-compact='true']:not(:focus-within) .send { inset-inline-end: 0; }
-.composer[data-compact='true']:not(:focus-within) .attach button[aria-expanded],
-.composer[data-compact='true']:not(:focus-within) .send { width: 30px; height: 30px; }
 .attach { flex: none; display: flex; }
-.composeLine[hidden] {display:none}
-.voiceMic {display:flex; margin-left:auto}
-.voiceMic + .send {margin-left:0}
-.composer[data-compact='true']:not(:focus-within) .voiceMic {position:absolute; top:0; right:32px}
-.composer[data-compact='true']:not(:focus-within):has(.voiceMic) .input {padding-inline-end:69px}
+.composeLine[hidden] { display:none }
+.toolbar { display:grid; grid-template-columns:minmax(0,1fr) max-content; gap:8px; min-height:36px; }
+.composerTools,.composerControls { display:flex; align-items:center; gap:4px; min-width:0; }
+.composerTools { flex-wrap:wrap; }
+.composerControls .icon,.composerControls .send { width:34px; height:34px; flex:none; margin:0; }
+.composerTools .mode { flex:none; min-width:30px; max-width:100%; }
+.composerTools .mode span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.composer { container-type:inline-size; }
+@container (max-width:470px) {
+  .toolbar { grid-template-columns:minmax(0,1fr) max-content; gap:3px; }
+  .composerTools { gap:2px; }
+  .composerTools .mode { padding-inline:5px; }
+  .composerTools .mode span { max-width:72px; }
+  .composerControls { gap:2px; }
+}
+@container (max-width:360px) {
+  .toolbar { grid-template-columns:minmax(0,1fr); }
+  .composerControls { justify-self:end; }
+  .composerTools .mode span { max-width:82px; }
+}
 .voiceRow {display:flex;align-items:center;gap:3px;min-height:36px;font-size:13px}
 .voiceRow > span {flex:1;max-height:80px;overflow:auto;overflow-wrap:anywhere}
 .voiceRow > time {color:var(--quiet);font-variant-numeric:tabular-nums}
@@ -923,6 +914,9 @@
   padding: 6px 9px;
   line-height: 24px;
   font-size: 16px;
+  color:inherit;
+  overflow-y:auto;
+  scrollbar-gutter:stable;
 }
 .app .send {
   background: var(--ink);
@@ -993,7 +987,7 @@
 }
 .snapshot span { color: var(--quiet); margin-top: 6px; }
 .snapshot:hover span { color: var(--accent); }
-.toolbar, .mode, .shortcuts, .shortcuts button, .app .taskLink, .pulse {
+.mode, .shortcuts, .shortcuts button, .app .taskLink, .pulse {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -1128,10 +1122,6 @@
 @keyframes rise { from { opacity: 0; translate: 0 6px; } }
 @media(max-width:760px) {
   .fold { display: none; }
-  .toolbar {gap: 2px;flex-wrap:wrap}
-  .toolbar .mode {max-width: calc(100% - 148px);}
-  .toolbar .mode:has(span) svg:first-child { display: none; }
-  .toolbar .mode {gap: 2px; padding-inline: 4px;}
 }
 .app .send:disabled {
   background: var(--hover);

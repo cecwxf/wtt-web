@@ -683,13 +683,15 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
   }, [updateTimeline, updateRoster])
   const screenAttachment=refs.length===1&&attachment?.upload_id?{name:attachment.name,upload_id:attachment.upload_id}:undefined
   const voice=useBotVoice({bot:!room && roster.data?.paid ? id || '' : '',token,tr,api,input:composer,value:draft,microphone:prefs.microphone,
+    blocked:busy||!!live||reading||controlling,
+    callBlocked:!!quote||!!draft||!!refs.length||!!owner||execution!=='auto',
     selection:screenAttachment,consumed:fileId=>setRefs(items=>items.filter(x=>x.upload_id!==fileId)),
     setValue:text=>{changeQuery();write(text)},refresh,fail,runs})
   useEffect(()=>{
     if(selecting||reading||!pointFile.current)return
     const file=pointFile.current
     pointFile.current=undefined
-    if(attachment?.preview===file&&screenAttachment&&prefs.pointVoice&&voice.callButton&&
+    if(attachment?.preview===file&&screenAttachment&&prefs.pointVoice&&
        !busy&&!draft&&!quote&&!live&&!room&&!voice.active&&document.hasFocus())voice.quickCall(screenAttachment)
   })
   useEffect(()=>{
@@ -703,7 +705,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
       if(settings||document.querySelector('dialog[open]'))return
       if(page==='point')void point(true)
       else if(page==='quick'){
-        if(prefs.quickVoice&&voice.callButton&&!busy&&!draft&&!room&&!live&&!voice.active)voice.quickCall()
+        if(prefs.quickVoice&&voice.canQuickCall&&!room)voice.quickCall()
         else composer.current?.focus()
       }else configure(page==='bot'?'bot':'general')
     })
@@ -1213,8 +1215,6 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
   const detailTab = panel === 'activity' || panel === 'settings' || panel === 'memories' || panel === 'routines' || panel === 'schedule' ? 'activity'
     : panel === 'work' || panel === 'skills' || panel === 'file' ? 'work'
     : panel === 'interactive' || panel === 'computer' || panel === 'hosts' || panel === 'live' ? 'computer' : null
-  const compactComposer = !quote && !voice.active && !draft && !owner && !live && !refs.length && !reading && !goal
-    && query === undefined && !pickSource && execution === 'auto'
   const problem =
     error ||
     timeline.error?.message ||
@@ -1674,7 +1674,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
           {roster.data && !roster.data.paid ? (
             <div className={s.center}>{labels.plan}</div>
           ) : (
-            <div className={s.composer} data-compact={compactComposer}>
+            <div className={s.composer} data-bot-composer>
               {live&&last?.action.crew&&<button type="button" className={s.crewProgress} onClick={()=>{
                 const pending=last.action.tasks?.find(t=>t.status==='approval'&&t.child)
                 if(pending)visitJob(last.action.crew![pending.member].id,pending.child!)
@@ -1827,6 +1827,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                 />
               </div>
               <div className={s.toolbar}>
+                <div className={s.composerTools}>
                 {getBotBridge()?.sendBotFull && b && (autoRun||['direct','auto'].includes(execution)||(execution==='team'&&dispatch.on)) &&
                   <label className={s.mode} data-access={ask?'ask':'allow'} title={tr('本机 Shell、目录与 SSH','Local shell, files and SSH')}>
                     <ShieldCheck size={15}/><span>{ask?tr('需要授权','Ask each time'):tr('允许','Allow')}</span><ChevronDown size={13}/>
@@ -1906,7 +1907,9 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                 )}
                 {live && !ssh && !cli && !quote && singleLocal && !autoTeam && !['agent','cloud','team','sandbox'].includes(execution) && draft.trim() && !goal && !browserRoute(draft) && !draft.trim().startsWith('/') &&
                   icon(tr('加入队列 · 独立执行','Queue Bot task'),<ListPlus/>,()=>void queue())}
-                {!busy && voice.inputButton}
+                </div>
+                <div className={s.composerControls}>
+                {voice.controls}
                 {live && !controlling ? (
                   <button
                     className={s.send}
@@ -1920,7 +1923,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                   >
                     <Square size={14} fill="currentColor" />
                   </button>
-                ) : !busy && !quote && !draft && !refs.length && !owner && !reading && execution==='auto' && voice.callButton ? voice.callButton : (
+                ) : (
                   <button
                     className={s.send}
                     disabled={voice.active || !draftText.trim() || busy || !b || reading || (execution==='team'&&(!members.length||dispatch.missing)) || (goal && (!group || !!attachment))}
@@ -1930,6 +1933,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                     <ArrowUp size={19} />
                   </button>
                 )}
+                </div>
               </div>
               </div>
             </div>
