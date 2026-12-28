@@ -21,7 +21,10 @@ export function resolveApp(request:Input,apps:{id:string;connected:boolean;avail
     'cypress-cloud':['cypress cloud'],atlassian:['jira','confluence'],gmail:['谷歌邮箱']}
   const choices=[...apps.map(a=>({native:true,key:a.id,title:a.id.replaceAll('-',' ')})),
     ...Object.entries(directory.directory).map(([key,v])=>({native:false,key,title:v.title}))]
-  const app=choices.sort((a,b)=>b.key.length-a.key.length).find(a=>[a.key,a.title,...(aliases[a.key]||[])].some(matches))||
+  // Rank the actual matching alias, not the internal provider key (Microsoft vs Microsoft Learn).
+  const best=choices.flatMap(app=>[app.key,app.title,...(aliases[app.key]||[])]
+    .filter(matches).map(alias=>({app,length:alias.length}))).sort((a,b)=>b.length-a.length)[0]
+  const app=best?.app||
     (diagram?choices.find(a=>a.key==='draw-io'):undefined)
   if(!app)return
   const {native,key,title}=app

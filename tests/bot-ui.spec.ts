@@ -122,6 +122,23 @@ test('Named GitHub queries use direct account search; explicit sandbox stays loc
   }
 })
 
+test('Chat resolves Microsoft Learn before the shorter Microsoft enterprise alias',async({page})=>{
+  await prepare(page,false)
+  await page.setViewportSize({width:940,height:720})
+  const id='mcp-588888888888888888'
+  await page.route('**/bot/connectors',r=>r.fulfill({json:{
+    installed:[{id,provider:'learn',title:'Microsoft Learn',connected:true,tools:[]}],oauth:[],
+    directory:{microsoft:{title:'Microsoft MCP Server for Enterprise'},learn:{title:'Microsoft Learn'}}
+  }}))
+  await page.route('**/bot/*/send',r=>r.fulfill({json:{}}))
+  await page.goto('/bot')
+  const q='Search Microsoft Learn for Azure Functions'
+  await page.locator('[data-bot-input]').fill(q)
+  const sent=page.waitForRequest(r=>r.url().endsWith('/send'))
+  await page.locator('[data-bot-send]').click()
+  expect((await sent).postDataJSON().prompt).toBe('@'+id+' '+q)
+})
+
 test('Chat explains provider restrictions and keeps the original prompt',async({page})=>{
   await prepare(page,false)
   await page.route('**/bot/apps',r=>r.fulfill({json:[
