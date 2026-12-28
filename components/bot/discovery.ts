@@ -9,6 +9,7 @@ export function appRequest(text:string):Input|undefined{
   const diagram=/^(?:画|绘制|生成|draw |create ).{0,48}(?:流程图|架构图|flowchart|diagram)/.test(q)
   if(!link&&!use&&!diagram)return
   const name=q.slice((link||use)?.[0].length||0).trim().replace(/^(?:一下|我的|my\s+)\s*/,'')
+  if(!diagram&&!/^(?:[a-z0-9]|谷歌)/.test(name))return
   return {name,connect:!!link,diagram}
 }
 

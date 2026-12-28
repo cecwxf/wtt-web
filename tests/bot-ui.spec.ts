@@ -87,6 +87,25 @@ test('Chat discovers an anonymous connector and opens the requested OAuth app',a
   await expect(page.getByRole('dialog',{name:'Connect apps'}).getByText('Canva').first()).toBeVisible()
 })
 
+test('Named GitHub queries use direct account search; explicit sandbox stays local to the sandbox',async({page})=>{
+  await prepare(page,false)
+  await page.setViewportSize({width:1100,height:740})
+  await page.route('**/bot/apps',r=>r.fulfill({json:[{id:'github',available:true,connected:true}]}))
+  await page.route('**/bot/*/send',r=>r.fulfill({json:{}}))
+  await page.goto('/bot')
+  const input=page.locator('[data-bot-input]')
+  for(const prefix of ['','/sandbox ']){
+    const q=prefix+'用 GitHub 搜索 repo:facebook/react is:issue is:open'
+    await input.fill(q)
+    const sent=page.waitForRequest(r=>r.url().endsWith('/send'))
+    await page.locator('[data-bot-send]').click()
+    const body=(await sent).postDataJSON()
+    expect(body.mode).toBe(prefix?'sandbox':'direct')
+    expect(body.prompt).toBe(prefix?q:'@github '+q)
+    await expect(input).toHaveValue('')
+  }
+})
+
 test('Chat explains provider restrictions and keeps the original prompt',async({page})=>{
   await prepare(page,false)
   await page.route('**/bot/apps',r=>r.fulfill({json:[

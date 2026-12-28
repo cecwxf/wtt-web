@@ -1034,14 +1034,17 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
     }
     if (!draftText.trim() || live || busy || !b || (goal && (!group || attachment)) || (execution === 'agent' && attachment)) return
     if(execution==='cloud' && (attachment || !draft.includes('https://')))return warn(tr('请输入公开 HTTPS 网址，不要添加附件','Include a public HTTPS URL without attachments'))
-    const request=!ssh&&!sandbox&&!cli&&!appTurn&&!refs.length&&!notify&&!quote&&!room&&!goal&&!autoTeam&&!searchTerm&&['auto','direct'].includes(execution)&&appRequest(draft.trim())
+    // Named account connections, like @mentions, do not run inside the offline shell.
+    const request=!ssh&&!cli&&!appTurn&&!refs.length&&!notify&&!quote&&!room&&!goal&&!autoTeam&&!searchTerm&&
+      (sandbox||['auto','direct'].includes(execution))&&appRequest(draft.trim())
     if(request){
       lock(true)
       try{
-        const apps=await api<{id:string;connected:boolean}[]>('/apps')
-        const dir=await api<ConnectorDirectory>('/connectors')
-        const match=resolveApp(request,apps,dir)
-        if(match){
+        const apps=await api<{id:string;connected:boolean;available?:boolean}[]>('/apps')
+        const nativeMatch=resolveApp(request,apps,{directory:{},oauth:[],installed:[]})
+        const dir=nativeMatch?null:await api<ConnectorDirectory>('/connectors')
+        const match=nativeMatch||(dir&&resolveApp(request,apps,dir))
+        if(match&&(!sandbox||!request.diagram)){
           const {key,title,native,installed,connect}=match
           let app=match.id
           if(!app&&connect&&!native&&publicApps.includes(key)&&!installed.length){
@@ -1053,7 +1056,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
           if(!app){
             const multiple=installed.length>1
             suggest({key,native,filter:native?key:title,title,detail:native?'':multiple?key:installed[0]?.id||key,
-              connect,multiple,oauth:dir.oauth.includes(key),prompt:draft,bot:id})
+              connect,multiple,oauth:!!dir?.oauth.includes(key),prompt:draft,bot:id})
           }else if(connect){
             setMode('direct');write('@'+app+' ');requestAnimationFrame(()=>composer.current?.focus())
           }else{
