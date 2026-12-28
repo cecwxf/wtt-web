@@ -47,12 +47,12 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access }: {
   const goal=/^\/goal(\s|$)/.test(draft.trimStart())
   const [topic,setTopic]=useState('')
   const teams=useSWR<{name:string;id:string}[]>(goal?['goal-teams',token]:null,()=>api('/teams'))
-  const recipients=goal?[personal.find(b=>targets.includes(b.id))?.id||personal[0]?.id].filter(Boolean):
+  const recipients=goal?[members.find(b=>targets.includes(b.id))?.id||members[0]?.id].filter(Boolean):
     targets.length?targets:members.map(b=>b.id)
   const personalOnly=!goal&&!guestList.some(g=>recipients.includes(g.id))
   const dispatch=useDispatch('room',room,recipients,token,tr)
   const canSend = data && members.length && !sending && !running(data) && draft.trim() && (!personalOnly||!dispatch.missing)
-    &&(!goal||topic&&personal.length&&draft.trim().length>5)
+    &&(!goal||topic&&members.length&&draft.trim().length>5)
   const turns = [...older, ...(data?.turns || [])]
   useEffect(() => {
     const el = stream.current
@@ -126,7 +126,7 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access }: {
             {r.answer && <div className={s.markdown}><ReactMarkdown remarkPlugins={[remarkGfm]} components={{img: () => null}}>{r.answer}</ReactMarkdown></div>}
             {!!r.deliveries?.length&&<Originals files={r.deliveries} root={'/'+r.bot} token={token} tr={tr} fail={e=>fail(String(e))}/>}
           </div>
-          {pending(r) && !r.shared && <button className={s.icon} aria-label={tr('停止 ','Stop ') + r.name} onClick={async () => {
+          {pending(r) && <button className={s.icon} aria-label={tr('停止 ','Stop ') + r.name} onClick={async () => {
             try {
               await getBotBridge()?.stopBotTool?.(r.run).catch(()=>{})
               await api('/' + r.bot + '/runs/' + r.run + '/cancel', 'POST'); await mutate()
@@ -141,14 +141,14 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access }: {
       <div className={s.composer}>
         <div className={s.audience}>
           {!goal&&<button disabled={sending} aria-pressed={!targets.length} onClick={() => select([])}>@{tr('全部','All')}</button>}
-          {(goal?personal:members).map(b => <button key={b.id} aria-pressed={goal?recipients.includes(b.id):targets.includes(b.id)} disabled={sending}
+          {members.map(b => <button key={b.id} aria-pressed={goal?recipients.includes(b.id):targets.includes(b.id)} disabled={sending}
             onClick={() => select(goal?[b.id]:targets.includes(b.id) ? targets.filter(id => id !== b.id) : [...targets, b.id])}>
             <Face index={b.avatar} size={18} />{b.name}
           </button>)}
         </div>
-        {goal&&<div className={s.row}>{personal.length?<select aria-label={tr('目标团队','Target team')} value={topic} onChange={e=>setTopic(e.target.value)}>
+        {goal&&<div className={s.row}>{members.length?<select aria-label={tr('目标团队','Target team')} value={topic} onChange={e=>setTopic(e.target.value)}>
           <option value="">{tr('选择有云 Agent 的 WTT 团队','Select a WTT team with a Cloud Agent')}</option>
-          {teams.data?.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}</select>:tr('需要个人 Bot 作为协调者','A personal Bot is required')}</div>}
+          {teams.data?.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}</select>:tr('请选择协调者','Choose a coordinator')}</div>}
         {personalOnly&&<DispatchBar state={dispatch} bots={bots} tr={tr} disabled={sending} access={access}/>}
         <div className={s.input}>
           <textarea data-bot-input value={draft} spellCheck={prefs.spell} maxLength={12000} disabled={sending} rows={2} aria-label={tr('群消息','Group message')}

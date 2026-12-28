@@ -5,6 +5,13 @@ import {getBotBridge,getDesktopBridge,type BotDeviceSettings} from '@/lib/deskto
 import {wttApi} from '@/lib/api/wtt-client'
 import type {SettingsPage} from '@/components/ui/wtt-settings-modal'
 import Face,{FacePicker} from './face'
+import {Mic,Paperclip,Plug,Square} from 'lucide-react'
+import ReactMarkdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
+import {OnlineSpeech} from './online-speech'
+import {AppCatalog} from './apps'
+import {Marketplace,type ConnectorDirectory} from './market'
+import {appRequest,resolveApp} from './discovery'
 import {TeamBrowser,TeamReview,type BrowserState,type Operation} from './team-work'
 import type {Api,Profile,Summary,Tr} from './model'
 import {accents,sendsMessage,type Preferences} from './preferences'
@@ -278,8 +285,8 @@ function CloudComputer({api,token,bot,tr,paid}:Props){
 }
 
 export type Shared={id:string;name:string;avatar:number;team:string;instructions:string;mine:boolean;topic:string;bot?:string;pinned?:boolean|null}
-type TeamTurn={id:string;prompt:string;answer:string;status:string;created:string;cloud?:boolean}
-function TeamThread({api,tr,token,share,apps,skills,modifiedEnter,enabled}:{api:Api;tr:Tr;token:string;share:Shared;apps:string[];skills:TeamData['entries'];modifiedEnter:boolean;enabled:boolean}){
+type TeamTurn={id:string;prompt:string;answer:string;status:string;created:string;cloud?:boolean;steps?:string[];approval?:{text:string;call:string}}
+function TeamThread({api,tr,token,share,apps,skills,modifiedEnter,enabled,connectors,refresh,active}:{api:Api;tr:Tr;token:string;share:Shared;apps:string[];skills:TeamData['entries'];modifiedEnter:boolean;enabled:boolean;connectors:NonNullable<TeamData['connectors']>;refresh:()=>Promise<unknown>;active:boolean}){
   const path='/shared/'+share.id+'/messages'
   const [draft,type]=useState('')
   const [busy,wait]=useState(false)
@@ -289,11 +296,39 @@ function TeamThread({api,tr,token,share,apps,skills,modifiedEnter,enabled}:{api:
   const [provider,setProvider]=useState('')
   const [skill,select]=useState('')
   const [cloud,runCloud]=useState(false)
+  const [market,open]=useState<{filter:string;detail:string;title:string;connect?:boolean}>()
+  const [file,attach]=useState<{name:string;content:string;truncated:boolean}>()
+  const upload=useRef<HTMLInputElement>(null)
+  const mic=useRef<OnlineSpeech|null>(null)
+  const [phase,voice]=useState('')
+  const pick=(id:string)=>{if(market?.connect)type('');open(undefined);setProvider('mine:'+id);void refresh()}
+  useEffect(()=>{
+    if(!active)voice('')
+    return ()=>{mic.current?.cancel();mic.current=null}
+  },[active])
+  function record(){
+    if(mic.current){void mic.current.finish();return}
+    warn(false);voice('starting')
+    const stop=()=>{mic.current?.cancel();mic.current=null;voice('')}
+    mic.current=new OnlineSpeech('team-'+share.id,token,text=>{stop();type(v=>v+text)},()=>{stop();warn(true)},voice)
+    void mic.current.start()
+  }
+  async function extract(doc:File){
+    const form=new FormData();form.append('file',doc)
+    wait(true);warn(false)
+    try{attach(await api<{name:string;content:string;truncated:boolean}>('/shared/'+share.id+'/extract','POST',form))}
+    catch{warn(true)}finally{wait(false)}
+  }
+  async function decide(m:TeamTurn,op:'approve'|'cancel'){
+    wait(true);warn(false)
+    try{await api(path+'/'+m.id+'/'+op+'?call='+encodeURIComponent(m.approval?.call||''),'POST');await thread.mutate()}
+    catch{warn(true)}finally{wait(false)}
+  }
   const retry=useRef({prompt:'',request:'',provider:'',skill:'',cloud:false})
   const thread=useSWR<{messages:TeamTurn[];more:boolean}>(['team-thread',token,path],()=>api(path),{
     refreshInterval:data=>data?.messages.at(-1)?.status==='pending'?1800:30000,shouldRetryOnError:false})
   const last=thread.data?.messages.at(-1)
-  useEffect(()=>{bottom.current?.scrollIntoView({block:'nearest'})},[last?.id,last?.status])
+  useEffect(()=>{bottom.current?.scrollIntoView({block:'nearest'})},[last?.id,last?.status,last?.approval?.call])
   const messages=[...(older?.messages||[]),...(thread.data?.messages||[])]
   async function earlier(){
     wait(true);warn(false)
@@ -303,48 +338,92 @@ function TeamThread({api,tr,token,share,apps,skills,modifiedEnter,enabled}:{api:
     }catch{warn(true)}finally{wait(false)}
   }
   async function send(){
-    const prompt=draft.trim()
-    if(!prompt||busy||last?.status==='pending')return
-    if(provider&&(!apps.includes(provider)||prompt.length>250)||skill&&!skills.some(e=>e.id===skill))return warn(true)
+    const prompt=draft.trim()+(file?'\n[Attachment: '+file.name+']\n'+file.content:'')
+    if(!draft.trim()||busy||phase||last?.status==='pending')return
+    if(prompt.length>16000||provider&&!apps.includes(provider)||skill&&!skills.some(e=>e.id===skill))return warn(true)
     wait(true);warn(false)
-    if(retry.current.prompt!==prompt||retry.current.provider!==provider||retry.current.skill!==skill||retry.current.cloud!==cloud)
-      retry.current={prompt,request:crypto.randomUUID(),provider,skill,cloud}
     try{
+      let chosen=provider
+      const request=!provider&&!cloud&&!file&&appRequest(prompt)
+      if(request){
+        const native=await api<{id:string;connected:boolean;available?:boolean}[]>('/apps')
+        const match=resolveApp(request,native,{directory:{},installed:[],oauth:[]})||
+          resolveApp(request,native,await api<ConnectorDirectory>('/connectors'))
+        if(match){
+          if(!match.id)return open({filter:match.native?match.key:match.title,title:match.title,connect:match.connect,
+            detail:match.native?'':match.installed[0]?.id||match.key})
+          if(match.connect){type('');pick(match.id);return}
+          chosen='mine:'+match.id
+        }
+      }
+      if(retry.current.prompt!==prompt||retry.current.provider!==chosen||retry.current.skill!==skill||retry.current.cloud!==cloud)
+        retry.current={prompt,request:crypto.randomUUID(),provider:chosen,skill,cloud}
       await api(path,'POST',{...retry.current,skill:skill||null})
+      attach(undefined)
       retry.current={prompt:'',request:'',provider:'',skill:'',cloud:false};type('');prepend(undefined);setProvider('');select('')
       await thread.mutate()
     }catch{warn(true)}finally{wait(false)}
   }
   if(thread.error)return <Group><LinkRow label={tr('暂时无法访问，重试','Team Bot unavailable. Retry')} go={()=>void thread.mutate()}/></Group>
   return <div className={s.conversation}>
+    {market&&<Marketplace api={api} token={token} tr={tr} initial={market.filter?market:undefined} pick={pick}
+      close={()=>{open(undefined);void refresh()}}>{(category,query)=><AppCatalog api={api} tr={tr} token={token}
+        use={pick} category={category} mention={query}/>}</Marketplace>}
     <div className={s.thread} role="log">
       {(older?.more??thread.data?.more)&&<button disabled={busy} onClick={earlier}>{tr('更早的消息','Earlier messages')}</button>}
       {!messages.length&&thread.data&&<div className={s.greeting}><Face index={share.avatar} size={48}/><b>{share.name}</b><p>{share.instructions}</p></div>}
       {messages.map(m=><div key={m.id}><div className={s.question}>{m.cloud?tr('云端 · ','Cloud · ')+m.prompt.replace(/^\/sandbox /,''):m.prompt}</div>
-        <div>{m.status==='pending'?tr('思考中…','Thinking…'):m.status==='failed'?tr('回复失败，请重试','Reply failed. Please retry.'):m.answer}</div></div>)}
+        <div className={s.teamAnswer}><Face index={share.avatar} size={26} status={m.status==='pending'?'thinking':m.status}/>
+          <div className={shell.markdown}>
+            {m.status==='pending'&&<small role="status">{m.approval?tr('等待批准','Waiting for approval'):
+              m.cloud?tr('正在云电脑执行','Running in cloud'):m.steps?.includes('app_search')?tr('整理应用结果','Reviewing results'):
+              m.steps?.includes('team_search')?tr('检索团队知识','Searching team knowledge'):tr('思考中…','Thinking…')}</small>}
+            {m.approval&&<><pre>{m.approval.text}</pre><div className={s.actions}>
+              <button disabled={busy} onClick={()=>void decide(m,'cancel')}>{tr('拒绝','Decline')}</button>
+              <button disabled={busy} onClick={()=>void decide(m,'approve')}>{tr('允许一次','Allow once')}</button></div></>}
+            {m.answer&&<ReactMarkdown remarkPlugins={[remarkGfm]} components={{img:()=>null}}>{m.answer}</ReactMarkdown>}
+            {m.status==='failed'&&tr('回复失败，请重试','Reply failed. Please retry.')}
+            {m.status==='cancelled'&&tr('已停止','Stopped')}
+          </div>
+        </div></div>)}
       <div ref={bottom}/>
     </div>
     <div className={s.writeBox}>
     {(enabled||cloud)&&<Choice label={tr('执行方式','Run on')} disabled={busy} value={cloud?'cloud':'chat'}
       items={[[ 'chat',tr('对话','Chat')],['cloud',tr('创建者的云电脑','Creator’s cloud computer')]]}
-      change={v=>{runCloud(v==='cloud');select('');setProvider('')}}/>}
+      change={v=>{runCloud(v==='cloud');select('');setProvider('');attach(undefined)}}/>}
     {cloud&&<p>{enabled?tr('/work 中的文件对这个 Bot 的所有成员可见。','Files in /work are shared with all members of this Bot.'):tr('已停用，请切换到对话。','Disabled. Switch to chat.')}</p>}
     {!cloud&&(skills.length>0||skill)&&<Choice label="Skill" disabled={busy} value={skill}
       items={[[ '',tr('不使用','None')],...skills.map(e=>[e.id,e.body.slice(0,48)] as [string,string])]} change={select}/>}
     {!cloud&&(apps.length>0||provider)&&<Choice label={tr('本次查询','Search with')} disabled={busy} value={provider}
       items={[[ '',tr('不使用应用','No app')],...apps.map(a=>[a,a==='learn'?'Microsoft Learn · MCP':
-        a.startsWith('mine:')?appTitle(a.slice(5))+tr(' · 个人',' · Personal'):appTitle(a)+tr(' · 共享',' · Shared')] as [string,string])]} change={setProvider}/>}
+        a.startsWith('mine:')?(connectors.find(c=>c.id===a.slice(5))?.title||appTitle(a.slice(5)))+tr(' · 个人',' · Personal'):appTitle(a)+tr(' · 共享',' · Shared')] as [string,string])]} change={setProvider}/>}
     {provider&&<p>{apps.includes(provider)?tr('仅搜索词发送给所选应用，结果交给模型回答。','Only the search terms go to the app. Results go to the model.'):tr('共享已停止，请重新选择。','Sharing stopped. Select again.')}</p>}
     <div className={s.sendRow}>
-      <textarea value={draft} rows={2} maxLength={cloud?12000:provider?250:16000} placeholder={provider?tr('搜索词','Search terms'):tr('发消息给 ','Message ')+share.name} disabled={busy||cloud&&!enabled}
+      <textarea value={draft} rows={2} maxLength={cloud?12000:16000} placeholder={provider?tr('搜索词','Search terms'):tr('发消息给 ','Message ')+share.name} disabled={busy||cloud&&!enabled}
         onChange={e=>type(e.target.value)} onKeyDown={e=>{if(sendsMessage(e,modifiedEnter)){e.preventDefault();void send()}}}/>
-      <button aria-label={tr('发送','Send')} disabled={busy||!draft.trim()||last?.status==='pending'||!!provider&&(!apps.includes(provider)||draft.length>250)} onClick={send}><ArrowUp size={18}/></button>
+    </div>
+    {file&&<button onClick={()=>attach(undefined)}>{file.name} · {file.content.length} {file.truncated&&tr('部分内容','Excerpt')} <X size={14}/></button>}
+    {file&&file.content.length+file.name.length+draft.length+16>16000&&<p>{tr('内容过长，请缩短问题或换用较小的文件。','Shorten your message or use a smaller file.')}</p>}
+    <div className={s.sendRow}>
+      {!cloud&&<>
+        <input type="file" hidden ref={upload} onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)void extract(f)}}/>
+        <button title={tr('添加附件','Attach file')} disabled={busy} onClick={()=>upload.current?.click()}><Paperclip size={17}/></button>
+        <button title={tr('连接应用','Connect apps')} disabled={busy} onClick={()=>open({filter:'',detail:'',title:''})}><Plug size={17}/></button>
+      </>}
+      <span className={s.voice}>{phase==='listening'?tr('聆听中','Listening'):phase?tr('语音识别中','Transcribing'):''}</span>
+      <button title={tr('语音输入 · Cloudflare Whisper','Dictate · Cloudflare Whisper')} aria-pressed={!!phase}
+        disabled={busy||!!phase&&phase!=='listening'} onClick={record}><Mic size={17}/></button>
+      {last?.status==='pending'?<button aria-label={tr('停止','Stop')} disabled={busy} onClick={()=>void decide(last,'cancel')}><Square size={14}/></button>:
+      <button aria-label={tr('发送','Send')} disabled={busy||!!phase||!draft.trim()||!!provider&&!apps.includes(provider)||cloud&&!enabled} onClick={send}><ArrowUp size={18}/></button>}
     </div></div>
     {error&&<p role="alert">{tr('请求失败，请重试','Request failed. Try again.')}</p>}
   </div>
 }
 const appTitle=(id:string)=>({github:'GitHub',slack:'Slack',linear:'Linear',notion:'Notion','google-drive':'Google Drive','google-calendar':'Google Calendar'} as Record<string,string>)[id]||id
 type TeamData={
+  usage?:Record<string,{requests:number;tokens:number}>
+  connectors?:{id:string;title:string;provider:string}[]
   cloud:boolean;feishu:boolean
   browser?:BrowserState;operations?:Operation[]
   role:string;instructions:string;linked:string[]
@@ -374,7 +453,7 @@ function TeamSpace({tr,api,token,share,modifiedEnter}:{tr:Tr;api:Api;token:strin
     }catch{warn(true);void mutate()}finally{wait(false)}
   }
   if(error||!data)return <Group><LinkRow label={error?tr('连接失败，重试','Unable to connect. Retry'):tr('加载中…','Loading…')} go={()=>void mutate()}/></Group>
-  const roles:Record<string,string>={owner:tr('所有者','Owner'),manager:tr('管理员','Manager'),collaborator:tr('协作者','Collaborator')}
+  const roles:Record<string,string>={owner:tr('所有者','Owner'),manager:tr('管理员','Manager'),collaborator:tr('协作者','Collaborator'),blocked:tr('暂停访问','Suspended')}
   const states:Record<string,string>={pending:tr('待审核','Pending'),approved:tr('已发布','Published'),open:tr('待领取','Open'),doing:tr('进行中','In progress'),done:tr('已完成','Done')}
   const knowledge=tab==='knowledge'
   const tools=tab==='tools'
@@ -412,7 +491,8 @@ function TeamSpace({tr,api,token,share,modifiedEnter}:{tr:Tr;api:Api;token:strin
     {failed&&<p role="alert">{tr('操作未完成，请检查权限和内容后重试。','Not saved. Check permissions and retry.')}</p>}
     <div className={s.talk} hidden={tab!=='chat'}><TeamThread api={api} tr={tr} token={token} modifiedEnter={modifiedEnter} share={{...share,instructions:data.instructions}}
       enabled={data.cloud} skills={data.entries.filter(e=>e.kind==='skill'&&e.state!=='pending')}
-      apps={[...data.linked.map(a=>'mine:'+a),...(learn?['learn']:[]),...data.grants.filter(g=>g.enabled).map(g=>g.id)]}/></div>
+      refresh={mutate} active={tab==='chat'} connectors={data.connectors||[]}
+      apps={[...data.linked.map(a=>'mine:'+a),...(data.connectors||[]).map(c=>'mine:'+c.id),...(learn?['learn']:[]),...data.grants.filter(g=>g.enabled).map(g=>g.id)]}/></div>
     {tab==='browser'&&<TeamBrowser api={api} tr={tr} id={share.id} browser={data.browser} owner={owner} members={data.members} refresh={mutate}/>}
     {tab==='review'&&<TeamReview api={api} tr={tr} id={share.id} ops={data.operations||[]} refresh={mutate}
       notion={data.grants.some(g=>g.id==='notion'&&g.enabled)}/>}
@@ -448,7 +528,7 @@ function TeamSpace({tr,api,token,share,modifiedEnter}:{tr:Tr;api:Api;token:strin
       {!data.grants.length&&!data.linked.length&&<p>{admin?tr('暂无可共享的连接','No eligible connections'):tr('暂无共享应用','No shared apps')}</p>}
       {data.grants.map(g=><div key={g.id} className={s.actions}><span>{appTitle(g.id)} · {g.enabled?tr('已共享','Shared'):tr('已失效','Expired')}</span>
         {(owner||g.mine)&&action(tr('停止共享','Stop sharing'),'revoke',g.id)}</div>)}
-      {admin&&data.linked.filter(id=>!data.grants.some(g=>g.id===id)).map(id=>confirm===id?<div key={id}>
+      {admin&&data.linked.filter(id=>['github','slack','notion','linear','google-drive','google-calendar'].includes(id)&&!data.grants.some(g=>g.id===id)).map(id=>confirm===id?<div key={id}>
         <p>{tr('所有当前和未来的团队成员都能以你的账号查询 ','All current and future members can search as you on ')}{appTitle(id)}
           {id==='github'?tr('（仅公开 Issue 和 PR）。',' (public issues and PRs only).'):tr('，包括该连接能读取的内部数据。',' including internal data available to this connection.')}</p>
         <div className={s.actions}><button onClick={()=>set('')}>{tr('取消','Cancel')}</button>{action(tr('确认共享','Confirm sharing'),'grant',id)}</div>
@@ -460,7 +540,8 @@ function TeamSpace({tr,api,token,share,modifiedEnter}:{tr:Tr;api:Api;token:strin
         onChange={e=>edit(e.target.value)} maxLength={4000}/>
       <div className={s.actions}><button disabled={busy||!instructions?.trim()} onClick={()=>change('instructions','',instructions)}>{tr('保存指令','Save instructions')}</button></div>
       {data.members.map(m=>owner&&m.role!=='owner'?<Choice key={m.id} label={m.name} value={m.role} disabled={busy}
-        items={['collaborator','manager'].map(r=>[r,roles[r]])} change={role=>void change('role',m.id,role)}/>:
+        detail={data.usage?.[m.id]&&data.usage[m.id].requests+tr(' 条对话 · ',' messages · ')+data.usage[m.id].tokens+' tokens'}
+        items={['collaborator','manager','blocked'].map(r=>[r,roles[r]])} change={role=>void change('role',m.id,role)}/>:
         <Row key={m.id} label={m.name}>{roles[m.role]}</Row>)}
     </Group>}
   </>
