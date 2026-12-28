@@ -11,6 +11,7 @@ import { Originals, Thumb, UploadLibrary, useUploads, type Reference } from './a
 import {APP_MENTION,AppCatalog} from './apps'
 import {Marketplace,publicApps,type ConnectorDirectory} from './market'
 import {appRequest,resolveApp} from './discovery'
+import {Brand} from './brand'
 import {McpCard} from './mcp-card'
 import BotWelcome from './welcome'
 import { ToolApprovalPanel } from '@/components/ui/tool-approval-panel'
@@ -399,8 +400,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const [access,setAccess]=useState<{bot:string;run:string}>()
   const [ask,setAsk]=useState(false)
   const [draft, write] = useState('')
-  const [discovery,suggest]=useState<{filter:string;title:string;detail:string;connect:boolean}>()
-  useEffect(()=>{if(panel!=='apps')suggest(undefined)},[panel])
+  const [discovery,suggest]=useState<{key:string;filter:string;title:string;detail:string;connect:boolean;native:boolean;multiple:boolean;oauth:boolean;prompt:string;bot:string}>()
   const [group, team] = useState('')
   const goal = /^\/goal( |$)/.test(draft.trimStart())
   const longText=draft.length>12000
@@ -458,6 +458,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const bots = roster.data?.bots || []
   const rooms = useSWR<Room[]>(['bot-rooms', token], () => api('/rooms'))
   const id = selected || bots.find(item=>!item.hidden)?.id || bots[0]?.id
+  useEffect(()=>{suggest(undefined)},[id,room,draft,mode])
   const localUI=standalone && !!getBotBridge()?.botDevice
   useEffect(()=>{
     const bridge=getBotBridge()
@@ -678,11 +679,13 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
     (key.startsWith('mcp-')?'MCP · '+key.slice(-4):key)
   const displayPrompt=(prompt:string)=>prompt.replace(/@mcp-[0-9a-f]{18}(?=\s|$)/g,m=>'@'+appName(m.slice(1)))
   function attachApp(name:string){
+    if(discovery&&(discovery.prompt!==draft||discovery.bot!==id))return
     if(teamView)setRoom('')
     open(null)
     setMode('direct')
     setNotify('')
     const base=discovery?.connect?'':mention===undefined?draft.trimStart():draft.slice(0,-mention.length-1)
+    suggest(undefined)
     write(base.split(/\s+/).includes('@'+name)?base:mention===undefined?'@'+name+' '+base:base+'@'+name+' ')
     requestAnimationFrame(()=>composer.current?.focus())
   }
@@ -1043,12 +1046,14 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
           let app=match.id
           if(!app&&connect&&!native&&publicApps.includes(key)&&!installed.length){
             const result=await api<{id:string}>('/connectors','POST',{provider:key,title})
+            if(!result.id)throw Error('Connection requires review')
             app=result.id
             void mutate(['bot-connectors',token])
           }
           if(!app){
-            suggest({filter:native?key:title,title,detail:native||installed.length>1?'':installed[0]?.id||key,connect})
-            open('apps')
+            const multiple=installed.length>1
+            suggest({key,native,filter:native?key:title,title,detail:native?'':multiple?key:installed[0]?.id||key,
+              connect,multiple,oauth:dir.oauth.includes(key),prompt:draft,bot:id})
           }else if(connect){
             setMode('direct');write('@'+app+' ');requestAnimationFrame(()=>composer.current?.focus())
           }else{
@@ -1779,6 +1784,16 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                 </select>
               </div>}
               {uploads.bar}
+              {discovery&&!panel&&!busy&&<div className={s.connectCard} role="group" aria-label={tr('应用连接','App connection')}>
+                {discovery.native?<AppCatalog only={discovery.key} api={api} token={token} tr={tr} use={attachApp}/>:
+                  <div className={s.appRow}>
+                    <Brand id={discovery.key}><Plug size={18}/></Brand>
+                    <span><b>{discovery.title}</b><small>{discovery.multiple?tr('选择已连接的账号','Choose an account'):
+                      discovery.oauth?tr('在浏览器中授权','Sign in from your browser'):tr('获取可用工具','Discover tools')}</small></span>
+                    <button type="button" onClick={()=>open('apps')}>{discovery.multiple?tr('选择','Choose'):tr('连接','Connect')}</button>
+                  </div>}
+                <button type="button" title={tr('关闭','Close')} onClick={()=>suggest(undefined)}><X size={15}/></button>
+              </div>}
               {!!selectedApps.length&&<div className={s.refList}>{selectedApps.map((key,i)=>
                 <button type="button" key={key+i} disabled={busy} aria-label={tr('移除 ','Remove ')+appName(key)}
                   onClick={()=>{write(selectedApps.filter((_,j)=>i!==j).map(x=>'@'+x+' ').join('')+draftText);composer.current?.focus()}}>

@@ -81,7 +81,30 @@ test('Chat discovers an anonymous connector and opens the requested OAuth app',a
   await page.reload()
   await input.fill('Connect Canva')
   await page.locator('[data-bot-send]').click()
+  const card=page.getByRole('group',{name:'App connection'})
+  await expect(card.getByText('Canva')).toBeVisible()
+  await card.getByRole('button',{name:'Connect',exact:true}).click()
   await expect(page.getByRole('dialog',{name:'Connect apps'}).getByText('Canva').first()).toBeVisible()
+})
+
+test('Chat explains provider restrictions and keeps the original prompt',async({page})=>{
+  await prepare(page,false)
+  await page.route('**/bot/apps',r=>r.fulfill({json:[
+    {id:'gmail',available:false,blocked:'restricted'},{id:'slack',available:false,blocked:'configuration'},
+    {id:'linear',available:true,connected:false}
+  ]}))
+  await page.route('**/bot/connectors',r=>r.fulfill({json:{installed:[],oauth:[],directory:{}}}))
+  await page.goto('/bot')
+  const input=page.locator('[data-bot-input]')
+  const card=page.getByRole('group',{name:'App connection'})
+  for(const [q,expected] of [['请帮我用 Gmail 搜索票据','Google access'],['Connect Slack','Platform OAuth'],['Use Linear to look up WTT-1','Issue search']]){
+    await input.fill(q)
+    await page.locator('[data-bot-send]').click()
+    await expect(card).toContainText(expected)
+    await expect(card.getByRole('button',{name:'Connect',exact:true})).toHaveCount(q.includes('Linear')?1:0)
+    await card.getByTitle('Close').click()
+    await expect(input).toHaveValue(q)
+  }
 })
 
 test('Team Bot directory, pinned private thread, and revoked link', async ({page}, info) => {

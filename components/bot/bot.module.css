@@ -1045,6 +1045,14 @@
 .viewer>div {margin-bottom:9px}
 .viewer img,.viewer video {max-height:80dvh;max-width:100%;object-fit:contain}
 .catalog {display:grid;gap:7px;min-width:0}
+.connectCard {display:grid;grid-template-columns:minmax(0,1fr) 28px;align-items:center;padding:4px 6px;background:var(--field);border:1px solid var(--line);border-radius:8px;margin:4px 6px}
+.connectCard .appRow {flex-wrap:wrap}
+.connectCard .appRow span {min-width:95px;overflow-wrap:anywhere}
+.connectCard small {display:block;color:var(--quiet);font-size:12px}
+.connectCard>button {display:grid;place-items:center;height:30px;color:var(--quiet)}
+.composer .connectCard .catalog {padding:0;border:0}
+.connectCard .appRow button {background:var(--ink);color:var(--bg)}
+.connectCard .appRow button:hover {opacity:.8;background:var(--ink)}
 .personalGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:4px 18px}
 .personalGrid .appRow{min-height:56px}
 .personalGrid .appRow span{overflow-wrap:anywhere}
