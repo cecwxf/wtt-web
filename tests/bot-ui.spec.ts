@@ -407,6 +407,39 @@ test('A missing speech playback API does not remove or shift the composer button
   await expect(call).toBeEnabled()
 })
 
+for(const scale of [1,1.5,2]){
+  test('Composer fits resized windows at device scale '+scale,async({browser})=>{
+    const context=await browser.newContext({deviceScaleFactor:scale})
+    try{
+      const page=await context.newPage()
+      await prepare(page,false)
+      await page.goto('/bot')
+      const shell=page.locator('[data-bot-composer]')
+      const input=page.locator('[data-bot-input]')
+      const controls=shell.locator('[data-composer-control], [data-bot-send]')
+      await expect(controls).toHaveCount(3)
+      for(const width of [370,520,760,761,940,1280,1600,1920]){
+        await page.setViewportSize({width,height:720})
+        const bounds=await shell.boundingBox()
+        expect(bounds, 'visible at '+width).toBeTruthy()
+        const actual=await controls.evaluateAll(elements=>elements.map(e=>{
+          const {left,right,top,bottom}=e.getBoundingClientRect();return {left,right,top,bottom}
+        }))
+        for(const [i,b] of actual.entries()){
+          expect(b.left).toBeGreaterThanOrEqual(bounds!.x)
+          expect(b.right).toBeLessThanOrEqual(bounds!.x+bounds!.width)
+          expect(b.bottom).toBeLessThanOrEqual(bounds!.y+bounds!.height)
+          if(i)expect(b.left).toBeGreaterThanOrEqual(actual[i-1].right)
+        }
+        const before=await controls.last().boundingBox()
+        await input.focus()
+        expect(await controls.last().boundingBox()).toEqual(before)
+        await input.blur()
+      }
+    }finally{await context.close()}
+  })
+}
+
 test('voice reports a missing microphone and can be retried', async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 768 })
   await prepare(page, false)
