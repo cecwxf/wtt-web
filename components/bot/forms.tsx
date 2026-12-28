@@ -177,6 +177,8 @@ export function RoutineForm({ tr, api, finish, fail, id, prompt, mail, collabora
   const webhook = trigger !== 'time'
   const [sources,grant]=useState<string[]>(['calculate'])
   const mission = !webhook && target==='mission'
+  const apps=useSWR<{id:string;available:boolean;connected:boolean}[]>(mission?['mission-apps',id]:null,()=>api('/apps'))
+  const names:Record<string,string>={github:'GitHub',gmail:'Gmail','google-calendar':'Google Calendar','google-drive':'Google Drive'}
   const [field, setField] = useState('')
   const [value, setValue] = useState('')
   const [repo, setRepo] = useState('')
@@ -301,6 +303,10 @@ export function RoutineForm({ tr, api, finish, fail, id, prompt, mail, collabora
           ...(knowledge?{knowledge:tr('个人知识库','Personal knowledge')}:{})}).map(([key,title])=>
           <label key={key}><input type="checkbox" checked={sources.includes(key)} onChange={e=>
             grant(e.target.checked?[...sources,key]:sources.filter(x=>x!==key))}/>{title}</label>)}
+        {apps.data?.filter(a=>a.connected&&a.available&&names[a.id]).map(({id:key})=>
+          <label key={key}><input type="checkbox" checked={sources.includes(key)} onChange={e=>
+            grant(e.target.checked?[...sources,key]:sources.filter(x=>x!==key))}/>{names[key]}</label>)}
+        {sources.some(key=>names[key])&&<small>{tr('每次运行读取所选应用，摘要用于本次协作。','Read selected apps each run and share summaries with collaborators.')}</small>}
         <small>{tr('协作 Bot','Collaborators')}</small>
         {collaborators?.map(item=><button type="button" key={item.id} className={s.line}
           aria-pressed={selected.includes(item.id)} disabled={!selected.includes(item.id)&&selected.length>=3}

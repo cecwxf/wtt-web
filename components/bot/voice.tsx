@@ -350,7 +350,7 @@ export function useBotVoice(props:Props) {
       <AudioLines size={16}/><b>{name}</b><span>{labels[phase]}</span>
       <time>{Math.floor(seconds/60)}:{String(seconds%60).padStart(2,'0')}</time>
     </button>
-    {bot&&button(tr('切换通话到当前 Bot','Switch call to this Bot'),<ArrowRightLeft/>,()=>{
+    {bot&&!props.blocked&&!props.callBlocked&&button(tr('切换通话到当前 Bot','Switch call to this Bot'),<ArrowRightLeft/>,()=>{
       stop()
       start(true)
     })}

@@ -136,7 +136,7 @@ type Panel =
   | 'apps'
   | null
 type Roster = { bots: Summary[]; paid: boolean; proactive?:boolean }
-type Suggestion = {key:string;bot:string;run:string;kind:'retry'|'schedule'|'approval';text:string}
+type Suggestion = {key:string;bot:string;run:string;kind:'retry'|'schedule'|'approval'|'review';text:string}
 
 function Snapshot({ api, path, title, tr }: { api: Api; path: string; title: string; tr: Tr }) {
   const filename = 'wtt-' + path.split('/').at(-1)!.slice(0,8) + '.jpg'
@@ -164,6 +164,7 @@ function stepLabel(run:Run,key:string,labels:Record<string,string>){
   return labels[remoteTurn(run)?names[key]||key:key]||key
 }
 function stateLabel(run: Run, labels: Record<string, string>) {
+  if(run.outcome && labels['result_'+run.outcome])return labels['result_'+run.outcome]
   const step = run.steps.at(-1)
   if(remoteTurn(run)&&run.status==='waiting')return labels['remote_'+run.action.remote_state]||labels.remote_running
   if(active(run.status)&&run.action.crew) return labels[run.action.phase==='planning'?'team_plan':
@@ -382,7 +383,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const [access,setAccess]=useState<{bot:string;run:string}>()
   const [ask,setAsk]=useState(false)
   const [draft, write] = useState('')
-  const [discovery,suggest]=useState<{key:string;filter:string;title:string;detail:string;connect:boolean;native:boolean;multiple:boolean;oauth:boolean;prompt:string;bot:string}>()
+  const [discovery,suggest]=useState<{requestId:string;key:string;filter:string;title:string;detail:string;connect:boolean;native:boolean;multiple:boolean;oauth:boolean;prompt:string;bot:string}>()
   const [group, team] = useState('')
   const goal = /^\/goal( |$)/.test(draft.trimStart())
   const longText=draft.length>12000
@@ -443,6 +444,23 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     refreshInterval: (data) => (data?.bots.some((b) => active(b.status)) ? 5000 : 30000),
   })
   const bots = roster.data?.bots || []
+  const observed = useRef(new Set<string>())
+  useEffect(()=>{
+    const desktop=getDesktopBridge()
+    if(!prefs.taskAlerts||!desktop?.notify){observed.current.clear();return}
+    const previous=observed.current
+    observed.current=new Set(bots.flatMap(b=>!b.hidden&&b.latest&&active(b.status)?[b.latest]:[]))
+    if(document.hasFocus())return
+    let disposed=false
+    for(const bot of bots){
+      if(bot.hidden||!bot.latest||!previous.has(bot.latest)||!['failed','done'].includes(bot.status||''))continue
+      void api<{show:boolean;review:boolean}>('/assistant/notifications/'+bot.latest,'POST',{}).then(res=>{
+        if(res.show&&!disposed&&!document.hasFocus())return desktop.notify('WTT Bot',res.review?
+          tr('有任务需要核实','A task needs review'):tr('后台任务已结束','Background task ended'))
+      }).catch(()=>{})
+    }
+    return ()=>{disposed=true}
+  },[roster.data,prefs.taskAlerts,api,tr])
   const rooms = useSWR<Room[]>(['bot-rooms', token], () => api('/rooms'))
   const primary=bots.find(item=>item.primary)?.id
   const id = selected || primary || bots.find(item=>!item.hidden)?.id || bots[0]?.id
@@ -718,8 +736,8 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
   }, [updateTimeline, updateRoster])
   const screenAttachment=refs.length===1&&attachment?.upload_id?{name:attachment.name,upload_id:attachment.upload_id}:undefined
   const voice=useBotVoice({bot:!room && roster.data?.paid ? id || '' : '',token,tr,api,input:composer,value:draft,microphone:prefs.microphone,
-    blocked:busy||!!live||reading||controlling,
-    callBlocked:!!quote||!!draft||!!refs.length||!!owner||execution!=='auto',
+    blocked:busy||reading||controlling,
+    callBlocked:!!live||!!quote||!!draft||!!refs.length||!!owner||!['auto','direct'].includes(execution),
     selection:screenAttachment,consumed:fileId=>setRefs(items=>items.filter(x=>x.upload_id!==fileId)),
     setValue:text=>{changeQuery();write(text)},refresh,fail,clearError:()=>warn(''),runs})
   useEffect(()=>{
@@ -1089,7 +1107,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
           if(!app){
             const multiple=installed.length>1
             suggest({key,native,filter:native?key:title,title,detail:native?'':multiple?key:installed[0]?.id||key,
-              connect,multiple,oauth:!!dir?.oauth?.includes(key),prompt:draft,bot:id})
+              connect,multiple,oauth:!!dir?.oauth?.includes(key),prompt:draft,bot:id,requestId:crypto.randomUUID()})
           }else if(connect){
             setMode('direct');write('@'+app+' ');requestAnimationFrame(()=>composer.current?.focus())
           }else{
@@ -1370,7 +1388,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
           {label:headings.routines,open:()=>open('routines')},
           {label:headings.settings,open:()=>open('settings')},
           {label:headings.new,open:()=>open('new')},
-        ]} visit={(bot,rid)=>{visitJob(bot,rid);requestAnimationFrame(()=>document.getElementById('bot-turn-'+rid)?.scrollIntoView({block:'center'}))}}/>}
+        ]} visit={(bot,rid,file)=>{visitJob(bot,rid,file);requestAnimationFrame(()=>document.getElementById('bot-turn-'+rid)?.scrollIntoView({block:'center'}))}}/>}
       <aside className={s.roster} data-open={drawer}>
         <header>
           <strong className={s.brand}><BotIcon size={17} /> WTT Bot</strong>
@@ -1458,11 +1476,11 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                 size={28}
                 status={voice.phase !== 'idle' ? voice.phase : last?.status}
                 ambient
-                title={labels[last?.steps.at(-1)?.name || '']}
+                title={last?stateLabel(last,labels):b.name}
               />
               <span>
                 <b>{b.name}</b>
-                <small aria-live="polite">{live ? browserState[last!.id]?.activity || stateLabel(last!,labels) : 'DeepSeek ' + (b.model === 'pro' ? 'Pro' : 'Flash')+' · High'}</small>
+                {live&&<small aria-live="polite">{browserState[last!.id]?.activity || stateLabel(last!,labels)}</small>}
               </span>
             </button>
           )}
@@ -1595,7 +1613,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                 <div className={s.reply}>
                   <button
                     className={s.avatar}
-                    title={stepLabel(r,r.steps.at(-1)?.name || r.status,labels)}
+                    title={r.outcome?stateLabel(r,labels):stepLabel(r,r.steps.at(-1)?.name || r.status,labels)}
                     onClick={() => open('steps', r)}
                   >
                     <Face index={b.avatar} status={r.status} size={34} motion={r.id === lastId} />
@@ -1605,6 +1623,9 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                       !(e.target as Element).closest('a,button,input,textarea'))
                       setAnswerMenu({rid:r.id,point:anchor(e)})
                   }}>
+                    {r.outcome && <button className={s.activity} data-active={false} onClick={()=>open('steps',r)}>
+                      {stateLabel(r,labels)}
+                    </button>}
                     {active(r.status) && (
                       <button className={s.activity} data-active={active(r.status)}
                         disabled={panel==='live' && active(r.status) && r.steps[0]?.name==='browser_agent'}
@@ -1710,7 +1731,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                             </button>
                           </div>
                         ) : (
-                          <small>{labels[r.steps.at(-1)?.name || r.status]}</small>
+                          <small>{r.outcome?stateLabel(r,labels):labels[r.steps.at(-1)?.name || r.status]}</small>
                         )}
                       </div>
                     )}
@@ -1743,7 +1764,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
             const target=bots.find(item=>item.id===tip.bot)
             if(!target)return null
             return <div className={s.tip} key={tip.key}>
-              <Star size={14}/><span><strong>{target.name}</strong> · {tip.kind==='schedule'?tr('经常重复，设为例行任务？','Make this a routine?'):tip.kind==='approval'?tr('等待确认','Awaiting approval'):tr('任务未完成','Task unfinished')}
+              <Star size={14}/><span><strong>{target.name}</strong> · {tip.kind==='schedule'?tr('经常重复，设为例行任务？','Make this a routine?'):tip.kind==='approval'?tr('等待确认','Awaiting approval'):tip.kind==='review'?labels.needs_review:tr('任务未完成','Task unfinished')}
                 <small>{tip.text}</small></span>
               <button onClick={()=>{
                 if(tip.kind!=='schedule')return visitJob(tip.bot,tip.run)
@@ -1852,7 +1873,22 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
               </div>}
               {uploads.bar}
               {discovery&&!panel&&!busy&&<div className={s.connectCard} role="group" aria-label={tr('应用连接','App connection')}>
-                {discovery.native?<AppCatalog only={discovery.key} api={api} token={token} tr={tr} use={attachApp}/>:
+                {discovery.native?<AppCatalog only={discovery.key} api={api} token={token} tr={tr} use={name=>{
+                  if(!discovery.connect&&name===discovery.key&&discovery.bot===id&&discovery.prompt===draft&&
+                    !room&&!quote&&!refs.length&&!live&&!notify&&!controlling&&!cli&&!ssh&&
+                    ['github','gmail','google-calendar','google-drive','microsoft-365','slack'].includes(name)){
+                    const request_id=discovery.requestId
+                    suggest(undefined)
+                    void act(async()=>{
+                      await api(root+'/send','POST',{prompt:'@'+name+' '+draft.trim(),mode:'direct',request_id})
+                      if(currentChat.current===id){
+                        write(value=>value===discovery.prompt?'':value)
+                        pin.current=true
+                      }
+                      void refresh()
+                    })
+                  }else attachApp(name)
+                }}/>:
                   <div className={s.appRow}>
                     <Brand id={discovery.key}><Plug size={18}/></Brand>
                     <span><b>{discovery.title}</b><small>{discovery.multiple?tr('选择已连接的账号','Choose an account'):
@@ -1939,6 +1975,10 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                       {execution!=='agent'&&execution!=='cloud'&&<button type="button" disabled={reading} title={tr('最多 20 个附件，原件保留 30 天','Up to 20 files, originals retained for 30 days')} onClick={() => {close();file.current?.click()}}>
                         <Paperclip size={15}/>{tr('添加附件','Attach file')}
                       </button>}
+                      {canBrowse&&getBotBridge()?.liveBrowser?.teach&&!live&&!owner&&<button type="button" onClick={()=>{close();open('live');teach(true)}}>
+                        <Globe2 size={15}/>{tr('教它做一项任务','Teach a task')}</button>}
+                      <details className={s.moreTools}>
+                        <summary>{tr('更多工具','More tools')}</summary>
                       {!live&&!busy&&!refs.length&&!draft.trim()&&!reading&&!['agent','cloud'].includes(execution)&&<>
                         <button type="button" onClick={()=>{close();if(sourceFile.current){
                           sourceFile.current.accept='.txt,.md,.srt,.vtt,.docx,.mp3,.wav,.m4a,.mp4,.webm';sourceFile.current.click()
@@ -1956,8 +1996,6 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                         <FileText size={15}/>{tr('个人知识库','Knowledge base')}
                       </button>}
                       <button type="button" onClick={() => {close();open('skills')}}><Bookmark size={15}/>{headings.skills}</button>
-                      {canBrowse&&getBotBridge()?.liveBrowser?.teach&&!live&&!owner&&<button type="button" onClick={()=>{close();open('live');teach(true)}}>
-                        <Globe2 size={15}/>{tr('教它做一项任务','Teach a task')}</button>}
                 {!live&&!(sandbox&&cli)&&<label  title={tr('本次任务通知','Task notification')}>
                   <Bell size={15}/>{tr('任务通知','Notify')}
                   <select aria-label={tr('本次任务通知','Task notification')} value={notify} onChange={e=>setNotify(e.target.value)}>
@@ -1968,6 +2006,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                         close();if(!draft.includes('https://'))write((draft.trim()?draft+' ':tr('浏览并总结 ','Open and summarize '))+'https://')
                         requestAnimationFrame(()=>composer.current?.focus())
                       }}><Globe2 size={15}/>{tr('浏览网页','Browse page')}</button>}
+                      </details>
                     </>}
                   </ActionMenu>
                 </span>
@@ -2476,7 +2515,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                         {r.prompt.slice(0, 80)}
                         <ChevronRight size={14} />
                       </button>
-                      <small>{labels[r.status]}</small>
+                      <small>{stateLabel(r,labels)}</small>
                       {r.action.result && <Markdown text={r.action.result} />}
                     </div>
                   ) : null,

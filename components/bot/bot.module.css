@@ -270,6 +270,15 @@
   text-align: left;
 }
 .app .menuContent button:hover:not(:disabled) { background: var(--hover); }
+.moreTools summary {
+  padding: 8px;
+  cursor: pointer;
+  border-radius: 5px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.moreTools summary:hover { background: var(--hover); color: var(--ink); }
+.moreTools[open] summary { border-bottom: 1px solid var(--line); }
 .app .menuContent label { display:flex; align-items:center; gap:8px; padding:6px 8px; font-size:13px; }
 .menuContent select { margin-inline-start:auto; color:inherit; background:var(--field); border:1px solid var(--line); border-radius:5px; max-width:112px; }
 .tip {display:flex; align-items:center; gap:9px; padding:10px 12px; border-top:1px solid var(--line); font-size:13px;}

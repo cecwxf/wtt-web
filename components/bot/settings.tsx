@@ -1167,6 +1167,8 @@ function General({tr,prefs:p,update,token}:Props){
       {device&&<Toggle label={tr('使用硬件加速','Use hardware acceleration')} value={device.acceleration} change={v=>void native('acceleration',v)}>
         {device.restart&&<small>{tr('重启后生效','Restart required')}</small>}</Toggle>}
       <Toggle label={tr('头像动画','Animate avatars')} value={p.motion} change={motion=>update({motion})}/>
+      {device&&<Toggle label={tr('后台任务结束通知 · 多设备只提醒一次','Background task alerts · once across devices')}
+        value={p.taskAlerts} change={taskAlerts=>update({taskAlerts})}/>}
     </Group>
   </>
 }

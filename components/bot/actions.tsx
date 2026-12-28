@@ -3,7 +3,7 @@ import {Check, ChevronDown, Copy, Ellipsis, Eye, EyeOff, FolderInput, FolderPlus
 import {active,clock,stages,type Summary,type Run,type Tr,type Api} from './model'
 import Face from './face'
 import {getDesktopBridge} from '@/lib/desktop'
-import {Search,Settings,Users,MessageSquare,X,Star} from 'lucide-react'
+import {Search,Settings,Users,MessageSquare,X,Star,FileText} from 'lucide-react'
 import s from './bot.module.css'
 
 type Point = {x:number;y:number}
@@ -149,10 +149,10 @@ export function AnswerActions({tr,run,point,close,reply,react,fail}:{tr:Tr;run:R
   </>
 }
 
-type Hit={bot_id:string; id:string; snippet:string; created:string}
+type Hit={bot_id:string; id:string; snippet:string; created:string;room?:string;file?:boolean;artifact?:boolean}
 export function BotSearch({bots,rooms,api,tr,close,pick,visit,commands}:{
   bots:Summary[];rooms:{id:string;name:string;open:()=>void}[];api:Api;tr:Tr;close:()=>void
-  pick:(id:string)=>void;visit:(bid:string,id:string)=>void;commands:{label:string;open:()=>void}[]
+  pick:(id:string)=>void;visit:(bid:string,id:string,file?:boolean)=>void;commands:{label:string;open:()=>void}[]
 }){
   const dialog=useRef<HTMLDialogElement>(null)
   const [filter,setFilter]=useState('')
@@ -179,7 +179,13 @@ export function BotSearch({bots,rooms,api,tr,close,pick,visit,commands}:{
       .map(b=>({icon:<Face index={b.avatar} size={30}/>,label:b.name,sub:b.section||'Bot',open:()=>pick(b.id)})),
     ...rooms.filter(r=>r.name.toLowerCase().includes(term)).map(r=>({icon:<Users/>,label:r.name,sub:tr('群聊','Group chat'),open:r.open})),
     ...commands.filter(c=>c.label.toLowerCase().includes(term)).map(c=>({...c,icon:<Settings/>,sub:tr('快捷入口','Shortcut')})),
-    ...(hits||[]).map(h=>({icon:<MessageSquare/>,label:h.snippet,sub:(bots.find(b=>b.id===h.bot_id)?.name||'Bot')+' · '+clock(h.created),open:()=>visit(h.bot_id,h.id)}))
+    ...(hits||[]).flatMap(h=>{
+      const room=rooms.find(r=>r.id===h.room)
+      if(h.room&&!room)return []
+      return [{icon:h.file?<FileText/>:room?<Users/>:<MessageSquare/>,label:h.snippet,
+        sub:(room?.name||bots.find(b=>b.id===h.bot_id)?.name||'Bot')+' · '+clock(h.created),
+        open:room?.open||(()=>visit(h.bot_id,h.id,h.artifact))}]
+    })
   ]
   const current=Math.min(cursor,items.length-1)
   function run(i:number){if(items[i]){close();items[i].open()}}
@@ -199,7 +205,7 @@ export function BotSearch({bots,rooms,api,tr,close,pick,visit,commands}:{
     <div className={s.searchField}>
       <Search size={18}/>
       <input type="search" className={s.search} maxLength={100} value={filter}
-        aria-label={tr('搜索','Search')} placeholder={tr('搜索 Bot、聊天、设置…','Search Bots, chats, settings…')}
+        aria-label={tr('搜索','Search')} placeholder={tr('搜索 Bot、聊天、文件和设置…','Search Bots, chats, files and settings…')}
         aria-controls="bot-results" aria-activedescendant={current<0?undefined:'bot-option-'+current}
         onChange={e=>{select(0);setHits(undefined);setFilter(e.target.value)}}/>
       <button className={s.icon} onClick={close} aria-label={tr('关闭','Close')}><X size={16}/></button>

@@ -27,6 +27,7 @@ export type Schedule = {
 }
 export type Routine = Schedule & { id: string; due: string | null; paused: boolean; error: string; key_active?: boolean; email_address?: string; notify?:'feishu'|'' }
 export type Run = {
+  outcome?:string
   updates?:import('./steering').Update[]
   id: string
   request_id?:string
@@ -222,6 +223,15 @@ export const stages = (tr: Tr): Record<string, string> => ({
   ssh:'SSH',shell:'Shell',
   waiting: tr('等待 Agent 回复', 'Waiting for Agent'),
   done: tr('已完成', 'Done'),
+  result_partial:tr('部分完成','Partially complete'),
+  result_incomplete:tr('执行未成功','Execution unsuccessful'),
+  result_review:tr('结果待核实','Check result'),
+  result_delivered:tr('已收到文件','Files received'),
+  result_artifact:tr('已生成文件','File generated'),
+  result_observed:tr('已回读画面','Screen observed'),
+  result_executed:tr('执行结束','Execution ended'),
+  needs_review:tr('结果需要核实','Result needs review'),
+  sandbox_reconnected:tr('云电脑已重新连接','Cloud computer reconnected'),
   failed: tr('未完成', 'Failed'),
   cancelled: tr('已停止', 'Stopped'),
   routine: tr('例行任务', 'Routine'),

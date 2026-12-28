@@ -5,10 +5,10 @@ export function appRequest(text:string):Input|undefined{
   if(text.length>1200||/^(?:[@/]|.*(?:不要|不用|取消|断开|解除|别用|don't|do not|disconnect))/i.test(text))return
   const q=text.trim().replace(/^(?:请帮我|请|帮我|please\s+)\s*/i,'').toLowerCase()
   const link=/^(?:连接|接入|启用应用|添加应用|connect\s+(?:to\s+)?|add\s+(?:the\s+)?)/.exec(q)
-  const use=/^(?:用|使用|通过|在|查询|搜索|查一下|use\s+|using\s+|search\s+|look up\s+)/.exec(q)
+  const use=/^(?:用|使用|通过|在|查询|搜索|查一下|查查|查看|看看|整理|汇总|总结|列出|检查|(?:use|using|search|look up|check|summarize|list|review)\s+)/.exec(q)
   const diagram=/^(?:画|绘制|生成|draw |create ).{0,48}(?:流程图|架构图|flowchart|diagram)/.test(q)
   if(!link&&!use&&!diagram)return
-  const name=q.slice((link||use)?.[0].length||0).trim().replace(/^(?:一下|我的|my\s+)\s*/,'')
+  const name=q.slice((link||use)?.[0].length||0).trim().replace(/^(?:(?:一下|我的|今天的?|明天的?|最近的?|my\s+)\s*)+/,'')
   if(!diagram&&!/^(?:[a-z0-9]|谷歌)/.test(name))return
   return {name,connect:!!link,diagram}
 }
