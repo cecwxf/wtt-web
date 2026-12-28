@@ -174,6 +174,9 @@ test('Chat explains provider restrictions and keeps the original prompt',async({
 
 test('Team Bot directory, pinned private thread, and revoked link', async ({page}, info) => {
   await prepare(page, false)
+  await page.addInitScript(()=>{
+    navigator.mediaDevices.getUserMedia=async()=>{throw new DOMException('No audio input','NotFoundError')}
+  })
   await page.setViewportSize({width:1100,height:740})
   const id='8ae52438-8924-4ca8-8862-ffb66cc14414'
   const share={id,name:'Launch',avatar:47,team:'Design',mine:true,topic:'design',instructions:'Check release plans and prepare the launch notes.'}
@@ -201,6 +204,9 @@ test('Team Bot directory, pinned private thread, and revoked link', async ({page
   await page.screenshot({path:info.outputPath('directory.png')})
   await page.getByRole('navigation').getByText('Launch').click()
   await expect(page).toHaveURL(/team_bot=/)
+  await click('Start voice input')
+  await expect(page.getByRole('alert').filter({hasText:'No microphone found'})).toBeVisible()
+  await expect(page.getByRole('button',{name:'Start voice input'})).toBeEnabled()
   await page.getByPlaceholder('Message Launch').fill('Is the release ready?')
   await click('Send')
   await expect(page.getByText('Ready to review.')).toBeVisible()

@@ -8,7 +8,7 @@ import Face,{FacePicker} from './face'
 import {Mic,Paperclip,Plug,Square} from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import {OnlineSpeech} from './online-speech'
+import {OnlineSpeech,microphoneError} from './online-speech'
 import {AppCatalog} from './apps'
 import {McpCard} from './mcp-card'
 import {Marketplace,type ConnectorDirectory} from './market'
@@ -302,6 +302,7 @@ function TeamThread({api,tr,token,share,apps,skills,modifiedEnter,enabled,connec
   const upload=useRef<HTMLInputElement>(null)
   const mic=useRef<OnlineSpeech|null>(null)
   const [phase,voice]=useState('')
+  const [speechError,voiceWarning]=useState('')
   const pick=(id:string)=>{if(market?.connect)type('');open(undefined);setProvider('mine:'+id);void refresh()}
   useEffect(()=>{
     if(!active)voice('')
@@ -309,9 +310,16 @@ function TeamThread({api,tr,token,share,apps,skills,modifiedEnter,enabled,connec
   },[active])
   function record(){
     if(mic.current){void mic.current.finish();return}
-    warn(false);voice('starting')
+    warn(false);voiceWarning('');voice('starting')
     const stop=()=>{mic.current?.cancel();mic.current=null;voice('')}
-    mic.current=new OnlineSpeech('team-'+share.id,token,text=>{stop();type(v=>v+text)},()=>{stop();warn(true)},voice)
+    mic.current=new OnlineSpeech('team-'+share.id,token,text=>{
+      stop()
+      if(text.trim())type(v=>[v.trimEnd(),text.trim()].filter(Boolean).join(' ').slice(0,cloud?12000:16000))
+      else voiceWarning(tr('没听到语音，请重试。','No speech detected. Try again.'))
+    },error=>{
+      stop()
+      voiceWarning(microphoneError(error,tr)||tr('语音识别未完成，请重试。','Transcription failed. Try again.'))
+    },voice)
     void mic.current.start()
   }
   async function extract(doc:File){
@@ -416,13 +424,19 @@ function TeamThread({api,tr,token,share,apps,skills,modifiedEnter,enabled,connec
         <button title={tr('添加附件','Attach file')} disabled={busy||!!provider} onClick={()=>upload.current?.click()}><Paperclip size={17}/></button>
         <button title={tr('连接应用','Connect apps')} disabled={busy||!!file} onClick={()=>open({filter:'',detail:'',title:''})}><Plug size={17}/></button>
       </>}
-      <span className={s.voice}>{phase==='listening'?tr('聆听中','Listening'):phase?tr('语音识别中','Transcribing'):''}</span>
-      <button title={tr('语音输入 · Cloudflare Whisper','Dictate · Cloudflare Whisper')} aria-pressed={!!phase}
-        disabled={busy||!!phase&&phase!=='listening'} onClick={record}><Mic size={17}/></button>
+      <span className={s.voice} role={phase?'status':undefined}>{phase==='listening'?tr('聆听中','Listening'):
+        phase==='starting'?tr('正在连接麦克风','Connecting microphone'):phase?tr('语音识别中','Transcribing'):''}</span>
+      {(phase==='starting'||phase==='recognizing')&&<button aria-label={tr('取消语音输入','Cancel dictation')} onClick={()=>{
+        mic.current?.cancel();mic.current=null;voice('')
+      }}><X size={16}/></button>}
+      <button title={tr('语音输入 · Cloudflare Whisper','Dictate · Cloudflare Whisper')}
+        aria-label={phase==='listening'?tr('结束录音','Finish recording'):tr('开始语音输入','Start voice input')} aria-pressed={!!phase}
+        disabled={busy||!!phase&&phase!=='listening'} onClick={record}>{phase==='listening'?<Square size={14}/>:<Mic size={17}/>}</button>
       {last?.status==='pending'?<button aria-label={tr('停止','Stop')} disabled={busy} onClick={()=>void decide(last,'cancel')}><Square size={14}/></button>:
       <button aria-label={tr('发送','Send')} disabled={busy||!!phase||!draft.trim()||!!provider&&!apps.includes(provider)||cloud&&!enabled} onClick={send}><ArrowUp size={18}/></button>}
     </div></div>
     {error&&<p role="alert">{tr('请求失败，请重试','Request failed. Try again.')}</p>}
+    {speechError&&<p role="alert">{speechError}</p>}
   </div>
 }
 const appTitle=(id:string)=>({github:'GitHub',slack:'Slack',linear:'Linear',notion:'Notion','google-drive':'Google Drive','google-calendar':'Google Calendar'} as Record<string,string>)[id]||id
@@ -576,7 +590,8 @@ function Channel({api,tr,share,item,refresh}:{api:Api;tr:Tr;share:Shared;item:No
       {connected?(share.mine?tr('断开群聊','Disconnect channel'):tr('解除绑定','Unlink')):tr('连接','Connect')}</button>:
       <small>{tr('服务暂未启用','Not configured')}</small>}
   </Row>
-    {command&&<><p>{tr('在目标频道发送，10 分钟内有效。群内可能看到团队知识。','Send in the channel within 10 minutes. Team knowledge may be visible there.')}</p>
+    {command&&<><p>{tr('在目标频道发送，10 分钟内有效。Bot 会自动回复到该频道，群内可见回复和引用的团队知识。',
+      'Send in the channel within 10 minutes. Replies and referenced team knowledge will be visible in that channel.')}</p>
       <code style={{overflowWrap:'anywhere'}}>{command}</code></>}
     {error&&<p role="alert">{tr('连接操作失败','Connection failed')}</p>}
   </Group>

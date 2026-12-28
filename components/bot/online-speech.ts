@@ -1,5 +1,20 @@
 import { CLIENT_WTT_API_BASE } from '@/lib/api/base-url'
 import { workletSource } from '@/lib/speech/runtime'
+import type { Tr } from './model'
+
+export function microphoneError(error:unknown,tr:Tr){
+  const name=error instanceof Error?error.name:''
+  if(name==='NotFoundError'||name==='DevicesNotFoundError')
+    return tr('找不到麦克风。请连接麦克风；使用远程桌面时，请开启麦克风共享后重新连接。',
+      'No microphone found. Connect a microphone or enable microphone sharing and reconnect to Remote Desktop.')
+  if(name==='NotAllowedError'||name==='PermissionDeniedError')
+    return tr('麦克风权限被拒绝，请在系统或浏览器设置中允许访问。',
+      'Microphone access was denied. Allow it in system or browser settings.')
+  if(name==='NotReadableError'||name==='AbortError')
+    return tr('麦克风无法使用，请检查设备是否已断开或被占用。',
+      'The microphone is unavailable. Check whether it is disconnected or in use.')
+  return ''
+}
 
 // One utterance, including a short lead-in. No recordings on disk or silent uploads.
 export class OnlineSpeech {
