@@ -8,7 +8,8 @@ import {LocalMcp} from './local-mcp'
 import {Brand,keywords,suggested} from './brand'
 
 type Listing={title:string;category:string;url:string;transport:string;source:string}
-type Installed=Pick<Listing,'title'|'url'|'transport'>&{id:string;provider:string;tools:string[];connected:boolean;interactive?:boolean;updated:string}
+type AuthStatus='start'|'waiting'|'cancelled'|'failed'|'discovery_failed'|'expired'
+type Installed=Pick<Listing,'title'|'url'|'transport'>&{id:string;provider:string;tools:string[];connected:boolean;interactive?:boolean;updated:string;authStatus?:AuthStatus|null}
 export type ConnectorDirectory={directory:Record<string,Listing>;installed:Installed[];oauth:string[]}
 type Props={api:Api;tr:Tr;token:string;draft?:string;pick:(id:string)=>void;insert?:(prompt:string)=>void;template?:()=>void;mention?:string;close?:()=>void;children?:(section:string,query:string)=>ReactNode}
 const colors=['#007e80','#3165bd','#ae422e','#975129','#2b7251','#98528c','#565ab3']
@@ -26,12 +27,19 @@ export function Marketplace({api,tr,token,pick,insert,template,mention,close,chi
   const [mode,transport]=useState('http'),[error,fail]=useState(''),[busy,wait]=useState(false)
   const [link,oauth]=useState('')
   const [waiting,track]=useState<{name:string;provider:string;updated?:string}>()
+  const authLabel:Record<AuthStatus,string>={
+    start:tr('等待打开浏览器','Waiting for browser'),waiting:tr('等待浏览器授权','Waiting for authorization'),
+    cancelled:tr('已取消授权','Authorization cancelled'),expired:tr('授权已过期','Authorization expired'),
+    failed:tr('授权失败，请重试','Authorization failed. Try again.'),
+    discovery_failed:tr('未能加载工具，请重新授权','Could not load tools. Reconnect to try again.')}
   const {data,error:unavailable,mutate}=useSWR<ConnectorDirectory>(['bot-connectors',token],()=>api('/connectors'),{
     refreshInterval:link?4000:0,shouldRetryOnError:false})
   const skills=useSWR<{id:string;prompt:string}[]>(compact?null:['bot-skills',token],()=>api('/skills'))
   const directory=data?.directory||{},installed=data?.installed||[]
   const app=directory[detail],custom=detail==='custom'
   const chosen=installed.find(x=>x.id===detail)
+  const active=installed.find(x=>x.provider===waiting?.provider&&x.title===waiting.name)
+  const pending=active?.authStatus==='start'||active?.authStatus==='waiting'
   const query=(mention??filter).toLowerCase().trim()
   const matches=(v:string)=>v.toLowerCase().includes(query)
   const mine=installed.filter(x=>matches(x.title+' '+x.provider+' '+keywords(x.provider)+' '+x.tools.join(' ')))
@@ -47,17 +55,18 @@ export function Marketplace({api,tr,token,pick,insert,template,mention,close,chi
     return ()=>d.close()
   },[])
   useEffect(()=>{
-    if(!link)return
-    const ready=data?.installed.find(x=>x.connected&&x.provider===waiting?.provider&&x.title===waiting.name&&x.updated!==waiting.updated)
-    if(ready){oauth('');select(ready.id);track(undefined);return}
-  },[data,link,waiting])
+    if(!link||busy||!active)return
+    if((active.connected&&active.updated!==waiting?.updated)||(active.authStatus&&!pending)){
+      oauth('');select(active.id);track(undefined)
+    }
+  },[active,busy,link,waiting,pending])
   useEffect(()=>{
     if(!link)return
-    const t=setTimeout(()=>oauth(''),180000)
+    const t=setTimeout(()=>{oauth('');track(undefined);void mutate()},610000)
     return ()=>clearTimeout(t)
-  },[link])
+  },[link,mutate])
   function view(next:string){
-    select(next);label(directory[next]?.title||'');fail('');oauth('');setURL('');transport('http')
+    select(next);label(directory[next]?.title||'');fail('');oauth('');track(undefined);setURL('');transport('http')
   }
   async function install(reconnect?:Installed){
     wait(true);fail('')
@@ -67,7 +76,7 @@ export function Marketplace({api,tr,token,pick,insert,template,mention,close,chi
       if(r.url){
         const u=new URL(r.url)
         if(u.origin!=='https://www.waxbyte.com'||u.pathname!=='/bot/apps/mcp-'+provider+'/start')throw Error('Invalid authorization URL')
-        track({name:reconnect?.title||title,updated:reconnect?.updated,provider})
+        track({name:reconnect?.title||title.trim(),updated:reconnect?.updated,provider})
         oauth(r.url);window.open(r.url,'_blank','noopener,noreferrer')
       }
       await mutate()
@@ -82,7 +91,7 @@ export function Marketplace({api,tr,token,pick,insert,template,mention,close,chi
   const owned=(app?installed.filter(x=>x.provider===detail):chosen?[chosen]:[])
   function row(x:Installed){
     return <button type="button" key={x.id} onClick={()=>compact?pick(x.id):view(x.id)}>
-      <Brand id={x.provider}><Plug size={18}/></Brand><span><b>{x.title}</b><small>{x.connected?x.tools.length+tr(' 个工具',' tools'):tr('尚未授权','Needs auth')}</small></span>
+      <Brand id={x.provider}><Plug size={18}/></Brand><span><b>{x.title}</b><small>{x.connected?x.tools.length+tr(' 个工具',' tools'):x.authStatus?authLabel[x.authStatus]:tr('尚未授权','Needs auth')}</small></span>
       {x.connected?<Check size={14}/>:<ChevronRight size={14}/>}</button>
   }
   if(compact)return <div className={s.compact}>{mine.filter(x=>x.connected).map(row)}</div>
@@ -130,23 +139,25 @@ export function Marketplace({api,tr,token,pick,insert,template,mention,close,chi
           {owned.map(x=><div key={x.id} className={s.account}>
             <b>{x.title}</b><small>{x.transport.toUpperCase()} · {x.url}</small>
             {x.interactive&&<small>{tr('支持交互式卡片','Interactive cards')}</small>}
+            {x.authStatus&&<small role="status">{authLabel[x.authStatus]}{x.connected&&tr(' · 保留原连接',' · Previous connection kept')}</small>}
             {x.connected?<><div className={s.tools}>{x.tools.map(t=><code key={t}>{t}</code>)}</div>
               <button className={s.dark} disabled={busy} onClick={()=>pick(x.id)}>{tr('在对话中使用','Use in chat')}<ArrowUpRight size={15}/></button></>:
-              <small>{tr('需要授权','Needs authorization')}</small>}
+              !x.authStatus&&<small>{tr('需要授权','Needs authorization')}</small>}
             {data?.oauth.includes(x.provider)&&<button disabled={busy} onClick={()=>install(x)}>{tr('重新授权','Reconnect')}</button>}
             <button disabled={busy} onClick={()=>void remove(x.id)}><Unplug size={14}/>{tr('移除连接','Remove connection')}</button>
           </div>)}
           {(app||custom)&&<>
             <label>{tr('连接名称','Connection name')}<input value={title} maxLength={50} onChange={e=>label(e.target.value)}/></label>
+            {installed.some(x=>x.title===title.trim())&&<small>{tr('名称已使用，请为其他账号换一个名称','Name in use. Choose a different name for another account.')}</small>}
             {custom&&<>
               <label>{tr('传输方式','Transport')}<select value={mode} onChange={e=>transport(e.target.value)}>
                 <option value="http">Streamable HTTP</option><option value="sse">SSE</option></select></label>
               <label>{tr('服务地址','Server URL')}<input type="url" placeholder="https://example.com/mcp" value={address} onChange={e=>setURL(e.target.value)}/></label>
             </>}
-            <button className={s.dark} disabled={busy||!title.trim()||custom&&!address.startsWith('https://')||owned.some(x=>x.connected&&x.title===title)}
+            <button className={s.dark} disabled={busy||!title.trim()||custom&&!address.startsWith('https://')||installed.some(x=>x.title===title.trim())}
               onClick={()=>install()}>{busy?<LoaderCircle size={16}/>:data?.oauth.includes(detail)?tr('在浏览器中授权','Authorize in browser'):tr('连接并获取工具','Connect and discover tools')}</button>
           </>}
-          {link&&<a href={link} target="_blank" rel="noreferrer">{tr('继续在浏览器中授权','Continue in browser')} <ExternalLink size={15}/></a>}
+          {link&&active?.authStatus!=='waiting'&&<a href={link} target="_blank" rel="noreferrer">{tr('继续在浏览器中授权','Continue in browser')} <ExternalLink size={15}/></a>}
           {error&&<p role="alert">{error}</p>}
         </div>:<>
           {(section==='installed'||section==='all')&&!!mine.length&&<div className={s.shelf}><b>{tabs.installed}</b><div className={s.grid}>{mine.map(row)}</div></div>}
