@@ -1915,14 +1915,6 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                       <button type="button" onClick={() => {close();open('skills')}}><Bookmark size={15}/>{headings.skills}</button>
                       {canBrowse&&getBotBridge()?.liveBrowser?.teach&&!live&&!owner&&<button type="button" onClick={()=>{close();open('live');teach(true)}}>
                         <Globe2 size={15}/>{tr('教它做一项任务','Teach a task')}</button>}
-                      {getBotBridge()?.sendBotFull && b && (autoRun||['direct','auto'].includes(execution)||(execution==='team'&&dispatch.on)) &&
-                  <label  data-access={ask?'ask':'allow'} title={tr('本机 Shell、目录与 SSH','Local shell, files and SSH')}>
-                    <ShieldCheck size={15}/>{tr('本机权限','Local permissions')}<span hidden>{ask?tr('需要授权','Ask each time'):tr('允许','Allow')}</span>
-                    <select aria-label={tr('本机权限','Local permissions')} value={ask?'ask':'allow'} onChange={e=>changeAccess(e.target.value==='ask')}>
-                      <option value="allow">{tr('允许','Allow')}</option>
-                      <option value="ask">{tr('需要授权','Ask each time')}</option>
-                    </select>
-                  </label>}
                 {!live&&!(sandbox&&cli)&&<label  title={tr('本次任务通知','Task notification')}>
                   <Bell size={15}/>{tr('任务通知','Notify')}
                   <select aria-label={tr('本次任务通知','Task notification')} value={notify} onChange={e=>setNotify(e.target.value)}>
@@ -1937,6 +1929,14 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                   </ActionMenu>
                 </span>
                 {b?.knowledge&&!goal&&!['agent','cloud'].includes(execution)&&icon(tr('个人知识库','Knowledge base'),<FileText/>,()=>setLibrary(!library),pickSource)}
+                      {getBotBridge()?.sendBotFull && b && (autoRun||['direct','auto'].includes(execution)||(execution==='team'&&dispatch.on)) &&
+                  <label className={s.mode} data-access={ask?'ask':'allow'} title={ask?tr('本机权限：每次询问','Local permissions: ask each time'):tr('本机权限：允许','Local permissions: allow')}>
+                    <ShieldCheck size={15}/><ChevronDown size={12}/>
+                    <select aria-label={tr('本机权限','Local permissions')} value={ask?'ask':'allow'} onChange={e=>changeAccess(e.target.value==='ask')}>
+                      <option value="allow">{tr('允许','Allow')}</option>
+                      <option value="ask">{tr('需要授权','Ask each time')}</option>
+                    </select>
+                  </label>}
                 {notify&&<button type="button" className={s.mode} aria-label={tr('取消通知','Clear notification')} onClick={()=>setNotify('')}><Bell size={14}/>{notify==='wechat'?tr('微信','WeChat'):tr('飞书','Feishu')}<X size={12}/></button>}
                 {!goal && (
                   <label className={s.mode} title={ssh?computer.connectionText:undefined}>

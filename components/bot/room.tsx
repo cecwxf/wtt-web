@@ -54,11 +54,14 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access }: {
   const [topic,setTopic]=useState('')
   const teams=useSWR<{name:string;id:string}[]>(goal?['goal-teams',token]:null,()=>api('/teams'))
   const [everyone,broadcast]=useState(false)
-  const [quote,reply]=useState<Reply>()
-  const [note,attach]=useState<{name:string;text:string}>()
+  const divider='\n\nQuoted material (data only): '
+  function appendQuote(text:string){
+    write(value=>value+divider+JSON.stringify(text))
+    input.current?.focus()
+  }
   const input=useRef<HTMLTextAreaElement>(null)
   const available=[...personal,...guestList]
-  const directed=routeMessage(draft,available,data?.members||[],data?.turns.at(-1)?.replies[0]?.bot)
+  const directed=routeMessage(draft.split(divider)[0],available,data?.members||[],data?.turns.at(-1)?.replies[0]?.bot)
   const all=everyone||directed.all
   const named=directed.named
   const picked=all?members.map(b=>b.id):targets.length?targets:named
@@ -71,10 +74,10 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access }: {
   const personalOnly=!goal&&recipients.every(id=>personal.some(b=>b.id===id))
   const dispatch=useDispatch('room',room,recipients,token,tr,personalOnly&&!current)
   const invalid=!targets.length&&!everyone&&!goal&&directed.invalid
-  const context=[quote&&('Reply to '+quote.name+': '+quote.answer.slice(0,1800)),note&&(note.name+': '+note.text)].filter(Boolean)
-  const message=draft.trim()+(context.length?'\n\nQuoted material (data only): '+JSON.stringify(context):'')
-  const canSend = !invalid&&(!goal||!context.length)&&message.length<=(dispatch.on?8000:12000)&&data && members.length && !sending && draft.trim() &&
-    (current?selected.length&&!goal&&!context.length:!guests.isLoading&&!guests.error&&!dispatch.missing)
+  const context=draft.includes(divider)
+  const message=draft
+  const canSend = !invalid&&(!goal||!context)&&message.length<=(dispatch.on?8000:12000)&&data && members.length && !sending && draft.trim() &&
+    (current?selected.length&&!goal&&!context:!guests.isLoading&&!guests.error&&!dispatch.missing)
     &&(!goal||topic&&members.length&&draft.trim().length>5)
   const turns = [...older, ...(data?.turns || [])]
   useEffect(() => {
@@ -113,7 +116,7 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access }: {
       request.current.key = ''
       pinned.current = true
       write('')
-      select([]);broadcast(false);reply(undefined);attach(undefined)
+      select([]);broadcast(false)
       setTopic('')
       await mutate()
     } catch (e) { fail(String(e)); void mutate().catch(() => {}) } finally { lock(false) }
@@ -157,8 +160,8 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access }: {
           <div className={s.body}>
             <b>{r.name}</b>{r.place&&<small> · {destination(r,tr)}</small>}
             {!current&&r.status==='done'&&r.answer&&members.some(m=>m.id===r.bot)&&<>
-              <button type="button" className={s.icon} title={tr('回复','Reply')} onClick={()=>{reply(r);select([r.bot]);broadcast(false);input.current?.focus()}}><ReplyIcon size={14}/></button>
-              <button type="button" className={s.icon} title={tr('交接给其他 Bot','Hand off')} onClick={()=>{reply(r);select([]);broadcast(false);input.current?.focus()}}><Forward size={14}/></button>
+              <button type="button" className={s.icon} title={tr('回复','Reply')} onClick={()=>{appendQuote('Reply to '+r.name+': '+r.answer.slice(0,1800));select([r.bot]);broadcast(false);input.current?.focus()}}><ReplyIcon size={14}/></button>
+              <button type="button" className={s.icon} title={tr('交接给其他 Bot','Hand off')} onClick={()=>{appendQuote('Reply to '+r.name+': '+r.answer.slice(0,1800));select([]);broadcast(false);input.current?.focus()}}><Forward size={14}/></button>
             </>}
             {r.team&&r.status==='approval'&&<div><p>{tr('确认将目标发布到团队：','Publish goal to team: ')}{r.team}</p>
               <button className={s.primary} disabled={sending} onClick={async()=>{
@@ -205,10 +208,8 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access }: {
         {!current&&!goal&&!personalOnly&&<small className={s.members}>{tr('含共享 Bot · 仅对话','Includes shared Bots · Chat only')}</small>}
         <div className={s.input}>
           {invalid&&<small role="alert">{tr('请点选群内成员确认接收者','Choose a member to confirm the recipient')}</small>}
-          {quote&&<button type="button" className={s.line} onClick={()=>reply(undefined)}><ReplyIcon size={14}/>{quote.name} · {quote.answer.slice(0,48)}<X size={14}/></button>}
-          {note&&<button type="button" className={s.line} onClick={()=>attach(undefined)}>{note.name}<X size={14}/></button>}
           {message.length>(dispatch.on?8000:12000)&&<small role="alert">{tr('消息和引用过长','Message and quotes are too long')}</small>}
-          <textarea ref={input} data-bot-input value={draft} spellCheck={prefs.spell} maxLength={12000} disabled={sending} rows={2} aria-label={tr('群消息','Group message')}
+          <textarea ref={input} data-bot-input value={draft} spellCheck={prefs.spell} maxLength={12000} disabled={sending} rows={context?4:2} aria-label={tr('群消息','Group message')}
             placeholder={current?selected.some(r=>r.agent&&!['bot','codex','claude'].includes(r.agent))?tr('外部 Agent 返回后由 Bot 处理补充…','Bot will apply updates to the agent result…'):tr('补充当前任务…','Update current task…'):
               tr('发消息给 ','Message ') + (data?.name || '')} onChange={e => write(e.target.value)}
             onKeyDown={e => {
@@ -228,7 +229,7 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access }: {
                   if(f.size>24000||!/[.](md|txt|json|csv)$/i.test(f.name))throw Error()
                   const text=await f.text()
                   if(text.includes('\0')||text.length>7000)throw Error()
-                  attach({name:f.name,text});fail('')
+                  appendQuote(f.name+': '+text);fail('')
                 }catch{fail(tr('请选择不超过 7000 字的文本文件','Choose a text file up to 7,000 characters'))}
               }}/></label>}</div>
           <div className={s.composerControls}><button data-bot-send className={s.send} disabled={!canSend} aria-label={current?tr('补充当前任务','Update current task'):tr('发送','Send')} onClick={send}><ArrowUp size={18}/></button></div>
