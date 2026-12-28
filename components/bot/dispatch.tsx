@@ -13,11 +13,8 @@ export function destination(d:{place?:string;agent?:string},tr:Tr){
 }
 
 export function useDispatch(kind:'room'|'team',target:string,ids:string[],token:string,tr:Tr,eligible=true){
-  const [enabled,toggle]=useState(true)
   const [,refresh]=useState(0)
-  const available=!!getBotBridge()?.sendBotDispatch
-  const on=available&&enabled&&eligible
-  useEffect(()=>{toggle(true)},[target,token])
+  const on=eligible&&!!getBotBridge()?.sendBotDispatch
   useEffect(()=>{
     if(!on)return
     const sync=()=>refresh(v=>v+1)
@@ -42,23 +39,16 @@ export function useDispatch(kind:'room'|'team',target:string,ids:string[],token:
       throw Error(tr('请发送 8000 字以内的纯文本任务','Send plain text up to 8,000 characters'))
     await bridge.sendBotDispatch(target,token,{prompt,request_id,kind,destinations:entries})
   }
-  return {on,available,entries,kind,target,toggle,send,missing,ssh}
+  return {on,entries,kind,target,send,missing,ssh}
 }
 
 export function DispatchBar({state,bots,tr,disabled,access}:{
   state:ReturnType<typeof useDispatch>;bots:Summary[];tr:Tr;disabled:boolean
   access?:{ask:boolean;change:(ask:boolean)=>void}
 }){
-  if(!state.available)return null
-  return <div className={s.members} data-dispatch-kind={state.on?state.kind:undefined} data-dispatch-target={state.target}>
-    <label title={tr('本机指当前发送消息的电脑。每个 Bot 的电脑和 Agent 可在设置中更改。','Local means this computer. Change each Bot’s computer and agent in Settings.')}>
-      <select aria-label={tr('执行位置','Execution target')} value={state.on?'assigned':'chat'} disabled={disabled}
-        onChange={e=>state.toggle(e.target.value==='assigned')}>
-        <option value="assigned">{tr('各自的电脑','Assigned computers')}</option>
-        <option value="chat">{state.kind==='room'?tr('仅对话','Chat only'):tr('不指定电脑','No assigned computers')}</option>
-      </select>
-    </label>
-    {state.on&&access&&<label data-access={access.ask?'ask':'allow'}>
+  if(!state.on||!state.entries.length)return null
+  return <div className={s.members} data-dispatch-kind={state.kind} data-dispatch-target={state.target}>
+    {access&&<label data-access={access.ask?'ask':'allow'}>
       <select disabled={disabled} aria-label={tr('本机权限','Local permissions')} value={access.ask?'ask':'allow'}
         onChange={e=>access.change(e.target.value==='ask')}>
         <option value="allow">{tr('允许','Allow')}</option><option value="ask">{tr('需要授权','Ask each time')}</option>
@@ -69,8 +59,10 @@ export function DispatchBar({state,bots,tr,disabled,access}:{
       const host=d.remoteId?state.ssh.data?.[d.bot]:null
       return <span key={d.bot} className={s.dispatch} data-dispatch-bot={d.bot}
         data-place={d.place} data-agent={d.agent} data-remote-id={d.remoteId}>
-        <Icon size={13}/>{bots.find(b=>b.id===d.bot)?.name} · {destination(d,tr)}
-        {d.place==='remote'&&(host?' · '+host.host+':'+host.port:state.ssh.isLoading?'…':tr(' · 请配置 SSH',' · Set up SSH'))}
+        <Icon size={13}/>{bots.find(b=>b.id===d.bot)?.name} · {host
+          ? <><span title={host.host+':'+host.port}>{host.host}</span> · {isAdapter(d.agent)?adapters[d.agent]:'WTT Bot'}</>
+          : destination(d,tr)}
+        {d.place==='remote'&&!host&&(state.ssh.isLoading?'…':tr(' · 请配置 SSH',' · Set up SSH'))}
       </span>
     })}
   </div>
