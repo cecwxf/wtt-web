@@ -50,6 +50,9 @@
 .group p {padding:14px 0;color:var(--quiet)}
 .group p[role=alert] {color:#dc5151}
 .teamNav{display:flex;flex-wrap:wrap;gap:4px;padding:16px 0}
+.teamInput{flex:1;min-width:120px;padding:8px;border:1px solid var(--line);border-radius:8px}
+.teamScreen{display:block;width:100%;aspect-ratio:1024/720;background-size:100% 100%;cursor:crosshair}
+.teamScreen:disabled{cursor:default}
 .teamNav button,.textFile{padding:7px 10px;border-radius:8px;color:var(--quiet);cursor:pointer}
 .teamNav button[aria-pressed=true],.teamNav button:hover,.textFile:hover{background:var(--select);color:var(--ink)}
 .note{padding:14px 0 4px;overflow-wrap:anywhere}

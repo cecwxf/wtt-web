@@ -416,8 +416,8 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
         method,
         cache: 'no-store',
         keepalive:path.endsWith('/calls'),
-        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
+        headers: { Authorization: 'Bearer ' + token, ...(body instanceof FormData?{}:{'Content-Type':'application/json'}) },
+        body: body instanceof FormData?body:JSON.stringify(body),
       })
       const json = await res.json()
       if(!res.ok && json.detail==='No active Cloud Agent sandbox')
