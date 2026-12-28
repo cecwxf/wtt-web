@@ -87,14 +87,15 @@ function Connections({api,tr,token,panel,account}:Props){
 
 type Target={id:string;name:string}
 function Invitations({tr,api,token,bot,panel}:Props){
-  const {data,error,mutate}=useSWR<{teams:Target[];pending:(Target&{expires:string})[]}>(['bot-invites',token],()=>api('/invitations'))
+  const [sent,show]=useState<{team:string;code:string;expires:string;pendingId?:string}>()
+  const {data,error,mutate}=useSWR<{teams:Target[];pending:(Target&{expires:string})[]}>(['bot-invites',token],()=>api('/invitations'),
+    {refreshInterval:sent?30000:0,refreshWhenHidden:false})
   const directory=useSWR(['bot-invite-agents',token],()=>api<{agents:Target[]}>('/directory'))
   const [creating,showCreate]=useState(false)
   const [name,rename]=useState('')
   const [creator,setCreator]=useState('')
   const [revoking,confirmRevoke]=useState('')
   const [team,choose]=useState('')
-  const [sent,show]=useState<{team:string;code:string;expires:string}>()
   const [code,enter]=useState('')
   const [preview,view]=useState<{name:string;agents:Target[]}>()
   const [agent,select]=useState('')
@@ -104,6 +105,11 @@ function Invitations({tr,api,token,bot,panel}:Props){
   const target=data?.teams.find(t=>t.id===team)||data?.teams[0]
   const agents=directory.data?.agents||[]
   const owner=agents.find(a=>a.id===creator)||agents[0]
+  useEffect(()=>{
+    if(!sent?.pendingId||!data||data.pending.some(i=>i.id===sent.pendingId))return
+    show(undefined)
+    tell(tr('邀请码已使用、撤销或过期','Invitation used, revoked or expired'))
+  },[sent,data,tr])
   useEffect(()=>{
     if(!sent)return
     const ms=Date.parse(sent.expires)-Date.now()
@@ -132,9 +138,16 @@ function Invitations({tr,api,token,bot,panel}:Props){
       else if(action==='join'){
         view(undefined);enter('');tell(tr('已加入团队：','Joined team: ')+preview?.name)
       }else{
-        if(action==='create'&&id)show({team:id,code:result.code,expires:result.expires})
-        else {confirmRevoke('');show(undefined);tell(tr('已撤销邀请','Invitation revoked'))}
-        await mutate()
+        if(action==='create'&&id){
+          const updated=await mutate()
+          const match=updated?.pending.find(i=>i.name===target?.name&&i.expires===result.expires)
+          show({team:id,code:result.code,expires:result.expires,pendingId:match?.id})
+        }else{
+          confirmRevoke('')
+          if(!sent?.pendingId||sent.pendingId===id)show(undefined)
+          tell(tr('已撤销邀请','Invitation revoked'))
+          await mutate()
+        }
       }
     }catch(e){
       const message=e instanceof Error?e.message:''
