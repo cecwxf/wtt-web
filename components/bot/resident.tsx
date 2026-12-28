@@ -214,6 +214,9 @@ export default function Resident({bot,initial,token,tr,refresh}:{bot:string;init
   }
   return <div className={s.root}>
     {error&&<p role="alert">{({
+      'Choose distinct open apps':tr('请重新选择不同的已打开应用。','Select distinct open apps again.'),
+      'Invalid demonstration':tr('示范步骤无效，请刷新控件并检查输入。','Check the steps and refresh controls.'),
+      'Cancelled':tr('已取消','Cancelled'),
       'Original task required':tr('指令与保存时不一致。','The original task does not match.'),
       'Resume or discard the checkpoint first':tr('请先恢复或丢弃此断点。','Resume or discard the checkpoint first.'),
       'Check the last action before continuing':tr('上一步包含未确认的内容，不能保存断点。','Cannot checkpoint an unconfirmed step.')
@@ -281,7 +284,8 @@ export default function Resident({bot,initial,token,tr,refresh}:{bot:string;init
           {t.updates.slice().reverse().map(u=><div key={u.at}><small>{new Date(u.at).toLocaleTimeString()}</small>{u.answer}</div>)}
         </details>}
       </div>}
-      {t.error&&<p>{({
+      {t.error&&<p role="alert">{/Accessibility required$/.test(t.error)?
+        t.error.replace(/Accessibility required$/,tr('请在系统设置的隐私与安全性中允许 WTT Bot 控制此应用，并打开一个标准窗口后重试。','Allow WTT Bot to control this app in Privacy & Security. Open a standard window and retry.')):({
         'Window changed':tr('原窗口不再可用。请返回原窗口后重新检查。','Return to the original window and recheck.'),
         'Show exactly one application window':tr('请只保留一个可见的目标窗口。','Show exactly one target window.'),
         'Visual site unavailable':tr('未能打开指定的 HTTPS 应用。','Unable to open the HTTPS app.'),

@@ -34,6 +34,34 @@ async function prepare(page: Page, dark: boolean, extraBot?: string) {
   })
 }
 
+for(const [label,filename,pattern] of [
+  ['Meeting notes','minutes.vtt',/meeting notes/i],['Draft email reply','sample.eml',/draft a reply/i],
+] as const)test(label+' stages an editable message without sending it',async({page})=>{
+  await prepare(page,false)
+  let sends=0
+  page.on('request',r=>{if(r.method()==='POST'&&r.url().includes('/runs'))sends++})
+  await page.route('**/bot/'+bot+'/uploads**',r=>{
+    const path=new URL(r.request().url()).pathname
+    const json=path.endsWith('/uploads')?{id:'sample',chunk:1024,kind:'document'}:
+      path.endsWith('/finish')?{readable:true}:{offset:r.request().postDataBuffer()?.length}
+    return r.fulfill({json})
+  })
+  await page.goto('/bot')
+  const menu=page.getByRole('button',{name:'Composer actions'})
+  const composer=page.locator('[data-bot-input]')
+  for(const cancel of [true,false]){
+    await menu.click()
+    const pick=page.waitForEvent('filechooser')
+    await page.getByRole('button',{name:label,exact:true}).click()
+    await (await pick).setFiles(cancel?[]:[{name:filename,mimeType:'text/plain',buffer:Buffer.from('Demo meeting')}])
+    if(cancel)await expect(composer).toHaveValue('')
+  }
+  await expect(composer).toHaveValue(pattern)
+  await expect(page.locator('[data-bot-send]')).toBeEnabled()
+  await composer.fill('Revised notes')
+  expect(sends).toBe(0)
+})
+
 test('GitHub results keep a following Chinese status outside the link',async({page})=>{
   await prepare(page,false)
   const url='https://github.com/microsoft/vscode/issues/253137'
