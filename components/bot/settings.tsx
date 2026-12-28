@@ -289,7 +289,7 @@ function CloudComputer({api,token,bot,tr,paid}:Props){
 }
 
 export type Shared={id:string;name:string;avatar:number;team:string;instructions:string;mine:boolean;topic:string;bot?:string;pinned?:boolean|null;scope?:Audience['scope'];revision?:string}
-type TeamTurn={id:string;prompt:string;answer:string;status:string;created:string;updates?:Update[];cloud?:boolean;steps?:string[];cards?:string[];approval?:{text:string;call:string}}
+type TeamTurn={id:string;prompt:string;answer:string;status:string;stage?:string;created:string;updates?:Update[];cloud?:boolean;steps?:string[];cards?:string[];approval?:{text:string;call:string}}
 function TeamThread({api,tr,token,share,apps,skills,modifiedEnter,enabled,connectors,refresh,active}:{api:Api;tr:Tr;token:string;share:Shared;apps:string[];skills:TeamData['entries'];modifiedEnter:boolean;enabled:boolean;connectors:NonNullable<TeamData['connectors']>;refresh:()=>Promise<unknown>;active:boolean}){
   const path='/shared/'+share.id+'/messages'
   const steer=useSteer(api)
@@ -405,6 +405,7 @@ function TeamThread({api,tr,token,share,apps,skills,modifiedEnter,enabled,connec
         <div className={s.teamAnswer}><Face index={share.avatar} size={26} status={m.status==='pending'?'thinking':m.status}/>
           <div className={shell.markdown}>
             {m.status==='pending'&&<small role="status">{m.approval?tr('等待批准','Waiting for approval'):
+              m.stage==='deferred'?tr('等待云电脑空闲','Waiting for cloud capacity'):
               m.cloud?tr('正在云电脑执行','Running in cloud'):m.steps?.includes('app_search')?tr('整理应用结果','Reviewing results'):
               m.steps?.includes('team_search')?tr('检索团队知识','Searching team knowledge'):tr('思考中…','Thinking…')}</small>}
             {m.approval&&<><pre>{m.approval.text}</pre><div className={s.actions}>
@@ -429,7 +430,7 @@ function TeamThread({api,tr,token,share,apps,skills,modifiedEnter,enabled,connec
     {!steering&&(enabled||cloud)&&<Choice label={tr('执行方式','Run on')} disabled={busy} value={cloud?'cloud':'chat'}
       items={[[ 'chat',tr('对话','Chat')],['cloud',tr('创建者的云电脑','Creator’s cloud computer')]]}
       change={v=>{runCloud(v==='cloud');select('');setProvider('');attach(undefined)}}/>}
-    {cloud&&<p>{enabled?tr('/work 中的文件对这个 Bot 的所有成员可见。','Files in /work are shared with all members of this Bot.'):tr('已停用，请切换到对话。','Disabled. Switch to chat.')}</p>}
+    {cloud&&<p>{enabled?tr('本次任务独享临时目录，结束后清理。','Private temporary files are cleared after this task.'):tr('已停用，请切换到对话。','Disabled. Switch to chat.')}</p>}
     {!steering&&!cloud&&(skills.length>0||skill)&&<Choice label="Skill" disabled={busy} value={skill}
       items={[[ '',tr('不使用','None')],...skills.map(e=>[e.id,e.body.slice(0,48)] as [string,string])]} change={select}/>}
     {!steering&&!cloud&&!file&&(apps.length>0||provider)&&<Choice label={tr('本次查询','Search with')} disabled={busy} value={provider}
@@ -645,7 +646,7 @@ function TeamChannels({api,tr,share,data,refresh}:{api:Api;tr:Tr;share:Shared;da
   }
   return <Group name={tr('团队访问','Team access')}>
     <Toggle label={tr('使用我的云电脑','Use my cloud computer')} value={!!data.cloud} change={on=>void change(on?'enable':'disable')}>
-      <small className={s.effective}>{tr('成员可运行命令并共享本 Bot 的 /work，消耗你的云资源。','Members can run commands and share this Bot’s /work using your cloud resources.')}</small>
+      <small className={s.effective}>{tr('使用你的云电脑。每个任务独立运行，临时文件不共享。','Uses your cloud computer. Each task has private temporary files.')}</small>
     </Toggle>
     <div className={s.actions}><span>{data.feishu?tr('飞书群已连接','Feishu group connected'):tr('飞书群','Feishu group')}</span>
       {data.feishu?<button disabled={busy} onClick={()=>change('unlink')}>{tr('断开','Disconnect')}</button>:

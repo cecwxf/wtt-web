@@ -604,7 +604,8 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
   })
   const live = active(last?.status)
   const steering=live&&!controlling
-  const reviewingResult=last?.action.selected_cli||last?.action.cloud_cli||last?.action.consult
+  const liveCli=last?.steps.some(s=>['local_agent','cloud_agent'].includes(s.name)&&['codex','claude'].includes(s.adapter||''))
+  const reviewingResult=!liveCli&&(last?.action.selected_cli||last?.action.cloud_cli||last?.action.consult)
   const uploads=useUploads(root,token,api,tr,refs,setRefs,warn,!!b&&!room&&!busy&&!controlling&&!goal&&!['agent','cloud'].includes(execution))
   const reading=uploads.reading
   const [selecting,setSelecting]=useState(false)
