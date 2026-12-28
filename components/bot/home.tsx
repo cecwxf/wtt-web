@@ -268,7 +268,7 @@ export default function BotHome({standalone=false}:{standalone?:boolean}={}) {
   const { data: session, status } = useSession()
   const [native, setNative] = useState('')
   const { locale } = useI18n()
-  const tr: Tr = (zh, en) => (locale === 'en' ? en : zh)
+  const tr: Tr = useCallback((zh, en) => (locale === 'en' ? en : zh),[locale])
   useEffect(() => {
     if (location.pathname !== '/mobile/feed') return
     const sync = () => setNative(localStorage.getItem('__WTT_NATIVE_ACCESS_TOKEN__') || '')
@@ -303,7 +303,7 @@ export default function BotHome({standalone=false}:{standalone?:boolean}={}) {
 function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; standalone:boolean }) {
   const {prefs,update,dark}=usePreferences()
   const language=prefs.language==='system'?(navigator.language.startsWith('zh')?'zh':'en'):prefs.language
-  const tr:Tr=language==='wtt'?inherited:(zh,en)=>language==='en'?en:zh
+  const tr:Tr=useCallback((zh,en)=>language==='wtt'?inherited(zh,en):language==='en'?en:zh,[language,inherited])
   const [preferences,display]=useState<Section>()
   function configure(section:Section='general'){
     menu(false)
@@ -1017,9 +1017,10 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
       // Native policy remains authoritative, including changes after this check.
       if(local&&desktop&&bridge?.botRules&&(ssh||cli)&&!draft.trimStart().startsWith('/')){
         const rules=await bridge.botRules(id)
-        if(ssh&&rules.remote==='deny')
+        const caps=(await api<{rules:Record<string,string>}[]>('/'+id+'/device-rules?device='+desktop))[0]?.rules
+        if(ssh&&(rules.remote==='deny'||caps?.remote==='deny'))
           throw Error(tr('设置 → 权限已禁止 SSH，消息未发送。','SSH is blocked in Settings → Permissions. Message not sent.'))
-        if(cli&&rules.agent==='deny')
+        if(cli&&(rules.agent==='deny'||caps?.agent==='deny'))
           throw Error(tr('设置 → 权限已禁止调用 Agent，消息未发送。','Agent calls are blocked in Settings → Permissions. Message not sent.'))
       }
       const body={
