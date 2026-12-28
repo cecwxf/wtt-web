@@ -10,6 +10,7 @@ import { TemplatePanel } from './template'
 import { Originals, Thumb, UploadLibrary, useUploads, type Reference } from './attachments'
 import {APP_MENTION,AppCatalog} from './apps'
 import {Marketplace,type ConnectorDirectory} from './market'
+import {McpCard} from './mcp-card'
 import BotWelcome from './welcome'
 import { ToolApprovalPanel } from '@/components/ui/tool-approval-panel'
 import MemoryPanel from './memory'
@@ -1460,6 +1461,8 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                         <ChevronRight size={13} />
                       </button>
                     )}
+                    {r.steps.map(step=>step.card&&<McpCard key={step.card} api={api} token={token} tr={tr}
+                      path={root+'/cards/'+step.card} compose={value=>{write(draft?draft+'\n'+value:value);composer.current?.focus()}}/>)}
                     {resumed.has(r.id) ? <small>{labels.dsh_checkpoint}</small> : r.status === 'failed' ? (
                       <div className={s.row}>
                         {r.action.computer ? tr('本机任务未完成，已验证 ','Computer task incomplete. Verified steps: ')+r.steps.filter(s=>s.name==='computer_verified').length : labels[r.answer] || labels.failed}
@@ -1956,7 +1959,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
               }}/>}
             {panel==='template' && <TemplatePanel key={incoming || id} tr={tr} api={api} source={info} incoming={incoming}
               refresh={refresh} finish={async next=>{await updateRoster();choose(next)}}/>}
-            {panel==='apps' && <Marketplace api={api} tr={tr} token={token} pick={attachApp} close={()=>open(null)}
+            {panel==='apps' && <Marketplace api={api} tr={tr} token={token} draft={draftText} pick={attachApp} close={()=>open(null)}
               insert={prompt=>{open(null);setMode('direct');write(prompt);requestAnimationFrame(()=>composer.current?.focus())}}
               template={b?()=>open('template'):undefined}>
               {(category,query)=><AppCatalog api={api} tr={tr} token={token} use={attachApp} category={category} mention={query}>

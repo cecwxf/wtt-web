@@ -4,6 +4,7 @@ import useSWR from 'swr'
 import type {Api,Tr} from './model'
 import s from './bot.module.css'
 import {Marketplace} from './market'
+import {Brand,keywords} from './brand'
 
 const catalog = {
   notion: ['Notion', '搜索页面', 'Page search', BookOpen],
@@ -53,7 +54,7 @@ export function AppCatalog({api,tr,token,use,mention,manage,children,category}:{
   const query=(mention??filter).trim().toLowerCase()
   const items=data?.filter(a=>catalog[a.id]&&(!category||category==='all'||(category==='installed'?a.connected:
     (['gmail','slack','microsoft-365'].includes(a.id)?'communication':a.id==='github'?'dev':'work')===category))&&
-    (a.id.includes(query)||catalog[a.id].slice(0,3).some(x=>typeof x==='string'&&x.toLowerCase().includes(query))))
+    (a.id.includes(query)||keywords(a.id).includes(query)||catalog[a.id].slice(0,3).some(x=>typeof x==='string'&&x.toLowerCase().includes(query))))
     .sort((a,b)=>Number(b.connected)-Number(a.connected)||Number(b.available!==false)-Number(a.available!==false))
   return <div className={s.catalog}>
     {mention===undefined&&!category&&<label><Search size={15}/><input type="search" placeholder={tr('搜索应用','Search apps')}
@@ -64,7 +65,7 @@ export function AppCatalog({api,tr,token,use,mention,manage,children,category}:{
       const [name,zh,en,Icon]=catalog[a.id]
       return <div key={a.id}>
         <div className={s.appRow}>
-          <Icon size={18}/>
+          <Brand id={a.id}><Icon size={18}/></Brand>
           <span><b>{name}</b><small>{tr(zh,en)}</small></span>
           {a.connected&&<Check size={14} aria-label={tr('已连接','Connected')}/>}
           {a.available===false?<small>{a.id==='gmail'||a.id.startsWith('google-')?

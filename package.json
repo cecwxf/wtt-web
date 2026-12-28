@@ -59,6 +59,7 @@
     "rehype-raw": "^7.0.0",
     "remark-gfm": "^4.0.1",
     "remark-math": "^6.0.0",
+    "simple-icons": "16.42.0",
     "swr": "^2.4.1"
   },
   "devDependencies": {

@@ -200,7 +200,7 @@ export interface DesktopRuntimeState {
 
 export type NativeControl={pid:number;id:number;name:string;kind:string;label:string;checked?:boolean;value:string}
 export type BotDeviceSettings = {version:string;tray:boolean;login?:boolean;acceleration:boolean;restart:boolean;shortcut:string;point?:boolean;pointKey?:string;updates?:boolean;pending?:string;awayUpdates?:boolean;updateState?:'checking'|'downloading'|'failed'|'blocked'|'current'|'rollback'|'invalid'|'ready'}
-interface WttDesktopBridge {
+export interface WttDesktopBridge {
   botVault?:(lang:string)=>Promise<void>
   botUpdate?:(op:'auto'|'check'|'install',token:string)=>Promise<string>
   botReady?:()=>void
@@ -220,6 +220,9 @@ interface WttDesktopBridge {
   visualWorkspace?:boolean
   resident?: <T>(bot:string,op:string,args?:unknown)=>Promise<T>
   botDevice?:()=>Promise<string|null>
+  botMcp?:(op:'list'|'pick'|'save'|'remove'|'test',entry?:{name:string;command:string;args:string[];enabled:boolean})=>Promise<{
+    entries:{name:string;command:string;args:string[];enabled:boolean}[];legacy:string[];file?:string;tools?:string[]
+  }>
   botAdapters?:()=>Promise<string[]>
   botRemote?:(bot:string,op:'setup'|'detect'|'status'|'probe')=>Promise<{id:string;host:string;username:string;port:number;adapters?:string[];monitor?:boolean;state?:'online'|'offline'|'authorization'|'runtime'}|null>
   recoverBotTask?:(bot:string,token:string,run:string)=>Promise<string|undefined>
@@ -310,7 +313,7 @@ declare global {
     wttDesktop?: WttDesktopBridge;
     wttBotWindow?: {open:(id:string)=>Promise<void>; selectBot?:(id:string)=>Promise<void>} &
       Partial<Pick<WttDesktopBridge,'botVault'|'botUpdate'|'botReady'|'onBotUpdate'|'botRegion'|'botPreferences'|'botRules'|'onBotPreferences'|'openBotWindow'|'synthesizeSpeech'|'botDevice'|'sshCommands'|'localDsh'|'revokeBotAccess'|
-        'botAdapters'|'botRemote'|'sendBotFull'|'sendBotDispatch'|'recoverBotTask'|'onBotAccess'|'stopBotTool'|'reviewBotTool'|'liveBrowser'|'platform'>>
+        'botAdapters'|'botMcp'|'botRemote'|'sendBotFull'|'sendBotDispatch'|'recoverBotTask'|'onBotAccess'|'stopBotTool'|'reviewBotTool'|'liveBrowser'|'platform'>>
   }
 }
 
