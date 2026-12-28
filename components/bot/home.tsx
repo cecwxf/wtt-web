@@ -1637,6 +1637,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                       r.status==='done' && <div className={s.localAnswer}>{localResults[r.id] || tr('浏览完成，结果仅在当次窗口显示。','Finished. Results were shown in the original window only.')}</div>
                     ) : r.artifact?.name ? (
                       <>
+                      {r.action.coordinated && r.status==='done' && r.answer && <Markdown text={r.answer} />}
                       {(r.action.cloud || r.steps[0]?.name==='browser_agent') && <div className={s.localAnswer}>{r.answer}</div>}
                       <button className={s.file} onClick={() => open('file', r)}>
                         <FileText size={20} />

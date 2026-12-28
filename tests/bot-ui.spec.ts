@@ -67,13 +67,15 @@ test('auto team shows handoff history and the final worker',async({page})=>{
   await page.route('**/bot/'+bot,route=>route.fulfill({json:{
     profile:{id:bot,name:'Atlas',avatar:0,model:'flash',updated:stamp},more:false,routines:[],
     runs:[{id:'run',status:'done',created:stamp,updated:stamp,steps:[],prompt:'Check the numbers',
-      answer:'42',artifact:{},tokens:12,action:{coordinated:true,phase:'done',
+      answer:'Verified total: 42',artifact:{name:'report.md',content:'Verified total: 42'},tokens:12,action:{coordinated:true,phase:'done',
         crew:['Alpha','Beta','Gamma'].map(name=>({id:name,name})),
         tasks:[{member:2,task:'Calculate',after:[],status:'done',child:'result',
           handoffs:[{from:0,child:'one',reason:'timeout'},{from:1,child:'two',reason:'no_evidence'}]}]}}]
   }}))
   await page.goto('/bot')
   const card=page.locator('details').filter({hasText:'Auto team'})
+  await expect(page.getByText('Verified total: 42',{exact:true})).toBeVisible()
+  await expect(page.getByRole('button',{name:'report.md'})).toBeVisible()
   await card.locator('summary').click()
   await expect(card.getByText('Alpha (Timed out) → Beta')).toBeVisible()
   await expect(card.getByText('Beta (Missing execution receipt) → Gamma')).toBeVisible()
