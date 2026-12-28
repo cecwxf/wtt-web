@@ -62,6 +62,23 @@ for(const [label,filename,pattern] of [
   expect(sends).toBe(0)
 })
 
+test('auto team shows handoff history and the final worker',async({page})=>{
+  await prepare(page,false)
+  await page.route('**/bot/'+bot,route=>route.fulfill({json:{
+    profile:{id:bot,name:'Atlas',avatar:0,model:'flash',updated:stamp},more:false,routines:[],
+    runs:[{id:'run',status:'done',created:stamp,updated:stamp,steps:[],prompt:'Check the numbers',
+      answer:'42',artifact:{},tokens:12,action:{coordinated:true,phase:'done',
+        crew:['Alpha','Beta','Gamma'].map(name=>({id:name,name})),
+        tasks:[{member:2,task:'Calculate',after:[],status:'done',child:'result',
+          handoffs:[{from:0,child:'one',reason:'timeout'},{from:1,child:'two',reason:'no_evidence'}]}]}}]
+  }}))
+  await page.goto('/bot')
+  const card=page.locator('details').filter({hasText:'Auto team'})
+  await card.locator('summary').click()
+  await expect(card.getByText('Alpha (Timed out) → Beta')).toBeVisible()
+  await expect(card.getByText('Beta (Missing execution receipt) → Gamma')).toBeVisible()
+})
+
 test('GitHub results keep a following Chinese status outside the link',async({page})=>{
   await prepare(page,false)
   const url='https://github.com/microsoft/vscode/issues/253137'

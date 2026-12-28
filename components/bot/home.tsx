@@ -167,7 +167,7 @@ function stateLabel(run: Run, labels: Record<string, string>) {
   const step = run.steps.at(-1)
   if(remoteTurn(run)&&run.status==='waiting')return labels['remote_'+run.action.remote_state]||labels.remote_running
   if(active(run.status)&&run.action.crew) return labels[run.action.phase==='planning'?'team_plan':
-    run.action.phase==='working'?'team_work':run.action.phase==='synthesis'?'team_summary':'team_check']
+    run.action.phase==='replanning'?'team_replan':run.action.phase==='working'?'team_work':run.action.phase==='synthesis'?'team_summary':'team_check']
   if(active(run.status)&&run.action.computer)return labels[step?.name||'']||'Computer Use'
   if (active(run.status) && run.action.cloud) return labels.cloud_browser+' · '+(labels[step?.name||'']||labels[run.status])
   if (active(run.status) && run.action.sandbox) return labels.sandbox+' · '+(labels[step?.name||'']||labels[run.status])
@@ -1182,7 +1182,8 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
         const {members}=await api<{members:string[]}>(root+'/match-workers','POST',{
           prompt:draft,candidates:peers.map(x=>x.id)})
         await api(root+'/send','POST',members.length?{request_id:body.request_id,prompt:draft,
-          mode:'team',members,coordinated:true}:body)
+          mode:'team',members,coordinated:true,
+          backups:Object.fromEntries(peers.filter(p=>!members.includes(p.id)).map(p=>[p.id,members]))}:body)
       }else if(execution==='team'&&dispatch.on){
         await dispatch.send(draft,body.request_id)
       }else if(sandbox&&cli){
@@ -1559,6 +1560,9 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                       <span>{i+1}. {r.action.crew![t.member].name} · {r.action.crew![t.member].place&&destination(r.action.crew![t.member],tr)+' · '}{labels[t.status]||t.status}
                         {t.retried&&' · '+tr('已重试','Retried')}
                         {t.after.length?' · '+tr('依赖 ','After ')+t.after.map(n=>n+1).join(', '):''}</span>
+                      {t.handoffs?.map((h,j)=><span key={h.child}>
+                        {r.action.crew![h.from].name} ({labels[h.reason]||tr('未完成','Failed')}) → {r.action.crew![t.handoffs?.[j+1]?.from??t.member].name}
+                      </span>)}
                       {t.task}
                       {!!t.evidence?.length&&<span>{t.evidence.map(url=>{try{return new URL(url).hostname}catch{return ''}}).join(' · ')}</span>}
                     </button>)}

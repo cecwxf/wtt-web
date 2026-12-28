@@ -62,7 +62,8 @@ export type Run = {
     goal_calls?:{step_id:string|null;role:string;status:string}[]
     dispatch?:{place:string;agent:string}
     crew?:{id:string;name:string;place?:string;agent?:string}[]
-    tasks?:{member:number;task:string;after:number[];status:string;retried?:boolean;tokens?:number;spent?:number;child?:string;evidence?:string[]}[]
+    tasks?:{member:number;task:string;after:number[];status:string;retried?:boolean;tokens?:number;spent?:number;child?:string;evidence?:string[];
+      handoffs?:{from:number;child:string;reason:string}[]}[]
     phase?:string
     samples?:number
     completed?:number
@@ -112,7 +113,9 @@ export const stages = (tr: Tr): Record<string, string> => ({
   calculate:tr('计算','Calculate'),documents:tr('成果文件','Bot reports'),
   team_plan:tr('拆分任务','Planning'),team_work:tr('执行分工','Working'),team_assigned:tr('已分派','Assigned'),
   participants:tr('请检查主 Bot、主动建议和协作者','Check primary Bot, suggestions and collaborators'),
-  team_retry:tr('重新分配','Reassigned'),team_summary:tr('汇总成果','Combining'),team_check:tr('复核成果','Reviewing'),
+  team_retry:tr('重试中','Retrying'),team_summary:tr('汇总成果','Combining'),team_check:tr('复核成果','Reviewing'),
+  team_replan:tr('重新规划','Replanning'),replanning:tr('正在寻找替补','Finding a replacement'),
+  team_handoff:tr('已转交','Reassigned'),no_evidence:tr('缺少执行回执','Missing execution receipt'),
   blocked:tr('前置任务未完成','Dependency failed'),
   team_failed:tr('协作未完成','Team incomplete'),
   budget:tr('这次任务触发了当时的执行上限，不影响新对话。','This task reached its previous execution limit. New chats are unaffected.'),
