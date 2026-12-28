@@ -2,6 +2,7 @@ import {useEffect,useRef,useState,type ReactNode} from 'react'
 import useSWR from 'swr'
 import {ArrowLeft,Bot,ChartNoAxesColumn,Check,ChevronDown,ChevronRight,Copy,Monitor,Settings,ShieldCheck,UserRound,Users,Vault,X} from 'lucide-react'
 import {getBotBridge,getDesktopBridge,type BotDeviceSettings} from '@/lib/desktop'
+import {wttApi} from '@/lib/api/wtt-client'
 import type {SettingsPage} from '@/components/ui/wtt-settings-modal'
 import Face from './face'
 import type {Api,Profile,Summary,Tr} from './model'
@@ -30,9 +31,9 @@ function Toggle({label,value,change,children}:{label:string;value:boolean;change
   return <Row label={<>{label}{children}</>}><button type="button" className={s.toggle} role="switch"
     aria-label={label} aria-checked={value} onClick={()=>change(!value)}/></Row>
 }
-function Choice<T extends string>({label,value,change,items}:{label:string;value:T;change:(next:T)=>void;items:[T,string][]}){
-  return <Row label={label}><div className={s.select}>
-    <select aria-label={label} value={value} onChange={e=>change(e.target.value as T)}>
+function Choice<T extends string>({label,value,change,items,disabled,detail}:{label:string;value:T;change:(next:T)=>void;items:[T,string][];disabled?:boolean;detail?:string}){
+  return <Row label={<>{label}{detail&&<small className={s.effective}>{detail}</small>}</>}><div className={s.select}>
+    <select aria-label={label} value={value} disabled={disabled} onChange={e=>change(e.target.value as T)}>
       {items.map(([id,title])=><option key={id} value={id}>{title}</option>)}
     </select><ChevronDown size={15}/>
   </div></Row>
@@ -87,8 +88,13 @@ function Connections({api,tr,token,panel,account}:Props){
 type Target={id:string;name:string}
 function Invitations({tr,api,token,bot,panel}:Props){
   const {data,error,mutate}=useSWR<{teams:Target[];pending:(Target&{expires:string})[]}>(['bot-invites',token],()=>api('/invitations'))
+  const directory=useSWR(['bot-invite-agents',token],()=>api<{agents:Target[]}>('/directory'))
+  const [creating,showCreate]=useState(false)
+  const [name,rename]=useState('')
+  const [creator,setCreator]=useState('')
+  const [revoking,confirmRevoke]=useState('')
   const [team,choose]=useState('')
-  const [sent,show]=useState('')
+  const [sent,show]=useState<{team:string;code:string;expires:string}>()
   const [code,enter]=useState('')
   const [preview,view]=useState<{name:string;agents:Target[]}>()
   const [agent,select]=useState('')
@@ -96,34 +102,72 @@ function Invitations({tr,api,token,bot,panel}:Props){
   const [msg,tell]=useState('')
   const [copied,copy]=useState(false)
   const target=data?.teams.find(t=>t.id===team)||data?.teams[0]
+  const agents=directory.data?.agents||[]
+  const owner=agents.find(a=>a.id===creator)||agents[0]
+  useEffect(()=>{
+    if(!sent)return
+    const ms=Date.parse(sent.expires)-Date.now()
+    const timer=setTimeout(()=>{show(undefined);void mutate()},Math.max(0,ms))
+    return ()=>clearTimeout(timer)
+  },[sent,mutate])
+  async function create(){
+    if(busy||!name.trim()||!owner)return
+    wait(true);tell('')
+    try{
+      const result=await wttApi.createTopic({name:name.trim(),description:'',creator_agent_id:owner.id,
+        type:'collaborative',visibility:'private',join_method:'invite_only'},token)
+      choose(result.id);rename('');showCreate(false);show(undefined)
+      tell(tr('已创建私有团队','Private team created'))
+      await mutate()
+    }catch{tell(tr('创建失败，请刷新团队列表后重试','Could not create team. Refresh the list before retrying.'))}
+    finally{wait(false)}
+  }
   async function act(action:string,id?:string){
     if(busy)return
     wait(true);tell('');copy(false)
     try{
-      const result=await api<{name:string;agents:Target[];code:string;id:string}>('/invitations','POST',{action,id,agent,code:code.trim()})
+      const result=await api<{name:string;agents:Target[];code:string;id:string;expires:string}>('/invitations','POST',
+        action==='preview'||action==='join'?{action,agent,code:code.trim()}:{action,id})
       if(action==='preview'){view(result);select(result.agents[0]?.id||'')}
       else if(action==='join'){
-        view(undefined);enter('');tell(tr('已加入团队','Joined the team'))
+        view(undefined);enter('');tell(tr('已加入团队：','Joined team: ')+preview?.name)
       }else{
-        show(result.code||'')
-        void mutate()
+        if(action==='create'&&id)show({team:id,code:result.code,expires:result.expires})
+        else {confirmRevoke('');show(undefined);tell(tr('已撤销邀请','Invitation revoked'))}
+        await mutate()
       }
-    }catch(e){tell(e instanceof Error?e.message:tr('请重试','Try again'))}
+    }catch(e){
+      const message=e instanceof Error?e.message:''
+      if(/Invalid, expired or own|Team no longer/.test(message)){
+        view(undefined);tell(tr('邀请码无效、已过期或由自己创建','Invalid, expired or self-issued invitation'))
+      }else tell(message==='Already a member'?tr('所选 Agent 已在团队中','This agent is already a member'):message||tr('请重试','Try again'))
+    }
     finally{wait(false)}
   }
   return <>
     <Group name={tr('邀请加入我的团队','Invite to my team')}>
+      {creating?<><Row label={tr('团队名称','Team name')}><input className={s.code} disabled={busy}
+        aria-label={tr('团队名称','Team name')} value={name} maxLength={100} onChange={e=>rename(e.target.value)}/></Row>
+        {owner&&<Choice label={tr('创建者','Creator')} disabled={busy} value={owner.id} items={agents.map(a=>[a.id,a.name])} change={setCreator}/>}
+        <div className={s.actions}><button disabled={busy} onClick={()=>showCreate(false)}>{tr('取消','Cancel')}</button>
+          <button disabled={busy||!name.trim()||!owner} onClick={()=>void create()}>{tr('创建私有团队','Create private team')}</button></div></>:
+        directory.error?<LinkRow label={tr('重新获取 Agent','Reload agents')} go={()=>void directory.mutate()}/>:
+        owner?<LinkRow label={tr('新建私有团队','New private team')} go={()=>{if(!busy){showCreate(true);tell('')}}}/>:
+        directory.data&&<p>{tr('此账号没有可用的 Agent','No available agent on this account')}</p>}
       {error?<LinkRow label={tr('加载失败，重试','Retry')} go={()=>void mutate()}/>:!data?<p>{tr('加载中…','Loading…')}</p>:
-        target?<><Choice label={tr('团队或群聊','Team or group')} value={target.id} items={data.teams.map(t=>[t.id,t.name])}
-          change={v=>{choose(v);show('');copy(false)}}/>
+        target?<><Choice label={tr('团队或群聊','Team or group')} disabled={busy} value={target.id} items={data.teams.map(t=>[t.id,t.name])}
+          change={v=>{choose(v);show(undefined);copy(false)}}/>
           <LinkRow label={tr('生成一次性邀请码','Create one-time invitation')} detail={tr('24 小时有效','24 hours')} go={()=>void act('create',target.id)}/>
         </>:<p>{tr('暂无自己创建的 WTT 团队或群聊','No WTT teams or groups owned by you')}</p>}
-      {sent&&<Row label={tr('邀请码','Code')}><input className={s.code} readOnly value={sent} onFocus={e=>e.target.select()}/>
-        <button type="button" aria-label={tr('复制邀请码','Copy code')} onClick={()=>void navigator.clipboard.writeText(sent).then(()=>copy(true)).catch(()=>tell(tr('请手动复制','Copy manually')))}>
+      {sent&&sent.team===target?.id&&<Row label={tr('邀请码','Code')}><input className={s.code} readOnly value={sent.code} onFocus={e=>e.target.select()}/>
+        <button type="button" aria-label={tr('复制邀请码','Copy code')} onClick={()=>void navigator.clipboard.writeText(sent.code).then(()=>copy(true)).catch(()=>tell(tr('请手动复制','Copy manually')))}>
           {copied?<Check size={16}/>:<Copy size={16}/>}</button></Row>}
     </Group>
     {!!data?.pending.length&&<Group name={tr('待接受','Pending')}>{data.pending.map(i=>
-      <LinkRow key={i.id} label={i.name} detail={new Date(i.expires).toLocaleString()+' · '+tr('撤销','Revoke')} go={()=>void act('revoke',i.id)}/>
+      revoking===i.id?<div key={i.id} className={s.actions}><span>{i.name}</span>
+        <button disabled={busy} onClick={()=>confirmRevoke('')}>{tr('取消','Cancel')}</button>
+        <button disabled={busy} onClick={()=>void act('revoke',i.id)}>{tr('确认撤销','Confirm revocation')}</button></div>:
+      <LinkRow key={i.id} label={i.name} detail={new Date(i.expires).toLocaleString()+' · '+tr('撤销','Revoke')} go={()=>confirmRevoke(i.id)}/>
     )}</Group>}
     <Group name={tr('加入团队','Join a team')}>
       <Row label={tr('邀请码','Code')}><input className={s.code} maxLength={100} autoComplete="off" spellCheck={false}
@@ -216,7 +260,7 @@ function CloudComputer({api,token,bot,tr,paid}:Props){
   </Group>
 }
 
-function ToolRules({bot,tr}:{bot:Profile;tr:Tr}){
+function ToolRules({bot,tr,ask}:{bot:Profile;tr:Tr;ask:boolean}){
   const get=getBotBridge()?.botRules
   const [policy,setPolicy]=useState<Record<string,string>>()
   const [error,warn]=useState(false)
@@ -238,7 +282,8 @@ function ToolRules({bot,tr}:{bot:Profile;tr:Tr}){
       ['read',tr('文件读取与搜索','Read and search')],['write',tr('文件写入与合并','Write and merge')],
       ['command',tr('Shell 与后台进程','Shell and jobs')],['remote','SSH'],
       ['agent',tr('本机 Agent','Local agents')],['mcp','MCP'],
-    ].map(([key,label])=><Choice key={key} label={label} value={policy[key]||'inherit'}
+    ].map(([key,label])=><Choice key={key} label={label} disabled={busy} value={policy[key]||'inherit'}
+      detail={!policy[key]||policy[key]==='inherit'?(ask?tr('当前询问','Currently ask'):tr('当前允许','Currently allow')):undefined}
       items={([['inherit',tr('跟随本机执行','Use local mode')],['ask',tr('始终询问','Always ask')],
         ['deny',tr('禁止','Block')],...(key==='read'?[['allow',tr('无需询问','Allow reads')]]:[])] as [string,string][])}
       change={value=>void change(key,value)}/>)}
@@ -331,7 +376,7 @@ export default function BotSettings(props:Props){
               items={[[ 'ask',tr('需要授权','Ask each time')],['allow',tr('允许','Allow')]]} change={value=>access(value==='ask')}/>}
             <LinkRow label={tr('电脑与云端管理','Manage computers')} go={()=>set('devices')}/>
           </Group>
-          {bot&&<ToolRules key={bot.id} bot={bot} tr={tr}/>}
+          {bot&&<ToolRules key={bot.id} bot={bot} tr={tr} ask={ask}/>}
           {bot&&<Group name={bot.name}>
             <LinkRow label={tr('知识库访问','Knowledge access')} detail={bot.knowledge?tr('允许','Allow'):tr('关闭','Off')} go={()=>panel('settings')}/>
             <LinkRow label={tr('记忆与自动学习','Memory and learning')} go={()=>panel('memories')}/>

@@ -54,6 +54,12 @@
 .row,.group button.link {min-height:59px;width:100%;display:flex;align-items:center;gap:10px;overflow-wrap:anywhere;text-align:left;padding:10px 0}
 .row>span:first-child,.link>span:first-child {flex:1;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .row>small,.link>small {text-align:right;max-width:55%}
+.effective{font-size:12px;color:var(--quiet)}
+.actions{display:flex;align-items:center;justify-content:flex-end;gap:10px;padding:12px 0;flex-wrap:wrap;overflow-wrap:anywhere}
+.actions span{flex:1}
+.actions button{border-radius:8px;padding:7px 12px;font:inherit;background:var(--select);color:var(--ink)}
+.actions button:last-child{background:var(--ink);color:var(--bg)}
+.actions button:disabled{opacity:.55}
 .link>svg {color:var(--quiet)}
 .group button.link:hover {color:var(--accent)}
 .select {display:flex;position:relative;align-items:center;max-width:58%}
