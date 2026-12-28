@@ -22,7 +22,7 @@ export type Summary = Pick<Profile, 'id' | 'name' | 'role' | 'avatar'> & {
   updated: string
 }
 export type Schedule = {
-  time: string; zone: string; repeat: string; prompt: string; collaborators?:string[]
+  time: string; zone: string; repeat: string; prompt: string; collaborators?:string[]; sources?:string[]
   filter_field?: string; filter_value?: string
 }
 export type Routine = Schedule & { id: string; due: string | null; paused: boolean; error: string; key_active?: boolean; email_address?: string; notify?:'feishu'|'' }
@@ -106,6 +106,8 @@ export const audienceName=(x:{scope?:string;team:string},tr:Tr)=>x.scope==='publ
 export const active = (status?: string) =>
   ['queued', 'thinking', 'waiting', 'approval'].includes(status || '')
 export const stages = (tr: Tr): Record<string, string> => ({
+  mission_research:tr('收集资料','Research'),mission_ready:tr('资料已核对','Research complete'),
+  calculate:tr('计算','Calculate'),documents:tr('成果文件','Bot reports'),
   team_plan:tr('拆分任务','Planning'),team_work:tr('执行分工','Working'),team_assigned:tr('已分派','Assigned'),
   participants:tr('请检查主 Bot、主动建议和协作者','Check primary Bot, suggestions and collaborators'),
   team_retry:tr('重新分配','Reassigned'),team_summary:tr('汇总成果','Combining'),team_check:tr('复核成果','Reviewing'),

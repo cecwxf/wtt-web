@@ -159,8 +159,8 @@ export function ProfileForm({
   )
 }
 
-export function RoutineForm({ tr, api, finish, fail, id, prompt, mail, collaborators }: Props & {
-  id:string; prompt:string; mail?:boolean; collaborators?:Summary[]
+export function RoutineForm({ tr, api, finish, fail, id, prompt, mail, collaborators, knowledge }: Props & {
+  id:string; prompt:string; mail?:boolean; collaborators?:Summary[]; knowledge?:boolean
 }) {
   const [selected,pick]=useState<string[]>([])
   const [target, setTarget] = useState(prompt.match(/^\/(cloud|sandbox) /)?.[1] || '')
@@ -175,6 +175,7 @@ export function RoutineForm({ tr, api, finish, fail, id, prompt, mail, collabora
   const labels = stages(tr)
   const [trigger, setTrigger] = useState('time')
   const webhook = trigger !== 'time'
+  const [sources,grant]=useState<string[]>(['calculate'])
   const mission = !webhook && target==='mission'
   const [field, setField] = useState('')
   const [value, setValue] = useState('')
@@ -196,7 +197,7 @@ export function RoutineForm({ tr, api, finish, fail, id, prompt, mail, collabora
         pending(true)
         try {
           await api('/' + id + (mission?'/missions':'/routines'), 'POST', mission
-            ? {...draft,prompt:draft.prompt.trim(),members:selected}
+            ? {...draft,prompt:draft.prompt.trim(),members:selected,sources}
             : webhook
             ? { repeat: trigger, prompt: draft.prompt.trim(), notify: trigger === 'github' && feishu ? 'feishu' : '',
                 github_private: trigger==='github' && privateRepo && !event.startsWith('issue_'),
@@ -295,7 +296,12 @@ export function RoutineForm({ tr, api, finish, fail, id, prompt, mail, collabora
         </select>
       </label>
       {mission&&<section>
-        <small>{tr('协作分析 · 不调用设备工具','Collaborative analysis · No device tools')}</small>
+        <small>{tr('主 Bot 工具 · 只读','Primary tools · Read only')}</small>
+        {Object.entries({calculate:tr('计算','Calculator'),documents:tr('本 Bot 的成果文件','Bot reports'),
+          ...(knowledge?{knowledge:tr('个人知识库','Personal knowledge')}:{})}).map(([key,title])=>
+          <label key={key}><input type="checkbox" checked={sources.includes(key)} onChange={e=>
+            grant(e.target.checked?[...sources,key]:sources.filter(x=>x!==key))}/>{title}</label>)}
+        <small>{tr('协作 Bot','Collaborators')}</small>
         {collaborators?.map(item=><button type="button" key={item.id} className={s.line}
           aria-pressed={selected.includes(item.id)} disabled={!selected.includes(item.id)&&selected.length>=3}
           onClick={()=>pick(ids=>ids.includes(item.id)?ids.filter(id=>id!==item.id):[...ids,item.id])}>

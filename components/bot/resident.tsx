@@ -20,7 +20,7 @@ type Task={teaching?:boolean;goal:string;phase:string;rid:string;verified:Contro
   log:string[];result?:string;title?:string;error?:string;uncertain:boolean;working:boolean;hotkey?:boolean}
 type App={name:string;pid:number}
 type Item={app:string;kind:string;label:string;checked?:boolean;value:string}
-type State={lessons?:boolean;task?:Task;apps?:App[];error?:string;busy:boolean;vision?:Frame;recentDiagram?:boolean;diagramCheckpoint?:boolean;skills:{name:string;id:string;steps:Item[];at?:number}[];
+type State={lessonTools?:boolean;lessons?:boolean;task?:Task;apps?:App[];error?:string;busy:boolean;vision?:Frame;recentDiagram?:boolean;diagramCheckpoint?:boolean;skills:{name:string;id:string;steps:Item[];at?:number}[];
   queue:{id:string;goal:string}[];checkpoint?:{count:number;phase:string;remaining:Item[];completed?:Item[];recoverable?:boolean;goal?:string;uncertain?:boolean;at?:number}}
 
 export function visualRequest(value:string){
@@ -206,7 +206,7 @@ export default function Resident({bot,initial,token,tr,refresh}:{bot:string;init
   async function start(instruction:string,id?:string){
     const detected=visualRequest(instruction)
     const analyze=!id&&(scene||detected.scene||(!local&&!!source))
-    const r=await run('start',{token,goal:instruction,id,pids,file,image:image||(!source&&!id&&detected.image),delay,windowPid:source,condition,
+    const r=await run('start',id?{token,goal:instruction,id,file}:{token,goal:instruction,id,pids,file,image:image||(!source&&!id&&detected.image),delay,windowPid:source,condition,
       scene:analyze,watch:scene&&source?minutes:0})
     if(r){describe(false);monitor(0)}
     if(r){edit('');teach([]);point(undefined);pick(false);correct('');scan(false);windowSource(0);schedule(0);watch('')}
@@ -286,6 +286,9 @@ export default function Resident({bot,initial,token,tr,refresh}:{bot:string;init
       </div>}
       {t.error&&<p role="alert">{/Accessibility required$/.test(t.error)?
         t.error.replace(/Accessibility required$/,tr('请在系统设置的隐私与安全性中允许 WTT Bot 控制此应用，并打开一个标准窗口后重试。','Allow WTT Bot to control this app in Privacy & Security. Open a standard window and retry.')):({
+        'Reopen original apps':tr('请重新打开示范时使用的应用。','Reopen the apps from the lesson.'),
+        'No verified result':tr('尚未得到计算结果。','No verified calculator result.'),
+        'Ambiguous control':tr('有多个同名控件，已暂停。','Multiple matching controls. Paused.'),
         'Window changed':tr('原窗口不再可用。请返回原窗口后重新检查。','Return to the original window and recheck.'),
         'Show exactly one application window':tr('请只保留一个可见的目标窗口。','Show exactly one target window.'),
         'Visual site unavailable':tr('未能打开指定的 HTTPS 应用。','Unable to open the HTTPS app.'),
@@ -295,7 +298,6 @@ export default function Resident({bot,initial,token,tr,refresh}:{bot:string;init
         'Diagram format':tr('请使用「用 draw.io 绘制流程图：开始 → 处理 → 完成」，多条路径用分号分隔。','Use draw.io flowchart: Start → Work → Done. Separate paths with semicolons.'),
         'Diagram unavailable':tr('未能从 draw.io 核实图表，请检查网络后重试。','Could not verify the diagram with draw.io. Check the connection.'),
         'Canvas geometry unchanged':tr('画布中的图形没有变化，请检查当前工具。','No change to shapes. Check the active tool.'),
-        'Reopen original apps':tr('请重新打开原来的应用。','Reopen the original apps.'),
         'Reopen the original window':tr('窗口与断点不符，未执行操作。','The original window has changed. No action taken.'),
         'Checkpoint no longer current':tr('任务已结束或进度不一致，未重放。','Task ended or progress differs. Nothing replayed.'),
         'No safe remaining plan':tr('无法确认目标已全部完成，请检查已验证的步骤。','Check verified steps before continuing.'),
@@ -331,11 +333,11 @@ export default function Resident({bot,initial,token,tr,refresh}:{bot:string;init
         <input value={update} placeholder={tr('追加要求','Update task')} onChange={e=>correct(e.target.value)}/>
         <button disabled={!update.trim()||t.working} onClick={()=>void run('revise',{goal:update}).then(()=>correct(''))}><ArrowUp size={16}/></button>
       </div>}
-      {t.controls.length>0&&!t.cloud&&<MapView t={t} tr={tr} add={c=>{point(c);fill(c.kind==='scroll'?'down':'')}}/>}
-      {control&&<div className={s.box}>{control.label}
+      {t.controls.length>0&&!t.cloud&&!idle&&<MapView t={t} tr={tr} add={c=>{point(c);fill(c.kind==='scroll'?'down':'')}}/>}
+      {control&&!idle&&<div className={s.box}>{control.label}
         {control.kind!=='button'&&<input value={value} onChange={e=>fill(e.target.value)}/>}
          {control.kind==='text'&&<button onClick={()=>fill(value+'{{result}}')}>{tr('计算结果','Result')}</button>}
-        <button onClick={()=>{teach([...demo,{app:control.name,kind:control.kind,label:control.label,checked:control.checked,value}]);point(undefined)}}><Plus size={15}/>{tr('加入示范','Teach')}</button>
+        <button disabled={demo.length>=64||control.kind==='text'&&!value} onClick={()=>{teach([...demo,{app:control.name,kind:control.kind,label:control.label,checked:control.checked,value}]);point(undefined)}}><Plus size={15}/>{tr('加入示范','Teach')}</button>
       </div>}
       <ol>{[...t.verified,...t.pending].map((a,i)=>t.route&&i<t.verified.length?null:<li key={i} data-current={i===t.verified.length&&!idle}>
         {i<t.verified.length?<Check size={15}/>:<span>{i+1}</span>}
@@ -359,6 +361,7 @@ export default function Resident({bot,initial,token,tr,refresh}:{bot:string;init
         onClick={()=>idle&&!data?.busy?void start(goal):void run('enqueue',{goal}).then(r=>{if(r)edit('')})}><ArrowUp size={16}/></button>
     </div>
     {idle&&<div className={s.row}>
+      {data?.lessonTools&&apps.some(a=>a.pid<0)&&<button disabled={data.busy} onClick={()=>void run('closeLessonTools')}>{tr('关闭练习窗口','Close practice windows')}</button>}
       {data?.lessons&&<button disabled={data.busy} onClick={()=>pids.length?
         void run('teach',{pids,token}).then(r=>{if(r){teach([]);point(undefined)}}):
         void run('apps').then(r=>{list(r?.apps||[]);windowSource(0)})}>

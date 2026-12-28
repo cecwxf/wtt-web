@@ -624,7 +624,9 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
   })
   const live = active(last?.status)
   const steering=live&&!controlling
-  const liveCli=last?.steps.some(s=>['local_agent','cloud_agent'].includes(s.name)&&['codex','claude','pi'].includes(s.adapter||''))
+  const adapterStep=last?.steps.find(s=>['local_agent','cloud_agent'].includes(s.name)&&s.adapter)
+  const redirect=!!adapterStep&&['dsh','agy','opencode'].includes(adapterStep.adapter||'')
+  const liveCli=!!adapterStep&&(redirect||['codex','claude','pi'].includes(adapterStep.adapter||''))
   const reviewingResult=!liveCli&&(last?.action.selected_cli||last?.action.cloud_cli||last?.action.consult)
   const uploads=useUploads(root,token,api,tr,refs,setRefs,warn,!!b&&!room&&!busy&&!controlling&&!goal&&!['agent','cloud'].includes(execution))
   const reading=uploads.reading
@@ -1896,7 +1898,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                   rows={1}
                   ref={composer}
                   maxLength={execution==='cloud'?1207:undefined}
-                  placeholder={steering&&last?.action.interactive?tr('补充表单要求，先预览…','Preview form edits…'):steering&&reviewingResult?tr('补充要求，Bot 将在结果返回后处理…','Update how Bot handles the result…'):
+                  placeholder={steering&&redirect?tr('补充要求，在原会话继续…','Redirect in this session…'):steering&&last?.action.interactive?tr('补充表单要求，先预览…','Preview form edits…'):steering&&reviewingResult?tr('补充要求，Bot 将在结果返回后处理…','Update how Bot handles the result…'):
                     controlling||steering?tr('补充当前任务…','Update current task…'):execution==='cloud'?tr('只读公开网页 · https://','Public pages only · https://'):b ? tr('发消息给 ', 'Message ') + b.name : ''}
                   value={draftText}
                   readOnly={voice.dictating}
@@ -2207,6 +2209,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
             {panel === 'schedule' && b && (
               <RoutineForm
                 key={id}
+                knowledge={!!b?.knowledge}
                 collaborators={id===primary&&proactive?bots.filter(m=>m.id!==id&&!m.hidden):undefined}
                 tr={tr}
                 api={api}
@@ -2230,6 +2233,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                 {info?.routines.map((r) => (
                   <div key={r.id} className={s.item}>
                     <b>{r.prompt}</b>
+                    {!!r.sources?.length&&<small>{r.sources.map(k=>labels[k]||k).join(' · ')}</small>}
                     {r.collaborators&&<small>{tr('持续目标','Mission')} · {r.collaborators.map(bid=>bots.find(m=>m.id===bid)?.name||tr('已移除','Removed')).join(' · ')}</small>}
                     {['webhook', 'github'].includes(r.repeat) ? (
                       <WebhookDetails tr={tr} api={api} fail={fail} refresh={updateTimeline}

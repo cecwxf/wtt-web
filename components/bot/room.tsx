@@ -230,7 +230,7 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access }: {
           {invalid&&<small role="alert">{tr('请点选群内成员确认接收者','Choose a member to confirm the recipient')}</small>}
           {message.length>(dispatch.on?8000:12000)&&<small role="alert">{tr('消息和引用过长','Message and quotes are too long')}</small>}
           <textarea ref={input} data-bot-input value={draft} spellCheck={prefs.spell} maxLength={12000} disabled={sending} rows={context?4:2} aria-label={tr('群消息','Group message')}
-            placeholder={current?selected.some(r=>r.agent&&!['bot','codex','claude','pi'].includes(r.agent))?tr('外部 Agent 返回后由 Bot 处理补充…','Bot will apply updates to the agent result…'):tr('补充当前任务…','Update current task…'):
+            placeholder={current?selected.some(r=>r.agent&&['dsh','opencode','agy'].includes(r.agent))?tr('补充要求，在原会话继续…','Redirect in this session…'):tr('补充当前任务…','Update current task…'):
               tr('发消息给 ','Message ') + (data?.name || '')} onChange={e => write(e.target.value)}
             onKeyDown={e => {
               if (sendsMessage(e,prefs.modifiedEnter)) {
