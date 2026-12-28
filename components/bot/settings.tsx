@@ -284,7 +284,7 @@ function TeamThread({api,tr,token,share}:{api:Api;tr:Tr;token:string;share:Share
   const bottom=useRef<HTMLDivElement>(null)
   const retry=useRef({prompt:'',request:''})
   const thread=useSWR<{messages:TeamTurn[];more:boolean}>(['team-thread',token,path],()=>api(path),{
-    refreshInterval:data=>data?.messages.at(-1)?.status==='pending'?1800:0,shouldRetryOnError:false})
+    refreshInterval:data=>data?.messages.at(-1)?.status==='pending'?1800:30000,shouldRetryOnError:false})
   const last=thread.data?.messages.at(-1)
   useEffect(()=>{bottom.current?.scrollIntoView({block:'nearest'})},[last?.id,last?.status])
   const messages=[...(older?.messages||[]),...(thread.data?.messages||[])]
@@ -306,7 +306,7 @@ function TeamThread({api,tr,token,share}:{api:Api;tr:Tr;token:string;share:Share
       await thread.mutate()
     }catch{warn(true)}finally{wait(false)}
   }
-  if(thread.error)return <p role="alert">{tr('无法访问此团队 Bot','Team Bot unavailable')}</p>
+  if(thread.error)return <Group><LinkRow label={tr('暂时无法访问，重试','Team Bot unavailable. Retry')} go={()=>void thread.mutate()}/></Group>
   return <Group name={tr('仅自己可见 · 文本对话','Private · Text chat')}>
     <div className={s.thread} role="log">
       {(older?.more??thread.data?.more)&&<button disabled={busy} onClick={earlier}>{tr('更早的消息','Earlier messages')}</button>}
@@ -383,7 +383,15 @@ function DeviceRules({bot,api,token,tr}:Props){
   const [error,warn]=useState(false)
   const path='/'+bot?.id+'/device-rules'
   const {data,mutate,error:failed}=useSWR<Device[]>(bot?['device-rules',token,path]:null,()=>api(path))
-  useEffect(()=>{void getBotBridge()?.botDevice?.().then(id=>setLocal(id||'')).catch(()=>{})},[])
+  useEffect(()=>{
+    const bridge=getBotBridge()
+    void bridge?.botDevice?.().then(async device=>{
+      if(!device)return
+      setLocal(device)
+      await api('/devices/register','POST',{device,platform:bridge.platform})
+      await mutate()
+    }).catch(()=>warn(true))
+  },[api,mutate])
   const device=data?.find(x=>x.device===(selected||local))||data?.[0]
   async function apply(group:string,rule:string){
     if(busy||!device)return

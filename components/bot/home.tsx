@@ -442,10 +442,20 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   useEffect(()=>{
     const bridge=getBotBridge()
     if(!localUI||!token||!bridge?.botDevice)return
-    const register=()=>void bridge.botDevice?.().then(device=>device&&api('/devices/register','POST',{device,platform:bridge.platform})).catch(()=>{})
-    register()
-    window.addEventListener('online',register)
-    return ()=>window.removeEventListener('online',register)
+    let stopped=false, timer:ReturnType<typeof setTimeout>|undefined
+    async function register(attempt=0){
+      clearTimeout(timer)
+      try{
+        const device=await bridge?.botDevice?.()
+        if(stopped)return
+        if(device){await api('/devices/register','POST',{device,platform:bridge?.platform});return}
+      }catch{/* Account binding can finish after the page becomes interactive. */}
+      if(!stopped&&attempt<6)timer=setTimeout(()=>void register(attempt+1),Math.min(8000,600*2**attempt))
+    }
+    const online=()=>void register()
+    online()
+    window.addEventListener('online',online)
+    return ()=>{stopped=true;clearTimeout(timer);window.removeEventListener('online',online)}
   },[token,localUI,api])
   const computer=useComputer(id,token,api,localUI,tr)
   const detected=computer.local

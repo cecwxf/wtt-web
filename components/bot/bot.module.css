@@ -339,7 +339,7 @@
   margin-top:8px;
 }
 .roster nav .groupActions button:first-child { flex: 1; min-height: 34px; font-size: 13px; color: var(--quiet); }
-.roster nav .groupActions button:last-child { width: 34px; min-height: 34px; padding: 0; justify-content: center; color: var(--quiet); }
+.roster nav .groupActions button:last-child:not(:first-child) { width: 34px; min-height: 34px; padding: 0; justify-content: center; color: var(--quiet); }
 .groupItems > label, .app .groupItems button {
   display: flex;
   align-items: center;
