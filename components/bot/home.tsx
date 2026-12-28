@@ -378,6 +378,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   }
   const [answerMenu,setAnswerMenu]=useState<{rid:string;point:ReturnType<typeof anchor>}>()
   const [error, warn] = useState('')
+  const [dismissedProblem,dismissProblem] = useState<unknown>()
   const [busy, lock] = useState(false)
   const [reviewId,reviewing]=useState('')
   const [access,setAccess]=useState<{bot:string;run:string}>()
@@ -421,6 +422,10 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
         headers: { Authorization: 'Bearer ' + token, ...(body instanceof FormData?{}:{'Content-Type':'application/json'}) },
         body: body instanceof FormData?body:JSON.stringify(body),
       })
+      if ([502,503,504].includes(res.status))
+        throw Error(method==='GET'
+          ? tr('暂时无法连接服务，请稍后刷新。','Service temporarily unavailable. Refresh in a moment.')
+          : tr('未收到确认，请先查看任务状态，避免重复提交。','No confirmation received. Check the task before resending.'))
       const json = await res.json()
       if(!res.ok && path.endsWith('/steer')){
         if(res.status===422)throw Error(tr('请缩短补充内容，草稿已保留。','Shorten the update. Draft kept.'))
@@ -1301,13 +1306,9 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
   const detailTab = panel === 'activity' || panel === 'settings' || panel === 'memories' || panel === 'routines' || panel === 'schedule' ? 'activity'
     : panel === 'work' || panel === 'skills' || panel === 'file' || panel === 'studio' || panel === 'pages' ? 'work'
     : panel === 'interactive' || panel === 'computer' || panel === 'hosts' || panel === 'live' ? 'computer' : null
-  const problem =
-    error ||
-    timeline.error?.message ||
-    roster.error?.message ||
-    directory.error?.message ||
-    skills.error?.message ||
-    teams.error?.message
+  const loadProblem = [timeline,roster,directory,skills,teams]
+    .find(source=>source.error && source.error!==dismissedProblem)?.error
+  const problem = error || loadProblem?.message
   const icon = (label: string, child: React.ReactNode, click: () => void, selected?: boolean, running = false) => (
     <button
       type="button"
@@ -1658,7 +1659,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                       r.status==='done' && <div className={s.localAnswer}>{localResults[r.id] || tr('浏览完成，结果仅在当次窗口显示。','Finished. Results were shown in the original window only.')}</div>
                     ) : r.artifact?.name ? (
                       <>
-                      {r.action.coordinated && r.status==='done' && r.answer && <Markdown text={r.answer} />}
+                      {(r.action.coordinated || r.action.crew) && r.status==='done' && r.answer && <Markdown text={r.answer} />}
                       {(r.action.cloud || r.steps[0]?.name==='browser_agent') && <div className={s.localAnswer}>{r.answer}</div>}
                       <button className={s.file} onClick={() => open('file', r)}>
                         <FileText size={20} />
@@ -2569,8 +2570,10 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
         </aside>
       )}
       {problem && (
-        <button role="alert" className={s.alert} onClick={() => warn('')}>
-          {problem}
+        <button role="alert" className={s.alert} onClick={() => error?warn(''):dismissProblem(loadProblem)}>
+          {/upstream request failed|ECONNREFUSED|ECONNRESET|ETIMEDOUT|failed to fetch/i.test(problem)
+            ? tr('连接中断，请先查看任务状态再重试。','Connection interrupted. Check task status before retrying.')
+            : problem}
           <X size={16} />
         </button>
       )}
