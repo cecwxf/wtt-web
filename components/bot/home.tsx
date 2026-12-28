@@ -182,7 +182,7 @@ function Markdown({ text }: { text: string }) {
             if (!href || !/^https?:\/\//.test(href)) return <span>{children}</span>
             // GFM can include the next Chinese sentence in a bare URL.
             const raw = typeof children === 'string' ? children : ''
-            const end = raw.search(/[。，；！？、）]/)
+            const end = raw.search(/[。，；！？、（）]/)
             const split = end > 0 && /^https?:\/\//.test(raw) && encodeURI(raw) === href
             return <>
               <a target="_blank" rel="noopener noreferrer" href={split ? raw.slice(0, end) : href}>

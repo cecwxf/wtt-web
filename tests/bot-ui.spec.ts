@@ -34,6 +34,19 @@ async function prepare(page: Page, dark: boolean, extraBot?: string) {
   })
 }
 
+test('GitHub results keep a following Chinese status outside the link',async({page})=>{
+  await prepare(page,false)
+  const url='https://github.com/microsoft/vscode/issues/253137'
+  await page.route('**/bot/'+bot,async route=>{
+    await route.fulfill({json:{profile:{id:bot,name:'Atlas',avatar:0,model:'flash',updated:stamp},more:false,routines:[],
+      runs:[{id:'run',status:'done',created:stamp,updated:stamp,steps:[],prompt:'Search GitHub',
+        answer:url+'（状态 open）',action:{},artifact:{},tokens:12}]}})
+  })
+  await page.goto('/bot')
+  await expect(page.getByRole('link',{name:url,exact:true})).toHaveAttribute('href',url)
+  await expect(page.getByText('（状态 open）',{exact:false}).first()).toBeVisible()
+})
+
 test('An incomplete connector response can be reloaded without losing Chat',async({page})=>{
   await prepare(page,false)
   await page.setViewportSize({width:1440,height:850})
