@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from 'react'
 import {ArrowUp,ArrowDown,RefreshCw,MousePointerClick,Square,Check,Sparkles,ArrowRight} from 'lucide-react'
-import {getDesktopBridge} from '@/lib/desktop'
+import {getBotBridge} from '@/lib/desktop'
 import type {Api,Tr} from './model'
 import s from './remote.module.css'
 import ComputerLoop from './computer-loop'
@@ -9,19 +9,19 @@ import styles from './computer-loop.module.css'
 
 type Control={id:number;label:string;kind:string}
 export default function Computer(props:Parameters<typeof Manual>[0]&{token:string}){
-  const [auto,mode]=useState(!!getDesktopBridge()?.computerLoop)
+  const [auto,mode]=useState(!!getBotBridge()?.computerLoop)
   return <>
-    {getDesktopBridge()?.computerLoop&&<div className={styles.modes}>
+    {getBotBridge()?.computerLoop&&<div className={styles.modes}>
       <button aria-pressed={auto} onClick={()=>mode(true)}>{props.tr('自主执行','Auto')}</button>
       <button aria-pressed={!auto} onClick={()=>mode(false)}>{props.tr('手动','Manual')}</button>
     </div>}
-    {auto?getDesktopBridge()?.resident?<Resident {...props}/>:<ComputerLoop {...props}/>:<Manual {...props}/>}
+    {auto?getBotBridge()?.resident?<Resident {...props}/>:<ComputerLoop {...props}/>:<Manual {...props}/>}
   </>
 }
 function Manual({bot,api,tr,initial,refresh}:{
   bot:string;api:Api;tr:Tr;initial:string;refresh:()=>Promise<unknown>
 }){
-  const run=getDesktopBridge()?.computer
+  const run=getBotBridge()?.computer
   const [apps,list]=useState<{pid:number;name:string}[]>([])
   const [pid,select]=useState(0)
   const [state,set]=useState<{revision:string;fields:Control[]}>()

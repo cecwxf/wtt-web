@@ -656,8 +656,16 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
   const live = active(last?.status)
   const steering=(live||last?.status==='sleeping'&&!!last.action.cloud)&&!controlling
   const peers=bots.filter(x=>x.id!==id&&!x.hidden&&!active(x.status)&&!['deferred','sleeping'].includes(x.status||''))
-  const localIntent=localUI&&configured&&!sandbox&&!ssh&&!cli&&!autoTeam&&(
-    !!getDesktopBridge()?.resident&&macTask(draft)||!!(canBrowse&&getBotBridge()?.liveBrowser?.chat&&browserRoute(draft))||
+  const specialists=/(?:[23二两三]\s*(?:个|位|名|台)?\s*(?:(?:其他|其它|不同|独立)的?\s*)?(?:bot|智能体|助手)|\b(?:two|three|[23])\s+(?:(?:other|independent|different)\s+)?bots\b)/i.test(draft)
+  const codeTask=/\bcodex\b|代码审查|审查代码|代码复核|编写.{0,10}(?:代码|函数|脚本)|\b(?:code review|review (?:the )?code|(?:write|implement|test) (?:a |the )?(?:function|script|python|code))\b/i.test(draft)
+  const arithmetic=/(?:计算器|\bcalculator\b)/i.test(draft)&&/\d\s*(?:[+*/×÷−加减乘除-]|plus|minus|times)\s*\d/i.test(draft)
+  const unified=!!getBotBridge()?.unifiedDsh&&localUI&&!ssh&&!sandbox&&!cli&&!autoTeam&&!appTurn&&
+    !refs.length&&!quote&&!goal&&!specialists&&draft.length<=8000&&!draft.trimStart().startsWith('/')&&
+    !/不要|禁止|无需|不用|不许|别用|不需要|\b(?:don't|without|do not|never)\b/i.test(draft)&&
+    (arithmetic||codeTask&&(!macTask(draft)||/https:\/\//.test(draft)))&&
+    (!browserRoute(draft)||/https:\/\//.test(draft))
+  const localIntent=unified||localUI&&configured&&!sandbox&&!ssh&&!cli&&!autoTeam&&!specialists&&(
+    !!getBotBridge()?.resident&&macTask(draft)||!!(canBrowse&&getBotBridge()?.liveBrowser?.chat&&browserRoute(draft))||
     /\b(?:ssh|local_read|local_write|shell|local_agent)\b|本机|这台电脑/i.test(draft))
   const match=id===primary&&!room&&!live&&!controlling&&mode==='auto'&&execution==='auto'&&!autoTeam&&!localIntent&&
     !appTurn&&!quote&&!refs.length&&!notify&&!!peers.length&&shouldMatch(draft,peers)
@@ -1045,7 +1053,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
       }
       await act(async()=>{
         if(last.action.computer){
-          const result=await getDesktopBridge()?.resident?.<{error?:string}>(id,'steer',{id:last.id,goal:draft})
+          const result=await getBotBridge()?.resident?.<{error?:string}>(id,'steer',{id:last.id,goal:draft})
           if(!result||result.error)throw Error(result?.error||tr('请在执行设备上修改','Update on the executing device'))
           await mutate(['resident',id])
         }else await steer(root+'/runs/'+last.id,draft)
@@ -1079,13 +1087,13 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
       write('')
       return
     }
-    if(!ssh&&!sandbox&&!cli&&!appTurn&&!longText&&!quote&&!controlling && (/^\/computer(?:\s|$)/.test(draft.trim())||
-      (!goal&&!autoTeam&&getDesktopBridge()?.resident&&['direct','auto'].includes(execution)&&macTask(draft)))){
-      if(!getDesktopBridge()?.computer)return warn(tr('需要桌面版','Requires the desktop app'))
+    if(!unified&&!ssh&&!sandbox&&!cli&&!appTurn&&!longText&&!quote&&!controlling && (/^\/computer(?:\s|$)/.test(draft.trim())||
+      (!goal&&!autoTeam&&getBotBridge()?.resident&&['direct','auto'].includes(execution)&&macTask(draft)))){
+      if(!getBotBridge()?.computer)return warn(tr('需要桌面版','Requires the desktop app'))
       if(attachment)return warn(tr('请先移除附件','Remove attachments first'))
       const instruction=draft.trim().replace(/^\/computer\s*/,'')
-      if(getDesktopBridge()?.resident&&id&&instruction){
-        const result=await getDesktopBridge()!.resident!<{error?:string}>(id,live?'enqueue':'start',{token,goal:instruction,...visualRequest(instruction)})
+      if(getBotBridge()?.resident&&id&&instruction){
+        const result=await getBotBridge()!.resident!<{error?:string}>(id,live?'enqueue':'start',{token,goal:instruction,...visualRequest(instruction)})
           .catch(()=>({error:tr('本机连接尚未就绪，请稍后再试','Computer connection not ready. Try again shortly.')}))
         if(result.error)warn(result.error)
         else{write('');drafts.current.delete(id);void mutate(['resident',id])}
@@ -1137,7 +1145,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
       }catch{warn(tr('应用请求失败，草稿已保留。','App request failed. Draft kept.'));return}
       finally{lock(false)}
     }
-    const route=!ssh&&!sandbox&&!cli&&!attachment?.upload_id&&!draft.startsWith('@')&&!longText&&!quote&&!autoTeam&&singleLocal&&canBrowse && getBotBridge()?.liveBrowser?.chat && !goal && ['auto','direct'].includes(execution) && browserRoute(draft)
+    const route=!unified&&!ssh&&!sandbox&&!cli&&!attachment?.upload_id&&!draft.startsWith('@')&&!longText&&!quote&&!autoTeam&&singleLocal&&canBrowse && getBotBridge()?.liveBrowser?.chat && !goal && ['auto','direct'].includes(execution) && browserRoute(draft)
     if(route){
       if(owner||full) return warn(tr('已有浏览器任务，请先完成或停止','Another browser task is active'))
       if(draft.length>1200 || (attachment?.content.length||0)>8000) return warn(tr('浏览器指令最多 1200 字，参考附件最多 8000 字','Browser limit: 1200 characters, 8000 in attachments'))
@@ -1498,7 +1506,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
               </span>
             </button>
           )}
-          {id&&getDesktopBridge()?.resident&&<ResidentStatus key={id} bot={id} tr={tr} show={()=>open('computer')}/>}
+          {id&&getBotBridge()?.resident&&<ResidentStatus key={id} bot={id} tr={tr} show={()=>open('computer')}/>}
           {b && !!running && icon(headings.live,<PanelsTopLeft/>,openingComputer,panel==='live',true)}
           {b && <ActionMenu label={tr('分享','Share')} trigger={<Share2 size={17}/>}>
             {close => <>
@@ -1608,7 +1616,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                       <Clock3 size={13} /> {labels[r.steps.find(step => step.name === 'webhook')?.source || (r.steps.some(step => step.name === 'webhook') ? 'webhook' : 'routine')]}
                     </small>
                   )}
-                  {r.action.computer&&getDesktopBridge()?.resident&&r.id===lastId?
+                  {r.action.computer&&getBotBridge()?.resident&&r.id===lastId?
                     <button className={s.taskLink} onClick={()=>open('computer')}><Laptop size={14}/>{headings.computer}<ChevronRight size={14}/></button>:
                     r.steps[0]?.name === 'form_plan' ? labels.form_plan : browserState[r.id]?.goal ||
                       (r.prompt.length>3000?<details><summary>{displayPrompt(r.prompt.slice(0,160))}… · {r.prompt.length.toLocaleString()} {tr('字','characters')}</summary>{displayPrompt(r.prompt)}</details>:displayPrompt(r.prompt))}
@@ -1994,7 +2002,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                       </button>}
                       {localUI&&<>
                         {canBrowse&&<button type="button" onClick={()=>{close();open('live')}}><Globe2 size={15}/>{headings.live}</button>}
-                        {getDesktopBridge()?.computer&&<button type="button" onClick={()=>{close();open('computer')}}><Laptop size={15}/>{headings.computer}</button>}
+                        {getBotBridge()?.computer&&<button type="button" onClick={()=>{close();open('computer')}}><Laptop size={15}/>{headings.computer}</button>}
                         {bots.length>1&&!goal&&<button type="button" disabled={live||busy} onClick={()=>{close();selectMode('team')}}><Users size={15}/>{tr('多 Bot 协作','Bot team')}</button>}
                       </>}
                       {canBrowse&&getBotBridge()?.liveBrowser?.teach&&!live&&!owner&&<button type="button" onClick={()=>{close();open('live');teach(true)}}>
@@ -2084,7 +2092,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                       {bots.length>1&&<option value="team">{tr('多 Bot 协作','Bot team')}</option>}
                       <option value="cloud" disabled={!!attachment}>{labels.cloud_browser} · {tr('公开网页，只读','Public pages, read only')}</option>
                       <option value="interactive">{headings.interactive}</option>
-                      {getDesktopBridge()?.computer&&<option value="computer">{headings.computer}</option>}
+                      {getBotBridge()?.computer&&<option value="computer">{headings.computer}</option>}
                       {!localUI && agent && <option value="agent" disabled={!!attachment}>{agent.name} · {agent.host || tr('派给 Agent', 'Delegate')}</option>}
                       <option value="settings">{tr('配置执行 Agent…', 'Set up Agent…')}</option>
                     </select>
@@ -2222,7 +2230,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                 <button type="button" className={s.line} onClick={openingComputer}>
                   <Laptop size={16}/><span>{tr('Bot 的电脑','Bot computer')}</span><ChevronRight size={15}/>
                 </button>
-                {getDesktopBridge()?.computer && <button type="button" className={s.line} onClick={() => open('computer')}>
+                {getBotBridge()?.computer && <button type="button" className={s.line} onClick={() => open('computer')}>
                   <PanelsTopLeft size={16}/><span>{headings.computer}</span><ChevronRight size={15}/>
                 </button>}
               </div>

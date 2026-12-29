@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from 'react'
 import {Check,Hand,Monitor,Play,Plus,RefreshCw,Square,X,LoaderCircle,ArrowUp} from 'lucide-react'
-import {getDesktopBridge,type NativeControl} from '@/lib/desktop'
+import {getBotBridge,type NativeControl} from '@/lib/desktop'
 import type {Api,Tr} from './model'
 import s from './computer-loop.module.css'
 
@@ -10,7 +10,7 @@ type Plan={id:string;actions:{index:number;value:string}[]}
 type App={pid:number;name:string}
 const wait=(ms:number)=>new Promise(resolve=>setTimeout(resolve,ms))
 export default function ComputerLoop({bot,api,tr,initial,refresh}:Props){
-  const native=getDesktopBridge()!.computer!
+  const native=getBotBridge()!.computer!
   const [apps,list]=useState<App[]>([])
   const [selected,select]=useState<number[]>([])
   const [goal,write]=useState(initial)
