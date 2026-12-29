@@ -511,10 +511,6 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const rooms = useSWR<Room[]>(['bot-rooms', token], () => api('/rooms'))
   const primary=bots.find(item=>item.primary)?.id
   const id = selected || primary || bots.find(item=>!item.hidden)?.id || bots[0]?.id
-  useEffect(()=>{
-    if(standalone&&id&&roster.data&&document.querySelector('textarea[data-bot-input]:not(:disabled)'))
-      getDesktopBridge()?.auth?.chatReady?.()
-  },[standalone,id,roster.data])
   useEffect(()=>{suggest(undefined)},[id,room,draft,mode])
   const proactive=roster.data?.proactive===true
   const suggestions=useSWR<Suggestion[]>(primary&&proactive&&!room&&id===primary?['bot-tips',token,id]:null,
@@ -646,6 +642,9 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
   )
   const info = timeline.data
   const b = info?.profile
+  useEffect(()=>{
+    if(standalone&&b&&composer.current&&!composer.current.disabled)getDesktopBridge()?.auth?.chatReady?.()
+  },[standalone,b,busy])
   useEffect(()=>setAgentModel(''),[id,mode,b?.agent])
   useEffect(()=>{
     if(!b||room||b.id!==selected)return
