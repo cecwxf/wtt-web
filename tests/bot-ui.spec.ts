@@ -216,6 +216,24 @@ test('App filters separate anonymous tools, sign-in and unavailable providers', 
   await expect(dialog.getByText('Microsoft Learn')).toHaveCount(0)
 })
 
+test('standalone Chat retains early typing until the timeline arrives',async({page})=>{
+  await prepare(page,false)
+  let release!:()=>void
+  const pending=new Promise<void>(resolve=>{release=resolve})
+  await page.route('**/bot/'+bot,async route=>{await pending;await route.fallback()})
+  await page.goto('/bot')
+  const input=page.locator('[data-bot-input]')
+  const send=page.locator('[data-bot-send]')
+  const draft='首字 test 123'
+  try{
+    await input.fill(draft)
+    await expect(send).toBeDisabled()
+    await expect(input).toHaveValue(draft)
+  }finally{release()}
+  await expect(send).toBeEnabled()
+  await expect(input).toHaveValue(draft)
+})
+
 test('Chat discovers an anonymous connector and opens the requested OAuth app',async({page})=>{
   await prepare(page,false)
   await page.setViewportSize({width:1100,height:740})

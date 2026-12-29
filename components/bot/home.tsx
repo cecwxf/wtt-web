@@ -435,8 +435,9 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const [access,setAccess]=useState<{bot:string;run:string}>()
   const [ask,setAsk]=useState(false)
   const loginDraft=useBotLoginDraft()
-  const isNativePersonal=standalone && !room && !!getDesktopBridge()?.auth?.reopen
-  const [draft, write] = useState(() => isNativePersonal ? loginDraft?.text || '' : '')
+  // Both the browser and Electron render LoginComposer while Chat loads.
+  const personalComposer=standalone && !room && !new URLSearchParams(location.search).has('team_bot')
+  const [draft, write] = useState(() => personalComposer ? loginDraft?.text || '' : '')
   useEffect(()=>{
     if(standalone&&loginDraft?.text)loginDraft.write('')
   },[standalone,loginDraft])
@@ -661,13 +662,13 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
   )
   const info = id && id === timelineId ? timeline.data : undefined
   const b = info?.profile
-  const canType = !busy && (isNativePersonal || !!b)
+  const canType = !busy && (personalComposer || !!b)
   useLayoutEffect(()=>{
-    if(!isNativePersonal||!composer.current)return
+    if(!personalComposer||!composer.current)return
     composer.current.focus({preventScroll:true})
     const end=composer.current.value.length
     composer.current.setSelectionRange(end,end)
-  },[isNativePersonal])
+  },[personalComposer])
   useEffect(()=>{
     if(standalone&&canType&&composer.current&&!composer.current.disabled)getDesktopBridge()?.auth?.chatReady?.()
   },[standalone,canType])

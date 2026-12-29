@@ -324,6 +324,7 @@ export const stages = (tr: Tr): Record<string, string> => ({
   retry: tr('重试中', 'Retrying'),
   plan: tr('需有效 Pro 权益', 'Active Pro plan required'),
   provider: tr('模型服务未能完成回复', 'Model unavailable'),
+  model_refusal: tr('模型未继续回答', 'Model declined the request'),
   timeout: tr('等待超时', 'Timed out'),
   dispatch: tr('派发未确认', 'Dispatch not confirmed'),
   execution_failed:tr('执行失败','Execution failed'),
