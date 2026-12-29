@@ -659,11 +659,13 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
   const specialists=/(?:[23二两三]\s*(?:个|位|名|台)?\s*(?:(?:其他|其它|不同|独立)的?\s*)?(?:bot|智能体|助手)|\b(?:two|three|[23])\s+(?:(?:other|independent|different)\s+)?bots\b)/i.test(draft)
   const codeTask=/\bcodex\b|代码审查|审查代码|代码复核|编写.{0,10}(?:代码|函数|脚本)|\b(?:code review|review (?:the )?code|(?:write|implement|test) (?:a |the )?(?:function|script|python|code))\b/i.test(draft)
   const arithmetic=/(?:计算器|\bcalculator\b)/i.test(draft)&&/\d\s*(?:[+*/×÷−加减乘除-]|plus|minus|times)\s*\d/i.test(draft)
+  const reviewAfter=!!getBotBridge()?.desktopReview&&id===primary&&specialists&&
+    (arithmetic||/https:\/\//.test(draft))&&!/远端|云端|\b(?:remote|ssh|cloud)\b/i.test(draft)
   const unified=!!getBotBridge()?.unifiedDsh&&localUI&&!ssh&&!sandbox&&!cli&&!autoTeam&&!appTurn&&
-    !refs.length&&!quote&&!goal&&!specialists&&draft.length<=8000&&!draft.trimStart().startsWith('/')&&
+    !refs.length&&!quote&&!goal&&(!specialists||reviewAfter)&&draft.length<=8000&&!draft.trimStart().startsWith('/')&&
     !/不要|禁止|无需|不用|不许|别用|不需要|\b(?:don't|without|do not|never)\b/i.test(draft)&&
-    (arithmetic||codeTask&&(!macTask(draft)||/https:\/\//.test(draft)))&&
-    (!browserRoute(draft)||/https:\/\//.test(draft))
+    (reviewAfter||arithmetic||codeTask&&(!macTask(draft)||/https:\/\//.test(draft)))&&
+    (arithmetic||!browserRoute(draft)||/https:\/\//.test(draft))
   const localIntent=unified||localUI&&configured&&!sandbox&&!ssh&&!cli&&!autoTeam&&!specialists&&(
     !!getBotBridge()?.resident&&macTask(draft)||!!(canBrowse&&getBotBridge()?.liveBrowser?.chat&&browserRoute(draft))||
     /\b(?:ssh|local_read|local_write|shell|local_agent)\b|本机|这台电脑/i.test(draft))
