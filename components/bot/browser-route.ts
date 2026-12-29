@@ -20,7 +20,9 @@ export function browserRoute(prompt: string) {
   // Explicit machine operations must not send a host or path to a search provider.
   if (/\b(?:ssh|scp|sftp|local_agent|local_write|local_read)\b/i.test(text) ||
     (!/https?:\/\/|浏览器|官网|\bbrowser\b/i.test(text) &&
-      /本机|本地文件|我的电脑|\blocal (?:file|disk|folder|directory|shell)\b|(?:^|\s)(?:~\/|\/(?:home|Users|tmp)\/|[A-Z]:\\)/i.test(text))) return
+      /本机|本地文件|(?:我的|这台|当前)(?:电脑|机器|设备|计算机|主机|系统|mac|pc)|\b(?:my|this|current) (?:computer|machine|device|system|mac|pc|laptop)\b|\blocal (?:file|disk|folder|directory|shell)\b|(?:^|\s)(?:~\/|\/(?:home|Users|tmp)\/|[A-Z]:\\)/i.test(text))) return
+  if (!/https?:\/\/|上网|联网|官网|浏览器|网站|\b(?:online|website|browser)\b/i.test(text) &&
+      /系统版本|处理器架构|磁盘空间|剩余内存|已安装的|(?:压缩包|目录中|文件夹)|\.(?:7z|zip|rar|tar|tgz)\b/i.test(text)) return
   // A shared specialist is an internal directory entry, not a web search.
   if (/(?:共享|团队)\s*(?:bot|智能体)|\b(?:shared|team)\s+bots?\b/i.test(text)
       && !/https?:\/\/|上网|联网|浏览器|\b(?:online|browser)\b/i.test(text)) return
