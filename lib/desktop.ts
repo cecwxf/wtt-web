@@ -267,6 +267,8 @@ export interface WttDesktopBridge {
     cancel(): Promise<void>;
     reopen?(): Promise<void>;
     onPhase?(callback: (phase: DesktopSignInPhase) => void): () => void;
+    onSessionReady?(callback: () => void): () => void;
+    chatReady?(): void;
     syncAccount(userId?: string): Promise<void>;
   };
   host?: DesktopHostBridge;
