@@ -51,6 +51,7 @@ for(const [label,filename,pattern] of [
   const composer=page.locator('[data-bot-input]')
   for(const cancel of [true,false]){
     await menu.click()
+    await page.getByText('More tools',{exact:true}).click()
     const pick=page.waitForEvent('filechooser')
     await page.getByRole('button',{name:label,exact:true}).click()
     await (await pick).setFiles(cancel?[]:[{name:filename,mimeType:'text/plain',buffer:Buffer.from('Demo meeting')}])
