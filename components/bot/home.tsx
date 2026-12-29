@@ -99,7 +99,7 @@ import { RoomChat, type Room } from './room'
 import {destination,DispatchBar,useDispatch,shouldMatch} from './dispatch'
 import {Updates,useSteer} from './steering'
 import { NewBotDialog, ProfileForm, RoutineForm, WebhookDetails } from './forms'
-import {adapterKeys,adapters,AdapterOptions,ExecutionSettings,useComputer,isAdapter,RemoteDot} from './adapters'
+import {adapterKeys,adapters,ExecutionSettings,useComputer,isAdapter,RemoteDot} from './adapters'
 import { ActionMenu, ResizeRail } from './navigation'
 import s from './bot.module.css'
 
@@ -624,7 +624,12 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
   const ssh=configured&&computer.place==='remote'
   const sandbox=configured&&computer.place==='cloud'
   const cli=configured&&computer.agent!=='bot'?computer.agent:undefined
-  const selectedAdapter=cli
+  const executor=computer.missing?computer.names[computer.place]+' · '+tr('请重新选择','Select again'):destination(computer,tr)
+  function selectMode(next:string){
+    changeQuery()
+    setMode(next)
+    setNotify('')
+  }
   const execution = sandbox?'sandbox':ssh||cli?'direct':goal ? 'auto' : draft.trimStart().startsWith('/sandbox ') || (!localUI&&mode==='auto' && cloudRequest && !needsDevice) ? 'sandbox'
     : mode==='cloud'||draft.trimStart().startsWith('/cloud ') ? 'cloud' : isAdapter(mode)||mode==='agent'&&!b?.agent?'direct':mode
   const autoTeam=!longText&&execution==='auto'&&/^(?:请(?:用|让)?\s*)?(?:多\s*bot\s*协作|多智能体协作|bot team|team up)(?:[\s:：,，]|$)/i.test(draft.trim())
@@ -651,7 +656,10 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
   const live = active(last?.status)
   const steering=(live||last?.status==='sleeping'&&!!last.action.cloud)&&!controlling
   const peers=bots.filter(x=>x.id!==id&&!x.hidden&&!active(x.status)&&!['deferred','sleeping'].includes(x.status||''))
-  const match=id===primary&&!room&&!live&&!controlling&&mode==='auto'&&execution==='auto'&&!autoTeam&&
+  const localIntent=localUI&&configured&&!sandbox&&!ssh&&!cli&&!autoTeam&&(
+    !!getDesktopBridge()?.resident&&macTask(draft)||!!(canBrowse&&getBotBridge()?.liveBrowser?.chat&&browserRoute(draft))||
+    /\b(?:ssh|local_read|local_write|shell|local_agent)\b|本机|这台电脑/i.test(draft))
+  const match=id===primary&&!room&&!live&&!controlling&&mode==='auto'&&execution==='auto'&&!autoTeam&&!localIntent&&
     !appTurn&&!quote&&!refs.length&&!notify&&!!peers.length&&shouldMatch(draft,peers)
   const pool=useDispatch('primary',id,peers.map(x=>x.id),token||'',tr,match&&localUI&&!!getBotBridge()?.primaryDispatch)
   const adapterStep=last?.steps.find(s=>['local_agent','cloud_agent'].includes(s.name)&&s.adapter)
@@ -1219,6 +1227,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
         await bridge.sendBotFull(id,token,body)
       }else await api(root + '/send','POST',body)
       clearQuote()
+      if(localUI&&currentChat.current===id)setMode('auto')
       setAgentModel('')
       write('')
       drafts.current.delete(id)
@@ -1983,10 +1992,20 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                       {execution!=='agent'&&execution!=='cloud'&&<button type="button" disabled={reading} title={tr('最多 20 个附件，原件保留 30 天','Up to 20 files, originals retained for 30 days')} onClick={() => {close();file.current?.click()}}>
                         <Paperclip size={15}/>{tr('添加附件','Attach file')}
                       </button>}
+                      {localUI&&<>
+                        {canBrowse&&<button type="button" onClick={()=>{close();open('live')}}><Globe2 size={15}/>{headings.live}</button>}
+                        {getDesktopBridge()?.computer&&<button type="button" onClick={()=>{close();open('computer')}}><Laptop size={15}/>{headings.computer}</button>}
+                        {bots.length>1&&!goal&&<button type="button" disabled={live||busy} onClick={()=>{close();selectMode('team')}}><Users size={15}/>{tr('多 Bot 协作','Bot team')}</button>}
+                      </>}
                       {canBrowse&&getBotBridge()?.liveBrowser?.teach&&!live&&!owner&&<button type="button" onClick={()=>{close();open('live');teach(true)}}>
                         <Globe2 size={15}/>{tr('教它做一项任务','Teach a task')}</button>}
                       <details className={s.moreTools}>
                         <summary>{tr('更多工具','More tools')}</summary>
+                      {localUI&&<>
+                        <button type="button" onClick={()=>{close();open('interactive')}}><Cloud size={15}/>{headings.interactive}</button>
+                        {!goal&&<button type="button" disabled={live||busy||!!attachment} onClick={()=>{close();selectMode('cloud')}}><Globe2 size={15}/>{labels.cloud_browser} · {tr('只读','Read only')}</button>}
+                        <button type="button" onClick={()=>{close();open('settings')}}><Settings2 size={15}/>{tr('配置执行 Agent','Set up Agent')}</button>
+                      </>}
                       {!live&&!busy&&!refs.length&&!draft.trim()&&!reading&&!['agent','cloud'].includes(execution)&&<>
                         <button type="button" onClick={()=>{close();if(sourceFile.current){
                           sourceFile.current.accept='.txt,.md,.srt,.vtt,.docx,.mp3,.wav,.m4a,.mp4,.webm';sourceFile.current.click()
@@ -2018,7 +2037,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                     </>}
                   </ActionMenu>
                 </span>
-                {b?.knowledge&&!goal&&!['agent','cloud'].includes(execution)&&icon(tr('个人知识库','Knowledge base'),<FileText/>,()=>setLibrary(!library),pickSource)}
+                {(!localUI||pickSource)&&b?.knowledge&&!goal&&!['agent','cloud'].includes(execution)&&icon(tr('个人知识库','Knowledge base'),<FileText/>,()=>setLibrary(!library),pickSource)}
                       {getBotBridge()?.sendBotFull && b && (autoRun||['direct','auto'].includes(execution)||(execution==='team'&&dispatch.on)) &&
                   <label className={s.mode} data-access={ask?'ask':'allow'} title={ask?tr('本机权限：每次询问','Local permissions: ask each time'):tr('本机权限：允许','Local permissions: allow')}>
                     <ShieldCheck size={15}/><ChevronDown size={12}/>
@@ -2028,31 +2047,40 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                     </select>
                   </label>}
                 {notify&&<button type="button" className={s.mode} aria-label={tr('取消通知','Clear notification')} onClick={()=>setNotify('')}><Bell size={14}/>{notify==='wechat'?tr('微信','WeChat'):tr('飞书','Feishu')}<X size={12}/></button>}
-                {!goal && (
-                  <label className={s.mode} title={ssh?computer.connectionText:undefined}>
-                    {ssh&&computer.connection?<RemoteDot c={computer}/>:['sandbox','cloud'].includes(execution)?<Cloud size={15}/>:execution === 'agent' ? <Laptop size={15}/> : <Sparkles size={15}/>}
-                    <span>{configured?computer.names[computer.place]+' · '+(computer.missing?'…':cli?adapters[cli]:'WTT Bot'):execution==='sandbox'?labels.sandbox:execution==='team'?tr('多 Bot 协作','Bot team'):execution==='cloud'?labels.cloud_browser:execution === 'direct' ? 'DeepSeek' : execution === 'auto' ? tr('自动', 'Auto') : agent?.name || 'Agent'}</span>
+                {!goal && localUI && <>
+                  {/* The native preload checks the selected adapter and SSH destination on every trusted send. */}
+                  {(ssh||cli&&!sandbox)&&<select hidden aria-hidden="true" value={cli||'auto'} disabled
+                    data-local-adapter={cli} data-remote-id={ssh?computer.remote?.id:undefined}>
+                    <option value={cli||'auto'}>{executor}</option>
+                  </select>}
+                  {mode!=='auto'?<button type="button" className={s.mode} onClick={()=>selectMode('auto')}
+                    title={tr('返回 ','Return to ')+executor}>
+                    <span>{mode==='team'?tr('多 Bot 协作','Bot team'):mode==='cloud'?labels.cloud_browser:mode==='sandbox'?labels.sandbox:'WTT Bot'}</span>
+                    <X size={13}/>
+                  </button>:appTurn?<span className={s.mode}><Plug size={14}/>{tr('应用','App')}</span>:
+                  <ActionMenu key={id} picker label={tr('执行方式：','Run with: ')+executor} trigger={<>
+                    {ssh&&computer.connection?<RemoteDot c={computer}/>:sandbox?<Cloud size={15}/>:ssh?<Laptop size={15}/>:<Sparkles size={15}/>}
+                    <span>{executor}</span><ChevronDown size={13}/>
+                  </>}>
+                    {close=><ExecutionSettings tr={tr} c={computer} files={!!refs.length} change={()=>selectMode('auto')}
+                      pick={()=>{close();composer.current?.focus()}}/>}
+                  </ActionMenu>}
+                </>}
+                {!goal && !localUI && (
+                  <label className={s.mode}>
+                    {['sandbox','cloud'].includes(execution)?<Cloud size={15}/>:execution === 'agent' ? <Laptop size={15}/> : <Sparkles size={15}/>}
+                    <span>{execution==='sandbox'?labels.sandbox:execution==='team'?tr('多 Bot 协作','Bot team'):execution==='cloud'?labels.cloud_browser:execution === 'direct' ? 'DeepSeek' : execution === 'auto' ? tr('自动', 'Auto') : agent?.name || 'Agent'}</span>
                     <ChevronDown size={13}/>
-                    <select aria-label={tr('执行方式', 'Run with')} value={configured?(computer.missing?'':cli||'auto'):execution}
-                      data-local-adapter={!sandbox?cli:undefined} data-remote-id={ssh?computer.remote?.id:undefined}
+                    <select aria-label={tr('执行方式', 'Run with')} value={execution}
                       onChange={e => {
                         changeQuery()
                         if (e.target.value === 'settings') open('settings')
                         else if(e.target.value==='interactive'||e.target.value==='computer')open(e.target.value)
-                        else if(localUI&&(e.target.value==='auto'||isAdapter(e.target.value))){
-                          computer.select(e.target.value==='auto'?'bot':e.target.value)
-                          setMode('auto');setNotify('')
-                        }else {setMode(e.target.value);setNotify('')}
+                        else selectMode(e.target.value)
                       }}>
-                      {localUI?<optgroup label={computer.names[computer.place]}>
-                        {computer.missing&&<option value="" disabled>{tr('请重新选择','Select again')}</option>}
-                        <option value="auto">WTT Bot</option>
-                        <AdapterOptions available={available} files={!!refs.length}/>
-                      </optgroup>:<>
-                        <option value="auto">{tr('自动选择', 'Auto')}</option>
-                        <option value="direct">DeepSeek · {labels.direct}</option></>}
+                      <option value="auto">{tr('自动选择', 'Auto')}</option>
+                      <option value="direct">DeepSeek · {labels.direct}</option>
                       <option value="sandbox">{labels.sandbox} · Sandbox</option>
-                      {localUI&&!selectedAdapter&&execution==='direct'&&<option value="direct">DeepSeek</option>}
                       {bots.length>1&&<option value="team">{tr('多 Bot 协作','Bot team')}</option>}
                       <option value="cloud" disabled={!!attachment}>{labels.cloud_browser} · {tr('公开网页，只读','Public pages, read only')}</option>
                       <option value="interactive">{headings.interactive}</option>

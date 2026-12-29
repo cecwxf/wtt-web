@@ -258,7 +258,7 @@
   inset-block: auto calc(100% + 4px);
   inset-inline: 0 auto;
 }
-.app .menuContent button {
+.app .actionMenu:not([data-picker]) .menuContent button {
   width: 100%;
   display: flex;
   align-items: center;
@@ -875,9 +875,23 @@
 }
 .attach { flex: none; display: flex; }
 .composeLine[hidden] { display:none }
-.toolbar { display:grid; grid-template-columns:minmax(0,1fr) max-content; gap:8px; min-height:36px; }
+.toolbar { position:relative; display:grid; grid-template-columns:minmax(0,1fr) max-content; gap:8px; min-height:36px; }
 .composerTools,.composerControls { display:flex; align-items:center; gap:4px; min-width:0; }
 .composerTools { flex-wrap:wrap; }
+.composerTools .actionMenu[data-picker] {position:static;min-width:0;flex:0 1 auto}
+.composerTools .actionMenu[data-picker] > button {font-size:13px;min-width:0;border-radius:7px}
+.composerTools .actionMenu[data-picker] > button svg {flex:none}
+.composerTools .actionMenu[data-picker] > button span {max-width:none}
+.composerTools .actionMenu[data-picker] .menuContent {
+  inset-block:auto calc(100% + 6px);
+  inset-inline:0 auto;
+  width:min(272px, calc(100cqw - 12px));
+  max-width:none;
+  max-height:min(420px,55dvh);
+  padding:8px;
+  overflow:auto;
+  overscroll-behavior:contain;
+}
 .composerControls .icon,.composerControls .send { width:34px; height:34px; flex:none; margin:0; }
 .composerTools .mode { flex:none; min-width:30px; max-width:100%; }
 .composerTools .mode span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
@@ -1145,7 +1159,7 @@
 .crewProgress progress{flex:1;height:5px;min-width:32px;width:auto}
 .mode span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mode select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
-.mode:focus-within { outline: 2px solid var(--accent); }
+label.mode:focus-within { outline: 2px solid var(--accent); }
 .shortcuts { margin-top: 12px; flex-wrap: wrap; justify-content: center; }
 .shortcuts button, .app .taskLink { background: var(--side); }
 .app .taskLink { margin-top: 10px; overflow-wrap: anywhere; text-align: left; }

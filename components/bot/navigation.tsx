@@ -3,8 +3,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import s from './bot.module.css'
 
-export function ActionMenu({ label, trigger, children }: {
-  label: string; trigger: ReactNode; children: (close: () => void) => ReactNode
+export function ActionMenu({ label, trigger, children, picker=false }: {
+  label: string; trigger: ReactNode; children: (close: () => void) => ReactNode; picker?:boolean
 }) {
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
@@ -18,14 +18,15 @@ export function ActionMenu({ label, trigger, children }: {
     return () => document.removeEventListener('pointerdown', dismiss)
   }, [open])
   const close = () => setOpen(false)
-  return <div ref={root} className={s.actionMenu} data-open={open} onKeyDown={e => {
+  return <div ref={root} className={s.actionMenu} data-open={open} data-picker={picker||undefined}
+    onBlur={e=>{if(picker&&e.relatedTarget&&!e.currentTarget.contains(e.relatedTarget))close()}} onKeyDown={e => {
     if (e.key === 'Escape' && open) {
       e.stopPropagation()
       close()
       button.current?.focus()
     }
   }}>
-    <button ref={button} type="button" className={s.icon} aria-label={label} aria-expanded={open}
+    <button ref={button} type="button" className={picker?s.mode:s.icon} aria-label={label} aria-expanded={open}
       title={label} onClick={() => setOpen(current => !current)}>{trigger}</button>
     {open && <div className={s.menuContent} role="group" aria-label={label}>{children(close)}</div>}
   </div>

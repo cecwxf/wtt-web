@@ -62,6 +62,46 @@ for(const [label,filename,pattern] of [
   expect(sends).toBe(0)
 })
 
+test('standalone composer separates destinations, agents and one-shot tools',async({page},info)=>{
+  await page.setViewportSize({width:820,height:700})
+  await prepare(page,true,'62180507-270e-4055-a19b-a33993d0628a')
+  await page.addInitScript(()=>{
+    Object.assign(window,{wttBotWindow:{
+      botDevice:async()=>'desktop',botAdapters:async()=>['codex','pi'],botRemote:async()=>null,
+      sendBotFull:async()=>{},localDsh:true,platform:'linux',
+    }})
+  })
+  await page.route('**/cloud-adapters',route=>route.fulfill({json:{adapters:['dsh']}}))
+  await page.goto('/bot')
+  const button=(name:string)=>page.getByRole('button',{name,exact:true})
+  await button('Run with: Local · WTT Bot').click()
+  const menu=page.getByRole('group',{name:/Run with:/})
+  await expect(menu.getByText('Pi Agent')).toBeVisible()
+  await expect(menu).not.toContainText(/OpenCode|Cloud control|Bot team|Sandbox/)
+  await page.screenshot({path:info.outputPath('local.png')})
+  await button('Codex').click()
+  await expect(page.locator('footer select[data-local-adapter]')).toHaveValue('codex')
+  await button('Run with: Local · Codex').click()
+  await menu.getByRole('button',{name:'Cloud',exact:true}).click()
+  await expect(menu.getByText('DSH')).toBeVisible()
+  await expect(menu.getByText('Codex')).toHaveCount(0)
+  await menu.getByRole('button',{name:'Remote',exact:true}).click()
+  await expect(button('Configure SSH')).toBeVisible()
+  await menu.getByRole('button',{name:'Local',exact:true}).click()
+  await page.keyboard.press('Escape')
+  await page.reload()
+  await expect(button('Run with: Local · Codex')).toBeVisible()
+  await button('Composer actions').click()
+  await button('Bot team').click()
+  await page.getByTitle('Return to Local · Codex').click()
+  await expect(button('Run with: Local · Codex')).toBeVisible()
+  await page.setViewportSize({width:370,height:600})
+  await button('Run with: Local · Codex').click()
+  expect(await button('Run with: Local · Codex').locator('span').evaluate(el=>el.scrollWidth<=el.clientWidth)).toBeTruthy()
+  await expect(menu).toBeInViewport({ratio:1})
+  await page.screenshot({path:info.outputPath('compact.png')})
+})
+
 test('auto team shows handoff history and the final worker',async({page})=>{
   await prepare(page,false)
   await page.route('**/bot/'+bot,route=>route.fulfill({json:{

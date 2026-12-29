@@ -17,6 +17,10 @@ const sites: [RegExp, string][] = [
 ]
 export function browserRoute(prompt: string) {
   const text = prompt.trim()
+  // Explicit machine operations must not send a host or path to a search provider.
+  if (/\b(?:ssh|scp|sftp|local_agent|local_write|local_read)\b/i.test(text) ||
+    (!/https?:\/\/|浏览器|官网|\bbrowser\b/i.test(text) &&
+      /本机|本地文件|我的电脑|\blocal (?:file|disk|folder|directory|shell)\b|(?:^|\s)(?:~\/|\/(?:home|Users|tmp)\/|[A-Z]:\\)/i.test(text))) return
   // A shared specialist is an internal directory entry, not a web search.
   if (/(?:共享|团队)\s*(?:bot|智能体)|\b(?:shared|team)\s+bots?\b/i.test(text)
       && !/https?:\/\/|上网|联网|浏览器|\b(?:online|browser)\b/i.test(text)) return

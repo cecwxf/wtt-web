@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from 'react'
-import {Cloud,Laptop,Server,RotateCw} from 'lucide-react'
+import {Check,Cloud,Laptop,Server,RotateCw,Sparkles,Terminal} from 'lucide-react'
 import useSWR from 'swr'
 import {getBotBridge} from '@/lib/desktop'
 import type { Tr,Api } from './model'
@@ -147,7 +147,8 @@ export function AdapterOptions({available,files=false}:{available:string[];files
     <option key={key} value={key} disabled={files}>{adapters[key]}</option>
   )}</>
 }
-export function ExecutionSettings({tr,c,change}:{tr:Tr;c:ReturnType<typeof useComputer>;change:()=>void}){
+export function ExecutionSettings({tr,c,change,pick,files=false}:{tr:Tr;c:ReturnType<typeof useComputer>;change:()=>void;pick?:()=>void;files?:boolean}){
+  const refresh=tr('重新检测','Check again')
   return <div className={s.settings}>
     <div className={s.tabs}>{places.map((p,i)=>{
       const Icon=[Laptop,Cloud,Server][i]
@@ -158,7 +159,18 @@ export function ExecutionSettings({tr,c,change}:{tr:Tr;c:ReturnType<typeof useCo
       <RemoteDot c={c}/>
       {c.opening?tr('正在配置 SSH…','Configuring SSH…'):c.remote?c.remote.username+'@'+c.remote.host+':'+c.remote.port:c.sshReady?tr('配置 SSH 连接','Configure SSH'):tr('请先升级桌面版','Update the desktop app')}</button>}
     {c.place==='remote'&&c.setupError&&<small role="alert">{tr('未能打开 SSH 配置，请回到当前 Bot 窗口重试。','Could not open SSH settings. Focus this Bot window and try again.')}</small>}
-    <div className={s.row}>
+    {pick?<div className={s.agents}>
+      <div>{tr('执行 Agent','Run with')}
+        <button type="button" disabled={c.busy} aria-label={refresh} title={refresh} onClick={()=>void c.refresh()}><RotateCw size={14}/></button>
+      </div>
+      {(['bot',...adapterKeys.filter(k=>c.available.includes(k))] as Agent[]).map(k=>
+        <button key={k} type="button" aria-pressed={c.agent===k} disabled={files&&k!=='bot'}
+          onClick={()=>{c.select(k);change();pick()}}>
+          {k==='bot'?<Sparkles size={15}/>:<Terminal size={15}/>}
+          {k==='bot'?'WTT Bot':adapters[k]}
+          {c.agent===k&&<Check size={15}/>}
+        </button>)}
+    </div>:<div className={s.row}>
       <label>{tr('执行 Agent','Run with')}
         <select value={c.missing?'':c.agent} onChange={e=>{c.select(e.target.value as Agent);change()}}>
           {c.missing&&<option disabled value="">{c.busy?tr('检测中…','Checking…'):tr('请重新选择','Select again')}</option>}
@@ -166,8 +178,8 @@ export function ExecutionSettings({tr,c,change}:{tr:Tr;c:ReturnType<typeof useCo
           <AdapterOptions available={c.available}/>
         </select>
       </label>
-      <button type="button" disabled={c.busy} title={tr('重新检测','Check again')} onClick={()=>void c.refresh()}><RotateCw size={15}/></button>
-    </div>
+      <button type="button" disabled={c.busy} title={refresh} onClick={()=>void c.refresh()}><RotateCw size={15}/></button>
+    </div>}
     {c.connection&&c.connection!=='online'?<small role="status">{c.connectionText}</small>:c.failed&&<small role="status">{c.place==='cloud'?tr('未能检测，请确认云端电脑已唤醒。','Check that your cloud computer is awake.'):tr('连接失败，请重新检测。','Connection failed. Check again.')}</small>}
   </div>
 }

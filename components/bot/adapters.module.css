@@ -9,6 +9,15 @@
 .row button:hover,.settings .ssh:hover {background:color-mix(in srgb,currentColor 6%,transparent)}
 .settings .ssh {overflow-wrap:anywhere;border:1px solid color-mix(in srgb,currentColor 12%,transparent)}
 .settings small {opacity:.75}
+.settings:has(.agents) {gap:7px;padding:0}
+.agents>div {display:flex;align-items:center;justify-content:space-between;color:var(--quiet);font-size:12px;padding-inline-start:8px}
+.settings .agents>div button {width:30px;min-height:28px;padding:4px}
+.settings .agents>button {justify-content:flex-start;width:100%;padding:6px 8px}
+.settings .agents button {font-size:13px}
+.settings .tabs button {font-size:13px;padding-inline:3px}
+.settings:has(.agents) .tabs button[aria-pressed=true] {color:var(--ink);background:var(--field)}
+.agents>button[aria-pressed=true] {background:var(--hover)}
+.agents>button svg:last-child:not(:first-child) {margin-inline-start:auto;color:var(--accent)}
 .dot {display:inline-block;flex:0 0 8px;height:8px;width:8px;border-radius:50%;background:#979da4}
 .dot[data-connection=online] {background:#22b467}
 .dot[data-connection=checking] {background:#daa136}

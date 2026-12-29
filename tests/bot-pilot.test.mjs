@@ -46,6 +46,8 @@ test('route a live task but leave existing tools, public screenshots and ordinar
   assert.equal(exports.browserRoute('访问 https://www.python.org/ 并截图'),undefined)
   assert.equal(exports.browserRoute('不要打开浏览器，解释网页排序'),undefined)
   assert.equal(exports.browserRoute('请用本机 Codex 打开 WTT 的文件'),undefined)
+  assert.equal(exports.browserRoute('在本机搜索项目目录'),undefined)
+  assert.equal(exports.browserRoute('通过 ssh 在主机上搜索昨天的日志'),undefined)
   assert.equal(exports.browserRoute('只返回 WTT，不访问文件'),undefined)
   assert.equal(exports.browserRoute('统计 sample.xlsx 的价格合计'),undefined)
   assert.equal(exports.browserRoute('请压缩当前会话，然后告诉我最新发布日'),undefined)
