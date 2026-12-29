@@ -5,6 +5,7 @@ import { useSearchParams } from 'next/navigation'
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowRight, Check, Github, LoaderCircle, Smartphone, Twitter } from 'lucide-react'
 import { WttLogo } from '@/components/ui/wtt-logo'
+import BotPhoneSignIn from '@/components/bot/phone-sign-in'
 
 type Provider = 'github' | 'google' | 'twitter' | 'wtt'
 const names = { github: 'GitHub', google: 'Google', twitter: 'X / Twitter' }
@@ -43,6 +44,7 @@ function NativeLogin() {
   const [approved,setApproved] = useState(false)
   const [approvalFailed, setApprovalFailed] = useState(false)
   const [english, setEnglish] = useState(false)
+  const [phoneMode, setPhoneMode] = useState(false)
   const inFlight = useRef<AbortController | null>(null)
   useEffect(() => { setEnglish(!navigator.language.startsWith('zh')) }, [])
   const label = (zh: string, en: string) => english ? en : zh
@@ -61,7 +63,7 @@ function NativeLogin() {
   useEffect(() => {
     const abort = new AbortController()
     let expiry: ReturnType<typeof setTimeout> | undefined
-    setProvider(null); setBot(false); setDeviceHandoff(false); setError(''); setExpired(false); setCallback(''); setApproved(false); setApprovalFailed(false); setBusy(false)
+    setProvider(null); setBot(false); setDeviceHandoff(false); setError(''); setExpired(false); setCallback(''); setApproved(false); setApprovalFailed(false); setBusy(false); setPhoneMode(false)
     if (!ticket || ticket.length > 2048 || query.getAll('request').length !== 1) {
       setError('Invalid login request'); return () => abort.abort()
     }
@@ -111,27 +113,34 @@ function NativeLogin() {
   }, [autoComplete, ticket])
 
   useEffect(() => {
-    if (!provider || !autoComplete || !returnedFromLogin || !browserUser || expired || busy || approved || approvalFailed) return
+    if (!provider || !autoComplete || phoneMode || !returnedFromLogin || !browserUser || expired || busy || approved || approvalFailed) return
     // A forwarded device URL alone cannot authorize an already-signed-in browser.
     try {
       if (sessionStorage.getItem(botLoginKey) !== ticket) return
       sessionStorage.removeItem(botLoginKey)
     } catch { return }
     void approve()
-  }, [provider, autoComplete, returnedFromLogin, browserUser, expired, busy, approved, approvalFailed, ticket, approve])
+  }, [provider, autoComplete, phoneMode, returnedFromLogin, browserUser, expired, busy, approved, approvalFailed, ticket, approve])
 
   return <main className="flex min-h-[100dvh] items-center justify-center bg-white px-6 py-12 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100">
     <section className={`w-full max-w-sm space-y-6 ${bot?'text-center':''}`}>
       <div className={bot?'flex justify-center':undefined}><WttLogo size={48} /></div>
       <div><h1 className="text-2xl font-semibold">{bot?label('登录 WTT Bot','Sign in to WTT Bot'):label('登录 WTT', 'Sign In to WTT')}</h1>
-        {!approved&&<p className="mt-2 text-sm text-zinc-500">{label('授权此设备使用你的 WTT 账号', 'Authorize this device to use your WTT account')}</p>}</div>
+        {!approved&&<p className="mt-2 text-sm text-zinc-500">{phoneMode
+          ? label('使用手机号登录','Sign in with your phone number')
+          : label('授权此设备使用你的 WTT 账号', 'Authorize this device to use your WTT account')}</p>}</div>
       {error && <p role="alert" className="break-words text-sm leading-6 text-red-600 dark:text-red-400">{error}</p>}
       {expired && !approved && <p role="alert" className="text-sm text-red-600">{label('请求已过期，请返回 App 重新登录。', 'Request expired. Restart login from the app.')}</p>}
       {!provider && !error && <LoaderCircle aria-label="Loading" className="h-5 w-5 animate-spin" />}
       {approved&&<p role="status" className="flex items-center justify-center gap-2 text-sm text-zinc-600 dark:text-zinc-300">
         <Check className="h-4 w-4" aria-hidden="true" />{label('已授权，WTT Bot 正在打开聊天。','Approved. WTT Bot is opening your chat.')}
       </p>}
-      {provider && !expired && !approved && <>
+      {provider && !expired && !approved && (autoComplete && phoneMode
+        ? <BotPhoneSignIn tr={label} back={() => {setError('');setPhoneMode(false)}} approved={async () => {
+            setPhoneMode(false)
+            await approve()
+          }}/>
+        : <>
         {status === 'loading' ? <LoaderCircle aria-label="Loading account" className="h-5 w-5 animate-spin" />
           : browserUser ? <>
             <div className="border-y border-zinc-200 py-4 dark:border-zinc-800">
@@ -154,10 +163,13 @@ function NativeLogin() {
           {method === 'github' ? <Github className="h-4 w-4" /> : method === 'twitter' ? <Twitter className="h-4 w-4" /> : <span aria-hidden="true" className="font-semibold">G</span>}
           {label('使用', 'Continue with')} {names[method]}
         </button>)}
-        {!callback && <a onClick={rememberLogin} href={'/mobile/login?' + new URLSearchParams({ callbackUrl: loginReturnPath })} className="flex min-h-10 items-center justify-center gap-2 text-sm text-zinc-500 hover:text-zinc-900 dark:hover:text-white">
+        {!callback && (autoComplete ? <button type="button" disabled={busy || status === 'loading'}
+          onClick={() => {setError('');setPhoneMode(true)}} className="mx-auto flex min-h-10 items-center justify-center gap-2 px-2 text-sm text-zinc-500 hover:text-zinc-900 dark:hover:text-white">
+          {label('使用其他手机号账号', 'Use Another Phone Account')}<ArrowRight className="h-4 w-4" />
+        </button> : <a href={'/mobile/login?' + new URLSearchParams({ callbackUrl: loginReturnPath })} className="flex min-h-10 items-center justify-center gap-2 text-sm text-zinc-500 hover:text-zinc-900 dark:hover:text-white">
           {label('使用手机号或其他账号', 'Use Phone or Another Account')}<ArrowRight className="h-4 w-4" />
-        </a>}
-      </>}
+        </a>)}
+      </>)}
       {callback && <a href={callback} className="flex min-h-11 items-center justify-center gap-2 rounded-md bg-emerald-700 px-4 py-3 text-sm text-white">
         <Smartphone className="h-4 w-4" />{bot?label('返回 WTT Bot','Return to WTT Bot'):label('返回 WTT App', 'Return to WTT App')}
       </a>}

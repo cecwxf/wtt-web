@@ -169,6 +169,57 @@ test('Bot automatically retries a transient approval failure after OAuth in the 
   expect(approvals).toBe(2)
 })
 
+for (const mode of ['password', 'code'] as const) {
+  test('Bot phone ' + mode + ' stays on the Bot page and approves the new account', async ({page}) => {
+    let signedIn=false
+    let approvals=0
+    await page.route('**/api/native-login/inspect', route => route.fulfill({json:{
+      provider:'wtt',bot:true,deviceHandoff:true,expiresAt:Date.now()+600_000,
+    }}))
+    await page.route('**/api/auth/providers', route => route.fulfill({json:{
+      credentials:{id:'credentials',type:'credentials'},github:{id:'github',type:'oauth'},
+    }}))
+    await page.route('**/api/auth/csrf',route=>route.fulfill({json:{csrfToken:'fixture'}}))
+    await page.route('**/api/auth/session',route=>route.fulfill({json:{
+      userId:signedIn?'new-account':'existing-account',user:{name:signedIn?'New account':'Existing account'},
+    }}))
+    await page.route('**/api/wtt/auth/phone/send-code',route=>{
+      expect(route.request().postDataJSON()).toEqual({phone:'13800138000',purpose:'login'})
+      return route.fulfill({json:{ok:true}})
+    })
+    await page.route('**/api/auth/callback/credentials',route=>{
+      const body=new URLSearchParams(route.request().postData()||'')
+      expect(body.get('authType')).toBe(mode==='password'?'phone_password':'phone_code')
+      expect(body.get('phone')).toBe('13800138000')
+      expect(body.get(mode==='password'?'password':'code')).toBe(mode==='password'?'fixture-password':'123456')
+      signedIn=true
+      return route.fulfill({json:{url:route.request().url()}})
+    })
+    await page.route('**/api/native-login/approve',route=>{
+      expect(signedIn).toBe(true)
+      expect(route.request().postDataJSON()).toEqual({request_ticket:ticket})
+      approvals++
+      return route.fulfill({json:{approved:true}})
+    })
+    await page.goto('/native-login?request='+ticket)
+    await expect(page.getByText('Existing account')).toBeVisible()
+    await page.getByRole('button',{name:'Use Another Phone Account'}).click()
+    await expect(page).toHaveURL(/\/native-login\?/)
+    await expect(page.getByRole('button',{name:'Continue with GitHub'})).toHaveCount(0)
+    await page.getByLabel('Phone number').fill('13800138000')
+    if(mode==='code'){
+      await page.getByRole('button',{name:'Use SMS code'}).click()
+      await page.getByRole('button',{name:'Send code'}).click()
+      await expect(page.getByText('Verification code sent.')).toBeVisible()
+      await page.getByLabel('Verification code').fill('123456')
+    }else await page.getByLabel('Password',{exact:true}).fill('fixture-password')
+    await page.getByRole('button',{name:'Sign in to WTT Bot',exact:true}).click()
+    await expect(page.getByRole('status')).toContainText('WTT Bot is opening your chat')
+    await expect(page).toHaveURL(/\/native-login\?/)
+    expect(approvals).toBe(1)
+  })
+}
+
 test('forwarded Bot link cannot silently authorize an existing browser session', async ({ page }) => {
   let approvals = 0
   await page.route('**/api/native-login/inspect', route => route.fulfill({
