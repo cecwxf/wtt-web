@@ -44,6 +44,66 @@ test('Bot can reopen the browser without replacing an in-flight request', async 
   await expect(page.locator('main [role=alert]')).toHaveCount(0)
 })
 
+test('native approval focuses a draft before fetching the roster or history', async ({page})=>{
+  const session={userId:'alice',user:{name:'Alice'},accessToken:'child',mobileWebSessionId:'scoped',expires:'2099-01-01'}
+  let signedIn=false
+  await page.route('**/api/auth/session',route=>route.fulfill({json:signedIn?session:{}}))
+  await page.addInitScript(()=>{
+    let phase:(phase:string)=>void
+    let handoff:(session:unknown)=>void
+    let complete:(result:{ok:boolean})=>void
+    Object.defineProperty(window,'wttDesktop',{value:{isDesktop:true,auth:{
+      status:async()=>({pending:false,phase:'browser'}),
+      reopen:async()=>{},
+      login:()=>new Promise(resolve=>{complete=resolve}),
+      onPhase:(callback:typeof phase)=>{phase=callback;return()=>{}},
+      onSessionReady:(callback:typeof handoff)=>{handoff=callback;return()=>{}},
+    }}})
+    window.addEventListener('fixture-approved',()=>phase('connecting'))
+    window.addEventListener('fixture-session',()=>{
+      handoff({userId:'alice',user:{name:'Alice'},accessToken:'child',mobileWebSessionId:'scoped',expires:'2099-01-01'})
+      complete({ok:true})
+    })
+  })
+  const bot='31abf8a5-862e-42a6-8cd8-8f20754f2b03'
+  const profile={id:bot,name:'Atlas',avatar:0,model:'flash'}
+  let rosterReady!:()=>void
+  let historyReady!:()=>void
+  const rosterGate=new Promise<void>(resolve=>{rosterReady=resolve})
+  const historyGate=new Promise<void>(resolve=>{historyReady=resolve})
+  await page.route('**/api/wtt/bot**',async route=>{
+    const path=new URL(route.request().url()).pathname
+    if(path.endsWith('/bot')){
+      await rosterGate
+      return route.fulfill({json:{paid:true,bots:[profile]}})
+    }
+    if(path.endsWith('/'+bot)){
+      await historyGate
+      return route.fulfill({json:{profile,runs:[],calls:[],routines:[],more:false}})
+    }
+    return route.fulfill({json:[]})
+  })
+  await page.goto('/bot')
+  await page.getByRole('button',{name:/^(sign in|登录)$/i}).click()
+  await expect(page.getByRole('button',{name:/open browser again|重新打开浏览器/i})).toBeVisible()
+  await page.evaluate(()=>window.dispatchEvent(new Event('fixture-approved')))
+  const draft=page.locator('textarea[data-bot-input]')
+  await expect(draft).toBeFocused()
+  await page.keyboard.type('Draft during sign-in')
+  signedIn=true
+  await page.evaluate(()=>window.dispatchEvent(new Event('fixture-session')))
+  await expect(page.locator('textarea[data-bot-input]:not([data-login-input])')).toBeFocused()
+  await expect(draft).toHaveValue('Draft during sign-in')
+  await expect(page.locator('[data-bot-send]')).toBeDisabled()
+  rosterReady()
+  await page.keyboard.type(' and while loading history')
+  await expect(page.locator('[data-bot-send]')).toBeDisabled()
+  historyReady()
+  await expect(page.locator('[data-bot-send]')).toBeEnabled()
+  await expect(draft).toHaveValue('Draft during sign-in and while loading history')
+  await expect(draft).toBeFocused()
+})
+
 test('existing account requires explicit confirmation, with no automatic approval', async ({ page }) => {
   let approvals = 0
   await page.route('**/api/auth/session', route => route.fulfill({ json: { userId: 'alice', user: { name: 'Native login fixture' }, expires: '2099-01-01' } }))

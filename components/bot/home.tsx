@@ -2,7 +2,7 @@
 
 import '@fontsource-variable/inter/wght.css'
 import '@fontsource-variable/inter/wght-italic.css'
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { useSession } from 'next-auth/react'
 import { signOut } from '@/lib/sign-out'
 import type { SettingsPage } from '@/components/ui/wtt-settings-modal'
@@ -15,6 +15,7 @@ import {appRequest,resolveApp} from './discovery'
 import {Brand} from './brand'
 import {McpCard} from './mcp-card'
 import BotWelcome from './welcome'
+import { useBotLoginDraft } from './login-draft'
 import { ToolApprovalPanel } from '@/components/ui/tool-approval-panel'
 import MemoryPanel from './memory'
 import { useBotVoice } from './voice'
@@ -433,7 +434,12 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const [reviewId,reviewing]=useState('')
   const [access,setAccess]=useState<{bot:string;run:string}>()
   const [ask,setAsk]=useState(false)
-  const [draft, write] = useState('')
+  const loginDraft=useBotLoginDraft()
+  const isNativePersonal=standalone && !room && !!getDesktopBridge()?.auth?.reopen
+  const [draft, write] = useState(() => isNativePersonal ? loginDraft?.text || '' : '')
+  useEffect(()=>{
+    if(standalone&&loginDraft?.text)loginDraft.write('')
+  },[standalone,loginDraft])
   const [discovery,suggest]=useState<{requestId:string;key:string;filter:string;title:string;detail:string;connect:boolean;native:boolean;multiple:boolean;oauth:boolean;prompt:string;bot:string}>()
   const [group, team] = useState('')
   const goal = /^\/goal( |$)/.test(draft.trimStart())
@@ -655,9 +661,16 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
   )
   const info = id && id === timelineId ? timeline.data : undefined
   const b = info?.profile
+  const canType = !busy && (isNativePersonal || !!b)
+  useLayoutEffect(()=>{
+    if(!isNativePersonal||!composer.current)return
+    composer.current.focus({preventScroll:true})
+    const end=composer.current.value.length
+    composer.current.setSelectionRange(end,end)
+  },[isNativePersonal])
   useEffect(()=>{
-    if(standalone&&b&&composer.current&&!composer.current.disabled)getDesktopBridge()?.auth?.chatReady?.()
-  },[standalone,b,busy])
+    if(standalone&&canType&&composer.current&&!composer.current.disabled)getDesktopBridge()?.auth?.chatReady?.()
+  },[standalone,canType])
   useEffect(()=>setAgentModel(''),[id,mode,b?.agent])
   useEffect(()=>{
     if(!b||room||b.id!==selected)return
@@ -2051,15 +2064,15 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                     const files=Array.from(e.clipboardData.files)
                     if(files.length){e.preventDefault();void uploads.add(files)}
                   }}
-                  key={id+String(controlling)}
+                  key={String(controlling)}
                   rows={1}
                   ref={composer}
                   maxLength={execution==='cloud'?1207:undefined}
                   placeholder={steering&&redirect?tr('补充要求，在原会话继续…','Redirect in this session…'):steering&&last?.action.interactive?tr('补充表单要求，先预览…','Preview form edits…'):steering&&reviewingResult?tr('补充要求，Bot 将在结果返回后处理…','Update how Bot handles the result…'):
-                    controlling||steering?tr('补充当前任务…','Update current task…'):execution==='cloud'?tr('只读公开网页 · https://','Public pages only · https://'):b ? tr('发消息给 ', 'Message ') + b.name : ''}
+                    controlling||steering?tr('补充当前任务…','Update current task…'):execution==='cloud'?tr('只读公开网页 · https://','Public pages only · https://'):b ? tr('发消息给 ', 'Message ') + b.name : tr('发消息给 WTT Bot','Message WTT Bot')}
                   value={draftText}
                   readOnly={voice.dictating}
-                  disabled={!b || busy}
+                  disabled={!canType}
                   onChange={(e) => {changeQuery();write(prefix+e.target.value)}}
                   onKeyDown={(e) => {
                     if(voice.dictating && e.key==='Enter'){e.preventDefault();return}

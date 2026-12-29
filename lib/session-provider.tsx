@@ -5,6 +5,7 @@ import { SessionProvider, getSession } from 'next-auth/react'
 import { useEffect, useState } from 'react'
 import { DesktopSessionSync } from '@/components/desktop/desktop-session-sync'
 import { getDesktopBridge } from '@/lib/desktop'
+import { BotLoginDraftProvider } from '@/components/bot/login-draft'
 
 export function NextAuthProvider({ children }: { children: React.ReactNode }) {
   const [handoff, setHandoff] = useState<{epoch: number; session: Session}>()
@@ -26,9 +27,11 @@ export function NextAuthProvider({ children }: { children: React.ReactNode }) {
     return () => { epoch++; off() }
   }, [])
   return (
-    <SessionProvider key={handoff?.epoch ?? 0} session={handoff?.session} refetchInterval={5 * 60} refetchOnWindowFocus>
-      <DesktopSessionSync />
-      {children}
-    </SessionProvider>
+    <BotLoginDraftProvider>
+      <SessionProvider key={handoff?.epoch ?? 0} session={handoff?.session} refetchInterval={5 * 60} refetchOnWindowFocus>
+        <DesktopSessionSync />
+        {children}
+      </SessionProvider>
+    </BotLoginDraftProvider>
   )
 }

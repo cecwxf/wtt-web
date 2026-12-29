@@ -89,6 +89,10 @@
   --look-x:0!important;
   --look-y:0!important;
 }
+.app[data-login-composer] .welcome { padding: 0; }
+@media (max-width:760px) {
+  .app[data-login-composer] .roster { display:none; }
+}
 .app * {
   min-width: 0;
   letter-spacing: 0;

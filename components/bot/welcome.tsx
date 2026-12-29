@@ -4,6 +4,8 @@ import { ArrowUpRight, LoaderCircle } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { WttLogo } from '@/components/ui/wtt-logo'
 import { getDesktopBridge, type DesktopSignInResult } from '@/lib/desktop'
+import LoginComposer from './login-composer'
+import { useBotLoginDraft } from './login-draft'
 import type {Tr} from './model'
 import s from './welcome.module.css'
 
@@ -16,6 +18,7 @@ export default function BotWelcome({tr,loading}:{tr:Tr;loading:boolean}){
   const running=useRef(false)
   const cancelled=useRef(false)
   const resuming=useRef(false)
+  const clearDraft=useBotLoginDraft()?.write
   const login=useCallback(async (restore=false)=>{
     if(running.current||resuming.current)return
     const auth=getDesktopBridge()?.auth
@@ -25,6 +28,7 @@ export default function BotWelcome({tr,loading}:{tr:Tr;loading:boolean}){
       return
     }
     running.current=true
+    clearDraft?.('')
     cancelled.current=false
     setPending(true)
     setPhase(restore?'restoring':auth.reopen?'starting':'browser')
@@ -32,13 +36,14 @@ export default function BotWelcome({tr,loading}:{tr:Tr;loading:boolean}){
     try{
       const result=restore?await auth.restore():await auth.login('wtt')
       if(!result.ok&&!cancelled.current&&result.errorCode!=='cancelled'){
+        clearDraft?.('')
         setError(result.errorCode ?? 'failed')
         if(result.errorCode==='session_expired')setSaved(false)
         else void auth.status().then(state=>setSaved(state.hasSavedAccount)).catch(()=>{})
       }
-    }catch{if(!cancelled.current)setError('failed')}
+    }catch{clearDraft?.('');if(!cancelled.current)setError('failed')}
     finally{running.current=false;setPending(false)}
-  },[])
+  },[clearDraft])
   useEffect(()=>{
     const auth=getDesktopBridge()?.auth
     if(loading||!auth)return
@@ -64,13 +69,14 @@ export default function BotWelcome({tr,loading}:{tr:Tr;loading:boolean}){
       if(!active)return
       if(state.phase&&state.phase!=='idle')setPhase(state.phase)
       if(!state.pending&&resuming.current){
+        if(!state.hasSavedAccount)clearDraft?.('')
         resuming.current=false
         setPending(false)
         setSaved(state.hasSavedAccount)
       }
     }).catch(()=>{}),450)
     return ()=>{active=false;off?.();clearInterval(timer)}
-  },[pending])
+  },[pending,clearDraft])
   const text=phase==='restoring'?tr('正在恢复会话','Restoring your session'):
     phase==='connecting'?tr('正在进入聊天','Opening your chat'):
     phase==='browser'?tr('等待浏览器登录','Waiting for browser'):
@@ -81,6 +87,7 @@ export default function BotWelcome({tr,loading}:{tr:Tr;loading:boolean}){
     error==='browser_unavailable'?tr('无法打开默认浏览器。请检查系统设置后重试。','Could not open your default browser. Check system settings and retry.'):
     error?.startsWith('credential_storage_')?tr('无法读取或保存本机会话，请检查应用数据目录。','Could not read or save the session. Check the app data folder.'):
     tr('登录未完成，请重试。','Sign-in did not complete. Try again.')
+  if(phase==='connecting'&&!error)return <LoginComposer tr={tr}/>
   return <main className={s.screen} aria-label="WTT Bot">
     <section className={s.content}>
       <WttLogo size={68}/>
@@ -95,7 +102,7 @@ export default function BotWelcome({tr,loading}:{tr:Tr;loading:boolean}){
           {phase==='browser'&&reopen&&<button className={s.secondary} onClick={()=>void getDesktopBridge()?.auth?.reopen?.().then(()=>setError(undefined)).catch(()=>setError('browser_unavailable'))}>
             {tr('重新打开浏览器','Open browser again')}
           </button>}
-          <button className={s.secondary} onClick={()=>{cancelled.current=true;void getDesktopBridge()?.auth?.cancel().catch(()=>{})}}>{tr('取消','Cancel')}</button>
+          <button className={s.secondary} onClick={()=>{cancelled.current=true;clearDraft?.('');void getDesktopBridge()?.auth?.cancel().catch(()=>{})}}>{tr('取消','Cancel')}</button>
         </div>: saved&&<button className={s.secondary} onClick={()=>void login(true)}>{tr('恢复会话','Restore session')}</button>}
         {error&&<p className={s.error} role="alert">{warning}</p>}
       </div>}
