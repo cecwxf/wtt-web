@@ -710,7 +710,9 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
     !/不要|禁止|无需|不用|不许|别用|不需要|\b(?:don't|without|do not|never)\b/i.test(draft)&&
     (reviewAfter||arithmetic||codeTask&&(!macTask(draft)||/https:\/\//.test(draft)))&&
     (arithmetic||!browserRoute(draft)||/https:\/\//.test(draft))
-  const deviceGoal=dynamic&&/(?:远端|远程电脑|云电脑|云端|沙箱|多台|不同电脑|\b(?:remote|ssh|sandbox|cloud|computers|machines)\b)/i.test(draft)
+  // Offer the planner the roster even when the user doesn't specify a count.
+  // It can still keep a cohesive task on the lead.
+  const deviceGoal=dynamic&&/(?:远端|远程电脑|云电脑|云端|沙箱|多台|不同电脑|协作|分工|委派|接手|调度|(?:不同|其他|其它|多个|另一|本机)的?\s*(?:bot|智能体|助手)|\b(?:remote|ssh|sandbox|cloud|computers|machines|bots|delegate|reassign|collaborate)\b)/i.test(draft)
   const localIntent=!deviceGoal&&((unified&&!dynamic)||localUI&&configured&&!sandbox&&!ssh&&!cli&&!autoTeam&&!specialists&&(
     !!getBotBridge()?.resident&&macTask(draft)||!!(canBrowse&&getBotBridge()?.liveBrowser?.chat&&browserRoute(draft))||
     /\b(?:ssh|local_read|local_write|shell|local_agent)\b|本机|这台电脑/i.test(draft)))
