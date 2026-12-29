@@ -1652,9 +1652,9 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                         {t.receipt_only&&' · '+labels.team_resume}
                         {t.after.length?' · '+tr('依赖 ','After ')+t.after.map(n=>n+1).join(', '):''}</span>
                       {t.handoffs?.map((h,j)=><span key={h.child}>
-                        {r.action.crew![h.from].name} ({labels[h.reason]||tr('未完成','Failed')}) → {r.action.crew![t.handoffs?.[j+1]?.from??t.member].name}
+                        {r.action.crew![h.from].name} ({labels[h.reason]||tr('未完成','Failed')}{h.exit!=null&&h.exit>0?' · exit '+h.exit:''}) → {r.action.crew![t.handoffs?.[j+1]?.from??t.member].name}
                       </span>)}
-                      {t.task}
+                      {t.revised_inspection||t.task}
                       {!!t.evidence?.length&&<span>{t.evidence.map(url=>{try{return new URL(url).hostname}catch{return ''}}).join(' · ')}</span>}
                     </button>)}
                     {r.action.followup&&<small>{active(r.status)?labels.team_followup:tr('已使用保存的回执复核','Rechecked saved receipts')}</small>}

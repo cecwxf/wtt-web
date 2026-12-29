@@ -69,7 +69,7 @@ export type Run = {
     crew?:{id:string;name:string;place?:string;agent?:string}[]
     followup?:boolean
     tasks?:{member:number;task:string;after:number[];status:string;retried?:boolean;receipt_count?:number;receipt_only?:boolean;tokens?:number;spent?:number;child?:string;evidence?:string[];
-      handoffs?:{from:number;child:string;reason:string}[]}[]
+      revised_inspection?:string;handoffs?:{from:number;child:string;reason:string;exit?:number}[]}[]
     phase?:string
     samples?:number
     completed?:number
@@ -326,6 +326,8 @@ export const stages = (tr: Tr): Record<string, string> => ({
   provider: tr('模型服务未能完成回复', 'Model unavailable'),
   timeout: tr('等待超时', 'Timed out'),
   dispatch: tr('派发未确认', 'Dispatch not confirmed'),
+  execution_failed:tr('执行失败','Execution failed'),
+  incomplete_inspection:tr('检查结果不完整','Incomplete inspection'),
   agent: tr('Agent 不可用或执行失败', 'Agent unavailable or failed'),
   cli_login: tr('本机 Agent 认证失败，请在终端中检查登录状态。','Local agent authentication failed. Check sign-in in your terminal.'),
   cli_plugin: tr('OpenCode 启动失败，请检查本机插件是否与当前版本兼容。','OpenCode startup failed. Check plugin compatibility on this computer.'),
