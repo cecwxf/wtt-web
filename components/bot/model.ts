@@ -67,7 +67,8 @@ export type Run = {
     dispatch?:{place:string;agent:string}
     mission?:string
     crew?:{id:string;name:string;place?:string;agent?:string}[]
-    tasks?:{member:number;task:string;after:number[];status:string;retried?:boolean;tokens?:number;spent?:number;child?:string;evidence?:string[];
+    followup?:boolean
+    tasks?:{member:number;task:string;after:number[];status:string;retried?:boolean;receipt_count?:number;receipt_only?:boolean;tokens?:number;spent?:number;child?:string;evidence?:string[];
       handoffs?:{from:number;child:string;reason:string}[]}[]
     phase?:string
     samples?:number
@@ -131,6 +132,8 @@ export const stages = (tr: Tr): Record<string, string> => ({
   team_replan:tr('重新规划','Replanning'),replanning:tr('正在寻找替补','Finding a replacement'),
   team_handoff:tr('已转交','Reassigned'),no_evidence:tr('缺少执行回执','Missing execution receipt'),
   team_checkpoint:tr('已保存执行回执','Execution receipt saved'),
+  team_proof:tr('已核对执行回执','Execution receipts collected'),
+  team_followup:tr('正在根据原始回执重新复核','Rechecking saved receipts'),
   team_resume:tr('接手复核，不重复执行','Reviewing the saved result without rerunning'),
   command_format:tr('尚未执行，正在调整命令格式','Reformatting before execution'),
   blocked:tr('前置任务未完成','Dependency failed'),

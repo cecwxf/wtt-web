@@ -710,11 +710,12 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
     !/不要|禁止|无需|不用|不许|别用|不需要|\b(?:don't|without|do not|never)\b/i.test(draft)&&
     (reviewAfter||arithmetic||codeTask&&(!macTask(draft)||/https:\/\//.test(draft)))&&
     (arithmetic||!browserRoute(draft)||/https:\/\//.test(draft))
-  const localIntent=(unified&&!dynamic)||localUI&&configured&&!sandbox&&!ssh&&!cli&&!autoTeam&&!specialists&&(
+  const deviceGoal=dynamic&&/(?:远端|远程电脑|云电脑|云端|沙箱|多台|不同电脑|\b(?:remote|ssh|sandbox|cloud|computers|machines)\b)/i.test(draft)
+  const localIntent=!deviceGoal&&((unified&&!dynamic)||localUI&&configured&&!sandbox&&!ssh&&!cli&&!autoTeam&&!specialists&&(
     !!getBotBridge()?.resident&&macTask(draft)||!!(canBrowse&&getBotBridge()?.liveBrowser?.chat&&browserRoute(draft))||
-    /\b(?:ssh|local_read|local_write|shell|local_agent)\b|本机|这台电脑/i.test(draft))
+    /\b(?:ssh|local_read|local_write|shell|local_agent)\b|本机|这台电脑/i.test(draft)))
   const match=id===primary&&!room&&!live&&!controlling&&mode==='auto'&&execution==='auto'&&!autoTeam&&!localIntent&&
-    !appTurn&&!quote&&!refs.length&&!notify&&!!peers.length&&shouldMatch(draft,peers)
+    !goal&&!appTurn&&!quote&&!refs.length&&!notify&&!!peers.length&&shouldMatch(draft,peers)
   const pool=useDispatch('primary',id,peers.map(x=>x.id),token||'',tr,match&&localUI&&!!getBotBridge()?.primaryDispatch)
   const adapterStep=last?.steps.find(s=>['local_agent','cloud_agent'].includes(s.name)&&s.adapter)
   const redirect=!!adapterStep&&['dsh','agy','opencode'].includes(adapterStep.adapter||'')
@@ -1645,6 +1646,8 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                       onClick={()=>visitJob(r.action.crew![t.member].id,t.child!)}>
                       <span>{i+1}. {r.action.crew![t.member].name} · {r.action.crew![t.member].place&&destination(r.action.crew![t.member],tr)+' · '}{labels[t.status]||t.status}
                         {t.retried&&' · '+tr('已重试','Retried')}
+                        {t.receipt_count?' · '+tr('回执 ','Receipts ')+t.receipt_count:''}
+                        {t.receipt_only&&' · '+labels.team_resume}
                         {t.after.length?' · '+tr('依赖 ','After ')+t.after.map(n=>n+1).join(', '):''}</span>
                       {t.handoffs?.map((h,j)=><span key={h.child}>
                         {r.action.crew![h.from].name} ({labels[h.reason]||tr('未完成','Failed')}) → {r.action.crew![t.handoffs?.[j+1]?.from??t.member].name}
@@ -1652,6 +1655,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                       {t.task}
                       {!!t.evidence?.length&&<span>{t.evidence.map(url=>{try{return new URL(url).hostname}catch{return ''}}).join(' · ')}</span>}
                     </button>)}
+                    {r.action.followup&&<small>{active(r.status)?labels.team_followup:tr('已使用保存的回执复核','Rechecked saved receipts')}</small>}
                   </details>}
                   {(r.action.samples||0)>1&&<small className={s.origin}>
                     {tr('检查','Checks')} {r.action.completed}/{r.action.samples}
