@@ -136,7 +136,7 @@ function NativeLogin() {
         <Check className="h-4 w-4" aria-hidden="true" />{label('已授权，WTT Bot 正在打开聊天。','Approved. WTT Bot is opening your chat.')}
       </p>}
       {provider && !expired && !approved && (autoComplete && phoneMode
-        ? <BotPhoneSignIn tr={label} back={() => {setError('');setPhoneMode(false)}} approved={async () => {
+        ? <BotPhoneSignIn tr={label} ticket={ticket} back={() => {setError('');setPhoneMode(false)}} approved={async () => {
             setPhoneMode(false)
             await approve()
           }}/>

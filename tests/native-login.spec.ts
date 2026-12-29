@@ -182,14 +182,15 @@ for (const mode of ['password', 'code'] as const) {
     await page.route('**/api/auth/csrf',route=>route.fulfill({json:{csrfToken:'fixture'}}))
     await page.route('**/api/auth/session',route=>route.fulfill({json:{
       userId:signedIn?'new-account':'existing-account',user:{name:signedIn?'New account':'Existing account'},
+      ...(mode==='code'&&signedIn?{botPasswordSetupAvailable:true}:{}),
     }}))
-    await page.route('**/api/wtt/auth/phone/send-code',route=>{
-      expect(route.request().postDataJSON()).toEqual({phone:'13800138000',purpose:'login'})
+    await page.route('**/api/native-login/phone-code',route=>{
+      expect(route.request().postDataJSON()).toEqual({phone:'13800138000',request_ticket:ticket})
       return route.fulfill({json:{ok:true}})
     })
     await page.route('**/api/auth/callback/credentials',route=>{
       const body=new URLSearchParams(route.request().postData()||'')
-      expect(body.get('authType')).toBe(mode==='password'?'phone_password':'phone_code')
+      expect(body.get('authType')).toBe(mode==='password'?'phone_password':'bot_phone_code')
       expect(body.get('phone')).toBe('13800138000')
       expect(body.get(mode==='password'?'password':'code')).toBe(mode==='password'?'fixture-password':'123456')
       signedIn=true
@@ -201,6 +202,13 @@ for (const mode of ['password', 'code'] as const) {
       approvals++
       return route.fulfill({json:{approved:true}})
     })
+    let passwords=0
+    await page.route('**/api/native-login/phone-password',route=>{
+      expect(signedIn).toBe(true)
+      expect(route.request().postDataJSON()).toEqual({request_ticket:ticket,password:'fixture-new-password'})
+      passwords++
+      return route.fulfill({json:{ok:true}})
+    })
     await page.goto('/native-login?request='+ticket)
     await expect(page.getByText('Existing account')).toBeVisible()
     await page.getByRole('button',{name:'Use Another Phone Account'}).click()
@@ -208,15 +216,25 @@ for (const mode of ['password', 'code'] as const) {
     await expect(page.getByRole('button',{name:'Continue with GitHub'})).toHaveCount(0)
     await page.getByLabel('Phone number').fill('13800138000')
     if(mode==='code'){
-      await page.getByRole('button',{name:'Use SMS code'}).click()
       await page.getByRole('button',{name:'Send code'}).click()
       await expect(page.getByText('Verification code sent.')).toBeVisible()
       await page.getByLabel('Verification code').fill('123456')
-    }else await page.getByLabel('Password',{exact:true}).fill('fixture-password')
+    }else {
+      await page.getByRole('button',{name:'Use password'}).click()
+      await page.getByLabel('Password',{exact:true}).fill('fixture-password')
+    }
     await page.getByRole('button',{name:'Sign in to WTT Bot',exact:true}).click()
+    if(mode==='code'){
+      await expect(page.getByRole('heading',{name:'Set a password'})).toBeVisible()
+      expect(approvals).toBe(0)
+      await page.getByLabel('New password',{exact:true}).fill('fixture-new-password')
+      await page.getByLabel('Confirm password',{exact:true}).fill('fixture-new-password')
+      await page.getByRole('button',{name:'Save and continue'}).click()
+    }
     await expect(page.getByRole('status')).toContainText('WTT Bot is opening your chat')
     await expect(page).toHaveURL(/\/native-login\?/)
     expect(approvals).toBe(1)
+    expect(passwords).toBe(mode==='code'?1:0)
   })
 }
 

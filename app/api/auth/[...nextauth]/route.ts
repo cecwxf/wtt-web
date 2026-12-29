@@ -84,7 +84,7 @@ const authOptions: NextAuthOptions = {
         email: { label: "Email", type: "email" },
         password: { label: "Password", type: "password" },
       },
-      async authorize(credentials) {
+      async authorize(credentials, request) {
         const record = credentials as Record<string, string | undefined>
         const authType = (record?.authType || 'email_password').trim()
         const email = (credentials?.email ?? record?.identifier ?? '').trim().toLowerCase()
@@ -98,9 +98,13 @@ const authOptions: NextAuthOptions = {
         if (authType === 'phone_password' && (!phone || !password)) {
           return null
         }
-        if (authType === 'phone_code' && (!phone || !code)) {
+        const botPhone = authType === 'bot_phone_code'
+        if ((authType === 'phone_code' || botPhone) && (!phone || !code)) {
           return null
         }
+        const requestTicket = record?.request_ticket
+        const webOrigin = request.headers?.origin
+        if (botPhone && (!requestTicket || requestTicket.length > 2048 || typeof webOrigin !== 'string')) return null
 
         if (
           ENABLE_TEST_LOGIN &&
@@ -117,12 +121,12 @@ const authOptions: NextAuthOptions = {
         }
 
         try {
-          const endpoint = authType === 'phone_code'
+          const endpoint = botPhone ? '/auth/native-login/phone-login' : authType === 'phone_code'
             ? '/auth/phone/login'
             : authType === 'phone_password'
               ? '/auth/phone/password-login'
               : '/auth/login'
-          const body = authType === 'phone_code'
+          const body = botPhone ? {phone, code, request_ticket:requestTicket, web_origin:webOrigin} : authType === 'phone_code'
             ? { phone, code }
             : authType === 'phone_password'
               ? { phone, password }
@@ -151,6 +155,9 @@ const authOptions: NextAuthOptions = {
             accessToken: data.access_token ?? data.token,
             refreshToken: data.refresh_token,
             accessTokenExpiresAt: accessTokenExpiry(data),
+            ...(botPhone && typeof data.password_setup === 'string' ? {
+              botPasswordSetup: data.password_setup, botPasswordTicket: requestTicket,
+            } : {}),
           }
         } catch (error) {
           console.error("Login error:", error)
@@ -205,6 +212,8 @@ const authOptions: NextAuthOptions = {
     async jwt({ token, user }) {
       if (user) {
         token.mobileWebSessionId = undefined
+        token.botPasswordSetup = user.botPasswordSetup
+        token.botPasswordTicket = user.botPasswordTicket
         token.accessToken = user.accessToken
         token.refreshToken = user.refreshToken
         token.accessTokenExpiresAt = user.accessTokenExpiresAt
@@ -253,6 +262,7 @@ const authOptions: NextAuthOptions = {
       session.userId = token.userId as string
       session.accessTokenRefreshError = token.accessTokenRefreshError as string | undefined
       session.mobileWebSessionId = token.mobileWebSessionId as string | undefined
+      if (token.botPasswordSetup) session.botPasswordSetupAvailable = true
       session.accessTokenExpiresAt = token.accessTokenExpiresAt as number | undefined
       if (token.githubToken) {
         ;(session as unknown as Record<string, unknown>).githubToken = token.githubToken
