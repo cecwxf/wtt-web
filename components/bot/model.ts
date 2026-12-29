@@ -44,6 +44,7 @@ export type Run = {
   updated: string
   model: string
   steps: { name: string; count?:number; checked?:number; reused?:number; deferred?:number; review?:boolean;
+    items?:{text:string;state:'completed'|'in_progress'|'pending'}[]; completed?:number; outcome?:string;
     card?:string; remote_ssh?:boolean; adapter?:string; device?: string; source?: string; at?: string; files?: string[]; url?: string; title?: string; shot?: string; chat?:boolean; child?:string; bot?:string; recipient?:string;resume?:string;summary?:string;automatic?:boolean;previous?:string;origin?:string }[]
   artifact: { name?: string; content?: string }
   action: {
@@ -231,6 +232,12 @@ export const stages = (tr: Tr): Record<string, string> => ({
   dsh_parallel:tr('子 Agent 并行执行','Subagents running in parallel'),
   dsh_compact:tr('压缩会话','Compacting session'),
   dsh_checkpoint:tr('已保存任务进度','Progress saved'),
+  dsh_plan:tr('更新计划','Plan updated'),
+  peer_pool:tr('查找协作者','Finding collaborators'),
+  peer_started:tr('分派协作','Assigned to Bot'),
+  peer_joined:tr('收回协作结果','Bot reported back'),
+  recall_evidence:tr('回看执行结果','Reviewing earlier evidence'),
+  result_verified:tr('已通过复核','Review passed'),
   dsh_resume:tr('从上次进度继续','Resuming from checkpoint'),
   background_shell:tr('启动后台任务','Starting background job'),
   job_list:tr('查询后台任务','Listing jobs'),

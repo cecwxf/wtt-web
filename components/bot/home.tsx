@@ -136,7 +136,7 @@ type Panel =
   | 'apps'
   | null
 type Roster = { bots: Summary[]; paid: boolean; proactive?:boolean }
-type Suggestion = {key:string;bot:string;run:string;kind:'retry'|'schedule'|'approval'|'review';text:string}
+type Suggestion = {key:string;bot:string;run:string;kind:'retry'|'schedule'|'approval'|'review'|'ci';text:string}
 
 function Snapshot({ api, path, title, tr }: { api: Api; path: string; title: string; tr: Tr }) {
   const filename = 'wtt-' + path.split('/').at(-1)!.slice(0,8) + '.jpg'
@@ -156,6 +156,31 @@ function Snapshot({ api, path, title, tr }: { api: Api; path: string; title: str
         <span><Download size={14}/>{filename}</span>
       </a>
     : <div className={s.loading} role="status" aria-label={tr('载入截图', 'Loading snapshot')}/>
+}
+
+function MissionProgress({run,tr}:{run:Run;tr:Tr}){
+  const plan=run.steps.filter(s=>s.name==='dsh_plan'&&s.items).at(-1)
+  const peers=run.steps.filter(s=>s.name==='peer_started')
+  if(!plan&&!peers.length)return null
+  const returned=new Map(run.steps.filter(s=>s.name==='peer_joined').map(s=>[s.child,s.outcome]))
+  const live=active(run.status)
+  const repairs=run.steps.filter(s=>s.name==='stage_repair').length
+  return <details className={s.mission} open={live}>
+    <summary><ListChecks size={15}/>{plan?tr('计划','Plan'):tr('协作','Collaboration')}
+      {plan&&<span>{plan.completed}/{plan.count}</span>}
+      {!!peers.length&&<span><Users size={13}/> {returned.size}/{peers.length}</span>}
+      {!!repairs&&<span>{tr('重新规划','Replanned')} × {repairs}</span>}
+      <ChevronRight size={14}/>
+    </summary>
+    {plan?.items?.map(({text,state},i)=><div key={i} data-current={live&&state==='in_progress'}>
+      {state==='completed'?<Check size={14}/>:live&&state==='in_progress'?<LoaderCircle size={14}/>:<Clock3 size={14}/>}
+      {text||tr('步骤 ','Step ')+(i+1)}
+    </div>)}
+    {peers.map(p=><div key={p.child}>
+      <BotIcon size={14}/>{p.recipient} · {returned.get(p.child)==='ok'?tr('已反馈','Reported'):
+        returned.has(p.child)?tr('未取得有效结果','No usable report'):live?tr('协作中','Working'):tr('已停止','Stopped')}
+    </div>)}
+  </details>
 }
 
 function remoteTurn(run:Run){return run.steps.some(s=>s.remote_ssh)}
@@ -664,8 +689,8 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
   // Only reserve dedicated UI for interactive sessions. The native harness
   // chooses the tools and order, including when the user never names a CLI.
   const dedicated=/登录|注册|填写|接管|截图|截屏|录屏|拖拽|视觉操作|语音|点击坐标|\b(?:sign in|log in|login|screenshot|drag|take over|visual task)\b/i.test(draft)
-  const dynamic=!!getBotBridge()?.dynamicTools&&localUI&&!ssh&&!sandbox&&!cli&&!autoTeam&&!appTurn&&!quote&&!refs.length&&
-    !goal&&!draft.trimStart().startsWith('/')&&draft.length<=12000&&!dedicated
+  const dynamic=!!getBotBridge()?.dynamicTools&&localUI&&!ssh&&!sandbox&&!cli&&!autoTeam&&!appTurn&&
+    !goal&&!draft.trimStart().startsWith('/')&&!dedicated
   const unified=getBotBridge()?.dynamicTools?dynamic:!!getBotBridge()?.unifiedDsh&&localUI&&!ssh&&!sandbox&&!cli&&!autoTeam&&!appTurn&&
     !refs.length&&!quote&&!goal&&(!specialists||reviewAfter)&&draft.length<=8000&&!draft.trimStart().startsWith('/')&&
     !/不要|禁止|无需|不用|不许|别用|不需要|\b(?:don't|without|do not|never)\b/i.test(draft)&&
@@ -1652,6 +1677,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                       !(e.target as Element).closest('a,button,input,textarea'))
                       setAnswerMenu({rid:r.id,point:anchor(e)})
                   }}>
+                    <MissionProgress run={r} tr={tr}/>
                     {r.outcome && <button className={s.activity} data-active={false} onClick={()=>open('steps',r)}>
                       {stateLabel(r,labels)}
                     </button>}
@@ -1795,7 +1821,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
             const target=bots.find(item=>item.id===tip.bot)
             if(!target)return null
             return <div className={s.tip} key={tip.key}>
-              <Star size={14}/><span><strong>{target.name}</strong> · {tip.kind==='schedule'?tr('经常重复，设为例行任务？','Make this a routine?'):tip.kind==='approval'?tr('等待确认','Awaiting approval'):tip.kind==='review'?labels.needs_review:tr('任务未完成','Task unfinished')}
+              <Star size={14}/><span><strong>{target.name}</strong> · {tip.kind==='ci'?tr('CI 检查未通过','CI needs attention'):tip.kind==='schedule'?tr('经常重复，设为例行任务？','Make this a routine?'):tip.kind==='approval'?tr('等待确认','Awaiting approval'):tip.kind==='review'?labels.needs_review:tr('任务未完成','Task unfinished')}
                 <small>{tip.text}</small></span>
               <button onClick={()=>{
                 if(tip.kind!=='schedule')return visitJob(tip.bot,tip.run)
