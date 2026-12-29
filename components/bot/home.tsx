@@ -695,7 +695,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
   const live = active(last?.status)
   const steering=(live||last?.status==='sleeping'&&!!last.action.cloud)&&!controlling
   const peers=bots.filter(x=>x.id!==id&&!x.hidden&&!active(x.status)&&!['deferred','sleeping'].includes(x.status||''))
-  const specialists=/(?:[23二两三]\s*(?:个|位|名|台)?\s*(?:(?:其他|其它|不同|独立)的?\s*)?(?:bot|智能体|助手)|\b(?:two|three|[23])\s+(?:(?:other|independent|different)\s+)?bots\b)/i.test(draft)
+  const specialists=/(?:[23二两三]\s*(?:个|位|名|台)?\s*(?:(?:其他|其它|不同|独立)的?\s*)?(?:(?:本机|远端|云端)\s*)?(?:bot|智能体|助手)|\b(?:two|three|[23])\s+(?:(?:other|independent|different)\s+)?(?:(?:local|remote|cloud)\s+)?bots\b)/i.test(draft)
   const codeTask=/\bcodex\b|代码审查|审查代码|代码复核|编写.{0,10}(?:代码|函数|脚本)|\b(?:code review|review (?:the )?code|(?:write|implement|test) (?:a |the )?(?:function|script|python|code))\b/i.test(draft)
   const arithmetic=/(?:计算器|\bcalculator\b)/i.test(draft)&&/\d\s*(?:[+*/×÷−加减乘除-]|plus|minus|times)\s*\d/i.test(draft)
   const reviewAfter=!!getBotBridge()?.desktopReview&&id===primary&&specialists&&
@@ -713,7 +713,9 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
   // Offer the planner the roster even when the user doesn't specify a count.
   // It can still keep a cohesive task on the lead.
   const deviceGoal=dynamic&&/(?:远端|远程电脑|云电脑|云端|沙箱|多台|不同电脑|协作|分工|委派|接手|调度|(?:不同|其他|其它|多个|另一|本机)的?\s*(?:bot|智能体|助手)|\b(?:remote|ssh|sandbox|cloud|computers|machines|bots|delegate|reassign|collaborate)\b)/i.test(draft)
-  const localIntent=!deviceGoal&&((unified&&!dynamic)||localUI&&configured&&!sandbox&&!ssh&&!cli&&!autoTeam&&!specialists&&(
+  const relayRequest=localUI&&configured&&!sandbox&&!ssh&&!cli&&!dedicated&&
+    /工程接力|项目接力|文件接力|跨(?:电脑|机器|设备).{0,12}(?:写入|工程|项目)|\b(?:project|file) relay\b|cross.device project/i.test(draft)
+  const localIntent=!deviceGoal&&!relayRequest&&((unified&&!dynamic)||localUI&&configured&&!sandbox&&!ssh&&!cli&&!autoTeam&&!specialists&&(
     !!getBotBridge()?.resident&&macTask(draft)||!!(canBrowse&&getBotBridge()?.liveBrowser?.chat&&browserRoute(draft))||
     /\b(?:ssh|local_read|local_write|shell|local_agent)\b|本机|这台电脑/i.test(draft)))
   const match=id===primary&&!room&&!live&&!controlling&&mode==='auto'&&execution==='auto'&&!autoTeam&&!localIntent&&
@@ -1268,6 +1270,9 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
         attachment:localFiles[0],files:localFiles.slice(1),sources:refs.flatMap(x=>x.source?[x.source]:[]),
         group: goal ? group : '',
       }
+      if(relayRequest&&specialists&&id===primary&&!quote&&!refs.length&&!goal&&!autoTeam&&execution==='auto'&&
+        (!pool.on||pool.entries.length<2))
+        throw Error(tr('工程接力需要至少两个可用的执行 Bot，草稿已保留。','Project relay needs two available workers. Draft kept.'))
       if(pool.on&&pool.entries.length){
         await pool.send(draft,body.request_id)
       }else if(match&&!bridge?.localDsh){

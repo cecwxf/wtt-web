@@ -15,7 +15,7 @@ export function destination(d:{place?:string;agent?:string},tr:Tr){
 export function shouldMatch(prompt:string,others:Summary[]){
   const text=prompt.trim()
   if(!text||text.length>8000||/^[\/@]|密码|密钥|口令|令牌|凭据|验证码|不要协作|独自完成|只由你|https?:\/\/|password|api.?key|token|secret|do not delegate|work alone/i.test(text))return false
-  return text.length>=50||/分工|协作|分别|并行|并发|多角度|分头|汇总|协调|综合|对比|调研|复核|交叉验证|制定|设计|开发|实现|上线|交付|编译|部署|远端|远程电脑|云端|云电脑|沙箱|多台|不同电脑|\b(?:remote|ssh|sandbox|cloud|computers|machines)\b|其他\s*bot|parallel|collaborat|coordinate|independently|compare|implement|build|deploy|delegate|other bots/i.test(text)||
+  return text.length>=50||/分工|协作|接力|分别|并行|并发|多角度|分头|汇总|协调|综合|对比|调研|复核|交叉验证|制定|设计|开发|实现|上线|交付|编译|部署|远端|远程电脑|云端|云电脑|沙箱|多台|不同电脑|\b(?:remote|ssh|sandbox|cloud|computers|machines|relay)\b|其他\s*bot|parallel|collaborat|coordinate|independently|compare|implement|build|deploy|delegate|other bots/i.test(text)||
     /[,，、；;\n]|并且|以及|然后|同时|再帮|\band\b/i.test(text)&&text.length>=12||
     others.some(b=>b.name.length>1&&text.toLowerCase().includes(b.name.toLowerCase()))
 }
