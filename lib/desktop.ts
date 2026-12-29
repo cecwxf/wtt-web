@@ -200,6 +200,11 @@ export interface DesktopRuntimeState {
 
 export type NativeControl={pid:number;id:number;name:string;kind:string;label:string;checked?:boolean;value:string}
 export type BotDeviceSettings = {version:string;tray:boolean;login?:boolean;acceleration:boolean;restart:boolean;shortcut:string;point?:boolean;pointKey?:string;updates?:boolean;pending?:string;awayUpdates?:boolean;updateState?:'checking'|'downloading'|'failed'|'blocked'|'current'|'rollback'|'invalid'|'ready'}
+export type DesktopSignInResult = { ok: boolean; userId?: string; errorCode?:
+  'credential_storage_unavailable' | 'credential_storage_recovery_required' |
+  'cancelled' | 'expired' | 'browser_unavailable' | 'session_expired' | 'network' | 'failed'
+};
+
 export interface WttDesktopBridge {
   botVault?:(lang:string)=>Promise<void>
   botUpdate?:(op:'auto'|'check'|'install',token:string)=>Promise<string>
@@ -255,10 +260,11 @@ export interface WttDesktopBridge {
   isDesktop: true;
   platform: string;
   auth?: {
-    status(): Promise<{ pending: boolean; hasSavedAccount: boolean }>;
-    login(provider: 'github' | 'google' | 'twitter' | 'wtt'): Promise<{ ok: boolean; userId?: string; errorCode?: 'credential_storage_unavailable' | 'credential_storage_recovery_required' }>;
-    restore(): Promise<{ ok: boolean; userId?: string; errorCode?: 'credential_storage_unavailable' | 'credential_storage_recovery_required' }>;
+    status(): Promise<{ pending: boolean; hasSavedAccount: boolean; phase?: 'idle' | 'starting' | 'browser' | 'connecting' | 'restoring' }>;
+    login(provider: 'github' | 'google' | 'twitter' | 'wtt'): Promise<DesktopSignInResult>;
+    restore(): Promise<DesktopSignInResult>;
     cancel(): Promise<void>;
+    reopen?(): Promise<void>;
     syncAccount(userId?: string): Promise<void>;
   };
   host?: DesktopHostBridge;

@@ -18,6 +18,8 @@
 .primary:disabled { opacity: .68; }
 .secondary { color: inherit; opacity: .72; }
 .secondary:hover { opacity: 1; }
+.links { display: flex; flex-wrap: wrap; justify-content: center; column-gap: 6px; }
+.links .secondary { padding-inline: 5px; font-size: 12px; }
 .error { color: #a23a36; font-size: 13px; line-height: 1.45; }
 :global(.dark) .error { color: #f2a5a2; }
 .spin { animation: spin 1s linear infinite; }

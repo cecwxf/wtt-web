@@ -2,13 +2,31 @@
 
 import { getProviders, signIn, useSession } from 'next-auth/react'
 import { useSearchParams } from 'next/navigation'
-import { Suspense, useCallback, useEffect, useState } from 'react'
-import { ArrowRight, Github, LoaderCircle, Smartphone, Twitter } from 'lucide-react'
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { ArrowRight, Check, Github, LoaderCircle, Smartphone, Twitter } from 'lucide-react'
 import { WttLogo } from '@/components/ui/wtt-logo'
 
 type Provider = 'github' | 'google' | 'twitter' | 'wtt'
 const names = { github: 'GitHub', google: 'Google', twitter: 'X / Twitter' }
 const botLoginKey = 'wtt-bot-browser-login'
+const retryable = (status: number) => status >= 500 || status === 429
+
+async function request(action: 'inspect' | 'approve', ticket: string, signal: AbortSignal, retry: boolean) {
+  for (let attempt = 0;; attempt++) {
+    try {
+      const response = await fetch('/api/native-login/' + action, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ request_ticket: ticket }), cache: 'no-store',
+        signal: AbortSignal.any([signal, AbortSignal.timeout(12_000)]),
+      })
+      if (!retry || attempt >= 2 || !retryable(response.status)) return response
+    } catch (error) {
+      if (signal.aborted || !retry || attempt >= 2) throw error
+    }
+    await new Promise(resolve => setTimeout(resolve, 500 * 2**attempt))
+    signal.throwIfAborted()
+  }
+}
 
 function NativeLogin() {
   const query = useSearchParams()
@@ -25,6 +43,7 @@ function NativeLogin() {
   const [approved,setApproved] = useState(false)
   const [approvalFailed, setApprovalFailed] = useState(false)
   const [english, setEnglish] = useState(false)
+  const inFlight = useRef<AbortController | null>(null)
   useEffect(() => { setEnglish(!navigator.language.startsWith('zh')) }, [])
   const label = (zh: string, en: string) => english ? en : zh
   const returnPath = '/native-login?' + new URLSearchParams({ request: ticket })
@@ -42,14 +61,14 @@ function NativeLogin() {
   useEffect(() => {
     const abort = new AbortController()
     let expiry: ReturnType<typeof setTimeout> | undefined
-    setProvider(null); setBot(false); setDeviceHandoff(false); setError(''); setExpired(false); setCallback(''); setApproved(false); setApprovalFailed(false)
+    setProvider(null); setBot(false); setDeviceHandoff(false); setError(''); setExpired(false); setCallback(''); setApproved(false); setApprovalFailed(false); setBusy(false)
     if (!ticket || ticket.length > 2048 || query.getAll('request').length !== 1) {
       setError('Invalid login request'); return () => abort.abort()
     }
-    void fetch('/api/native-login/inspect', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ request_ticket: ticket }), signal: abort.signal, cache: 'no-store' })
+    void request('inspect', ticket, abort.signal, true)
       .then(async response => {
-        if (!response.ok) throw new Error('This login request has expired. Please restart from WTT.')
+        if (!response.ok) throw new Error(retryable(response.status) ?
+          'Login service unavailable. Refresh to retry.' : 'This login request has expired. Please restart from WTT.')
         const result = await response.json()
         if (abort.signal.aborted) return
         setProvider(result.provider)
@@ -59,26 +78,36 @@ function NativeLogin() {
       }).catch(reason => { if (!abort.signal.aborted) setError(reason.message) })
     void getProviders().then(result => { if (!abort.signal.aborted) setProviders(Object.keys(result || {})) })
       .catch(() => { if (!abort.signal.aborted) setError('Login providers are unavailable. Please retry.') })
-    return () => { abort.abort(); if (expiry) clearTimeout(expiry) }
+    return () => {
+      abort.abort()
+      inFlight.current?.abort()
+      inFlight.current = null
+      if (expiry) clearTimeout(expiry)
+    }
   }, [ticket, query])
 
   const approve = useCallback(async () => {
+    if (inFlight.current) return
+    const abort = new AbortController()
+    inFlight.current = abort
     setBusy(true); setError(''); setApprovalFailed(false)
     try {
-      const response = await fetch('/api/native-login/approve', { method: 'POST',
-        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ request_ticket: ticket }),
-        cache: 'no-store', signal: AbortSignal.timeout(12_000) })
+      const response = await request('approve', ticket, abort.signal, autoComplete)
       if (!response.ok) throw new Error('Unable to authorize WTT. Please restart login from the app.')
       const result = await response.json()
+      if (abort.signal.aborted) return
       if (result.approved === true) { setApproved(true); return }
       if (autoComplete) throw new Error('Unable to authorize WTT Bot. Please restart login from the app.')
       setCallback(result.callbackUrl)
       window.location.assign(result.callbackUrl)
     } catch (reason) {
+      if (abort.signal.aborted) return
       setApprovalFailed(true)
       setError(reason instanceof Error ? reason.message : 'Unable to authorize WTT')
     }
-    finally { setBusy(false) }
+    finally {
+      if (inFlight.current === abort) { inFlight.current = null; setBusy(false) }
+    }
   }, [autoComplete, ticket])
 
   useEffect(() => {
@@ -92,14 +121,16 @@ function NativeLogin() {
   }, [provider, autoComplete, returnedFromLogin, browserUser, expired, busy, approved, approvalFailed, ticket, approve])
 
   return <main className="flex min-h-[100dvh] items-center justify-center bg-white px-6 py-12 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100">
-    <section className="w-full max-w-sm space-y-6">
-      <WttLogo size={48} />
+    <section className={`w-full max-w-sm space-y-6 ${bot?'text-center':''}`}>
+      <div className={bot?'flex justify-center':undefined}><WttLogo size={48} /></div>
       <div><h1 className="text-2xl font-semibold">{bot?label('登录 WTT Bot','Sign in to WTT Bot'):label('登录 WTT', 'Sign In to WTT')}</h1>
-        <p className="mt-2 text-sm text-zinc-500">{label('授权此设备使用你的 WTT 账号', 'Authorize this device to use your WTT account')}</p></div>
+        {!approved&&<p className="mt-2 text-sm text-zinc-500">{label('授权此设备使用你的 WTT 账号', 'Authorize this device to use your WTT account')}</p>}</div>
       {error && <p role="alert" className="break-words text-sm leading-6 text-red-600 dark:text-red-400">{error}</p>}
       {expired && !approved && <p role="alert" className="text-sm text-red-600">{label('请求已过期，请返回 App 重新登录。', 'Request expired. Restart login from the app.')}</p>}
       {!provider && !error && <LoaderCircle aria-label="Loading" className="h-5 w-5 animate-spin" />}
-      {approved&&<p role="status" className="text-sm text-zinc-500">{label('已授权，WTT Bot 正在打开聊天。','Approved. WTT Bot is opening your chat.')}</p>}
+      {approved&&<p role="status" className="flex items-center justify-center gap-2 text-sm text-zinc-600 dark:text-zinc-300">
+        <Check className="h-4 w-4" aria-hidden="true" />{label('已授权，WTT Bot 正在打开聊天。','Approved. WTT Bot is opening your chat.')}
+      </p>}
       {provider && !expired && !approved && <>
         {status === 'loading' ? <LoaderCircle aria-label="Loading account" className="h-5 w-5 animate-spin" />
           : browserUser ? <>
@@ -111,7 +142,7 @@ function NativeLogin() {
               ? <p role="status" className="flex items-center gap-2 text-sm text-zinc-500">
                   <LoaderCircle className="h-4 w-4 animate-spin" />{label('正在登录 WTT Bot…', 'Signing in to WTT Bot…')}
                 </p>
-              : <button onClick={approve} disabled={busy || !!callback} className="flex min-h-11 w-full items-center justify-center gap-2 rounded-md bg-emerald-700 px-4 py-3 text-sm font-medium text-white disabled:opacity-50">
+              : <button onClick={approve} disabled={busy || !!callback} className={`flex min-h-11 w-full items-center justify-center gap-2 rounded-md px-4 py-3 text-sm font-medium disabled:opacity-50 ${bot?'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900':'bg-emerald-700 text-white'}`}>
                   {busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Smartphone className="h-4 w-4" />}
                   {autoComplete
                     ? approvalFailed ? label('重试登录', 'Retry sign-in') : label('用此账号登录', 'Sign in with this account')

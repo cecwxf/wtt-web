@@ -6,6 +6,44 @@ test.beforeEach(async ({ page }) => {
   await page.route('**/api/native-login/inspect', route => route.fulfill({ json: { provider: 'github', expiresAt: Date.now() + 600_000 } }))
 })
 
+test('Bot restores the saved desktop session without opening the browser', async ({ page }) => {
+  await page.route('**/api/auth/session', route => route.fulfill({ json: {} }))
+  await page.addInitScript(() => {
+    const bridge = { isDesktop: true, auth: {
+      status: async () => ({ hasSavedAccount: true, pending: false }),
+      restore: async () => new Promise(() => {}),
+      login: async () => { throw Error('Unexpected browser launch') },
+      cancel: async () => {},
+      reopen: async () => {},
+    } }
+    Object.defineProperty(window, 'wttDesktop', { value: bridge })
+  })
+  await page.goto('/bot')
+  await expect(page.getByRole('button', { name: /restoring your session|正在恢复会话/i })).toBeDisabled()
+})
+
+test('Bot can reopen the browser without replacing an in-flight request', async ({ page }) => {
+  await page.route('**/api/auth/session', route => route.fulfill({ json: {} }))
+  await page.addInitScript(() => {
+    let pending = false
+    let complete: (value: {ok: boolean; errorCode: string}) => void
+    const bridge = { isDesktop: true, auth: {
+      status: async () => ({ hasSavedAccount: false, pending, phase: pending ? 'browser' : 'idle' }),
+      login: () => { pending = true; return new Promise(resolve => { complete = resolve }) },
+      reopen: async () => { document.body.dataset.reopened = String(pending) },
+      cancel: async () => { pending = false; complete({ ok: false, errorCode: 'cancelled' }) },
+    } }
+    Object.defineProperty(window, 'wttDesktop', { value: bridge })
+  })
+  await page.goto('/bot')
+  await page.getByRole('button', { name: /^(sign in|登录)$/i }).click()
+  await page.getByRole('button', { name: /open browser again|重新打开浏览器/i }).click()
+  await expect(page.locator('body')).toHaveAttribute('data-reopened', 'true')
+  await page.getByRole('button', { name: /^(cancel|取消)$/i }).click()
+  await expect(page.getByRole('button', { name: /^(sign in|登录)$/i })).toBeEnabled()
+  await expect(page.locator('main [role=alert]')).toHaveCount(0)
+})
+
 test('existing account requires explicit confirmation, with no automatic approval', async ({ page }) => {
   let approvals = 0
   await page.route('**/api/auth/session', route => route.fulfill({ json: { userId: 'alice', user: { name: 'Native login fixture' }, expires: '2099-01-01' } }))
@@ -39,7 +77,7 @@ test('expired request cannot authorize the account', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Confirm and Return to WTT' })).toHaveCount(0)
 })
 
-test('Bot automatically approves once after OAuth login in the same tab', async ({ page }) => {
+test('Bot automatically retries a transient approval failure after OAuth in the same tab', async ({ page }) => {
   let authenticated = false
   let approvals = 0
   const request = '/native-login?request=' + ticket
@@ -59,6 +97,7 @@ test('Bot automatically approves once after OAuth login in the same tab', async 
   await page.route('**/api/native-login/approve', async route => {
     approvals++
     expect(route.request().postDataJSON()).toEqual({ request_ticket: ticket })
+    if (approvals === 1) return route.fulfill({ status: 503, json: {} })
     await route.fulfill({ json: { approved: true } })
   })
   await page.goto(request)
@@ -67,7 +106,7 @@ test('Bot automatically approves once after OAuth login in the same tab', async 
   await expect(page.getByRole('button', { name: 'Open WTT Bot' })).toHaveCount(0)
   await page.reload()
   await expect(page.getByRole('button', { name: 'Sign in with this account' })).toBeVisible()
-  expect(approvals).toBe(1)
+  expect(approvals).toBe(2)
 })
 
 test('forwarded Bot link cannot silently authorize an existing browser session', async ({ page }) => {

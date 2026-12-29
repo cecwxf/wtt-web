@@ -1,50 +1,91 @@
 'use client'
 
 import { ArrowUpRight, LoaderCircle } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { WttLogo } from '@/components/ui/wtt-logo'
-import { getDesktopBridge } from '@/lib/desktop'
+import { getDesktopBridge, type DesktopSignInResult } from '@/lib/desktop'
 import type {Tr} from './model'
 import s from './welcome.module.css'
 
 export default function BotWelcome({tr,loading}:{tr:Tr;loading:boolean}){
   const [pending,setPending]=useState(false)
+  const [phase,setPhase]=useState<string>()
   const [saved,setSaved]=useState(false)
-  const [error,setError]=useState('')
-  useEffect(()=>{
-    if(loading)return
-    let active=true
-    void getDesktopBridge()?.auth?.status().then(status=>{if(active)setSaved(status.hasSavedAccount)}).catch(()=>{})
-    return ()=>{active=false}
-  },[loading])
-  async function login(restore=false){
+  const [reopen,setReopen]=useState(false)
+  const [error,setError]=useState<DesktopSignInResult['errorCode']>()
+  const running=useRef(false)
+  const cancelled=useRef(false)
+  const login=useCallback(async (restore=false)=>{
+    if(running.current)return
     const auth=getDesktopBridge()?.auth
     if(!auth){
       const back=location.pathname+location.search
       location.assign('/mobile/login?'+new URLSearchParams({callbackUrl:back}))
       return
     }
+    running.current=true
+    cancelled.current=false
     setPending(true)
-    setError('')
+    setPhase(restore?'restoring':auth.reopen?'starting':'browser')
+    setError(undefined)
     try{
       const result=restore?await auth.restore():await auth.login('wtt')
-      if(!result.ok)setError(tr('登录未完成，请重试。','Sign-in was not completed. Try again.'))
-    }catch{setError(tr('无法登录，请重试。','Unable to sign in. Try again.'))}
-    finally{setPending(false)}
-  }
+      if(!result.ok&&!cancelled.current&&result.errorCode!=='cancelled'){
+        setError(result.errorCode ?? 'failed')
+        if(result.errorCode==='session_expired')setSaved(false)
+        else void auth.status().then(state=>setSaved(state.hasSavedAccount)).catch(()=>{})
+      }
+    }catch{if(!cancelled.current)setError('failed')}
+    finally{running.current=false;setPending(false)}
+  },[])
+  useEffect(()=>{
+    const auth=getDesktopBridge()?.auth
+    if(loading||!auth)return
+    let active=true
+    setReopen(!!auth.reopen)
+    void auth.status().then(state=>{
+      if(!active)return
+      setSaved(state.hasSavedAccount)
+      if(auth.reopen&&state.hasSavedAccount&&!state.pending)void login(true)
+    }).catch(()=>{})
+    return ()=>{active=false}
+  },[loading,login])
+  useEffect(()=>{
+    const auth=getDesktopBridge()?.auth
+    if(!pending||!auth?.reopen)return
+    let active=true
+    const timer=setInterval(()=>void auth.status().then(state=>{
+      if(active&&state.phase&&state.phase!=='idle')setPhase(state.phase)
+    }).catch(()=>{}),450)
+    return ()=>{active=false;clearInterval(timer)}
+  },[pending])
+  const text=phase==='restoring'?tr('正在恢复会话','Restoring your session'):
+    phase==='connecting'?tr('正在进入聊天','Opening your chat'):
+    phase==='browser'?tr('等待浏览器登录','Waiting for browser'):
+    tr('正在打开浏览器','Opening your browser')
+  const warning=error==='network'?tr('连接中断，请检查网络后重试。','Connection interrupted. Check your network and retry.'):
+    error==='expired'?tr('本次登录已过期，请重新登录。','This sign-in expired. Try again.'):
+    error==='session_expired'?tr('会话已过期，请重新登录。','Your session expired. Sign in again.'):
+    error==='browser_unavailable'?tr('无法打开默认浏览器。请检查系统设置后重试。','Could not open your default browser. Check system settings and retry.'):
+    error?.startsWith('credential_storage_')?tr('无法读取或保存本机会话，请检查应用数据目录。','Could not read or save the session. Check the app data folder.'):
+    tr('登录未完成，请重试。','Sign-in did not complete. Try again.')
   return <main className={s.screen} aria-label="WTT Bot">
     <section className={s.content}>
       <WttLogo size={68}/>
       <h1>WTT Bot</h1>
       {loading?<LoaderCircle className={s.spin} size={19} aria-label={tr('加载中','Loading')}/>:
-      <div className={s.actions}>
+      <div className={s.actions} aria-busy={pending}>
         <button className={s.primary} type="button" disabled={pending} onClick={()=>void login()}>
-          {pending?<><LoaderCircle className={s.spin} size={15}/>{tr('等待浏览器登录','Waiting for browser')}</>:
+          {pending?<><LoaderCircle className={s.spin} size={15}/>{text}</>:
           <>{tr('登录','Sign in')}<ArrowUpRight size={16}/></>}
         </button>
-        {pending?<button className={s.secondary} onClick={()=>void getDesktopBridge()?.auth?.cancel()}>{tr('取消','Cancel')}</button>:
-        saved&&<button className={s.secondary} onClick={()=>void login(true)}>{tr('恢复登录','Restore session')}</button>}
-        {error&&<p className={s.error} role="alert">{error}</p>}
+        {pending?<div className={s.links}>
+          {phase==='browser'&&reopen&&<button className={s.secondary} onClick={()=>void getDesktopBridge()?.auth?.reopen?.().then(()=>setError(undefined)).catch(()=>setError('browser_unavailable'))}>
+            {tr('重新打开浏览器','Open browser again')}
+          </button>}
+          <button className={s.secondary} onClick={()=>{cancelled.current=true;void getDesktopBridge()?.auth?.cancel().catch(()=>{})}}>{tr('取消','Cancel')}</button>
+        </div>: saved&&<button className={s.secondary} onClick={()=>void login(true)}>{tr('恢复会话','Restore session')}</button>}
+        {error&&<p className={s.error} role="alert">{warning}</p>}
       </div>}
     </section>
   </main>

@@ -1414,7 +1414,11 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
   }
   const detailButton = () => open(detailTab ? null : 'activity')
   const paint=accents[prefs.accent]||avatarColor(b?.avatar??avatarId(0,8))
-  const logout=()=>void signOut({callbackUrl:standalone?'/bot':location.pathname.startsWith('/mobile')?'/mobile/login':'/login'})
+  const logout=()=>void (async()=>{
+    const auth=getDesktopBridge()?.auth
+    if(standalone&&auth?.reopen)await auth.syncAccount()
+    await signOut({callbackUrl:standalone?'/bot':location.pathname.startsWith('/mobile')?'/mobile/login':'/login'})
+  })().catch(()=>warn(tr('退出未完成，请重试。','Could not sign out. Try again.')))
   return (
     <main
       className={s.app}

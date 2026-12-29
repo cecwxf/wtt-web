@@ -28,7 +28,7 @@ export function DesktopSessionSync() {
         // NextAuth also returns null after a failed session fetch. Lock access
         // without erasing enrollment; explicit disconnect/revoke still erases it.
         // Initial login may have an external browser authorization pending.
-        if (loggedOut) void bridge?.auth?.syncAccount().catch(() => {})
+        if (loggedOut && !bridge?.auth?.reopen) void bridge?.auth?.syncAccount().catch(() => {})
         await (host.suspend ? host.suspend() : host.signOut())
       }
     })().catch(() => {
