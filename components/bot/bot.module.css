@@ -810,6 +810,16 @@
 .markdown td {
   border: 1px solid var(--line);
   padding: 6px 9px;
+  overflow-wrap: break-word;
+  word-break: normal;
+  vertical-align: top;
+}
+.markdown th {
+  min-width: 6ch;
+  white-space: nowrap;
+}
+.markdown td code {
+  overflow-wrap: anywhere;
 }
 .app .activity {
   overflow-wrap:anywhere;

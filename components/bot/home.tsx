@@ -164,12 +164,14 @@ function MissionProgress({run,tr}:{run:Run;tr:Tr}){
   const checkpoint=run.steps.find(s=>s.name==='dsh_checkpoint')
   const audit=run.steps.filter(s=>s.name==='result_audit').at(-1)
   if(!plan&&!peers.length&&!checkpoint)return null
+  const receipts=run.steps.filter(s=>s.name==='desktop_result').length
   const returned=new Map(run.steps.filter(s=>s.name==='peer_joined').map(s=>[s.child,s.outcome]))
   const live=active(run.status)
   const repairs=run.steps.filter(s=>s.name==='stage_repair'||s.name==='proposal_retry').length
   return <details className={s.mission} open={live}>
-    <summary><ListChecks size={15}/>{plan?tr('计划','Plan'):tr('协作','Collaboration')}
+    <summary><ListChecks size={15}/>{plan?tr('计划','Plan'):peers.length?tr('协作','Collaboration'):tr('断点','Checkpoint')}
       {plan&&<span>{plan.completed}/{plan.count}</span>}
+      {live&&receipts>0&&<span>{tr('工具回执','Receipts')} {receipts}</span>}
       {!!peers.length&&<span><Users size={13}/> {returned.size}/{peers.length}</span>}
       {!!repairs&&<span>{tr('重新规划','Replanned')} × {repairs}</span>}
       <ChevronRight size={14}/>
