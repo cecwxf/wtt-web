@@ -44,6 +44,7 @@ export type Run = {
   updated: string
   model: string
   steps: { name: string; count?:number; checked?:number; reused?:number; deferred?:number; review?:boolean;
+    recovered?:number; unresolved?:number; cause?:string; unknown?:boolean;
     items?:{text:string;state:'completed'|'in_progress'|'pending'}[]; completed?:number; outcome?:string;
     card?:string; remote_ssh?:boolean; adapter?:string; device?: string; source?: string; at?: string; files?: string[]; url?: string; title?: string; shot?: string; chat?:boolean; child?:string; bot?:string; recipient?:string;resume?:string;summary?:string;automatic?:boolean;previous?:string;origin?:string }[]
   artifact: { name?: string; content?: string }
@@ -232,6 +233,7 @@ export const stages = (tr: Tr): Record<string, string> => ({
   dsh_parallel:tr('子 Agent 并行执行','Subagents running in parallel'),
   dsh_compact:tr('压缩会话','Compacting session'),
   dsh_checkpoint:tr('已保存任务进度','Progress saved'),
+  proposal_retry:tr('正在重新规划未执行的步骤','Replanning an unissued step'),
   dsh_plan:tr('更新计划','Plan updated'),
   peer_pool:tr('查找协作者','Finding collaborators'),
   peer_started:tr('分派协作','Assigned to Bot'),

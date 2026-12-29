@@ -161,10 +161,12 @@ function Snapshot({ api, path, title, tr }: { api: Api; path: string; title: str
 function MissionProgress({run,tr}:{run:Run;tr:Tr}){
   const plan=run.steps.filter(s=>s.name==='dsh_plan'&&s.items).at(-1)
   const peers=run.steps.filter(s=>s.name==='peer_started')
-  if(!plan&&!peers.length)return null
+  const checkpoint=run.steps.find(s=>s.name==='dsh_checkpoint')
+  const audit=run.steps.filter(s=>s.name==='result_audit').at(-1)
+  if(!plan&&!peers.length&&!checkpoint)return null
   const returned=new Map(run.steps.filter(s=>s.name==='peer_joined').map(s=>[s.child,s.outcome]))
   const live=active(run.status)
-  const repairs=run.steps.filter(s=>s.name==='stage_repair').length
+  const repairs=run.steps.filter(s=>s.name==='stage_repair'||s.name==='proposal_retry').length
   return <details className={s.mission} open={live}>
     <summary><ListChecks size={15}/>{plan?tr('计划','Plan'):tr('协作','Collaboration')}
       {plan&&<span>{plan.completed}/{plan.count}</span>}
@@ -180,6 +182,16 @@ function MissionProgress({run,tr}:{run:Run;tr:Tr}){
       <BotIcon size={14}/>{p.recipient} · {returned.get(p.child)==='ok'?tr('已反馈','Reported'):
         returned.has(p.child)?tr('未取得有效结果','No usable report'):live?tr('协作中','Working'):tr('已停止','Stopped')}
     </div>)}
+    {checkpoint&&<div><Clock3 size={14}/>{tr('已保存进度，请在原电脑继续','Progress saved. Resume on the original computer.')}
+      {checkpoint.unknown&&tr('，部分操作的结果还需确认',' Some actions remain unconfirmed.')}</div>}
+    {audit&&!live&&audit.count!=null&&<div><ListChecks size={14}/>{[
+      tr('工具回执','Receipts')+' '+audit.count,
+      audit.recovered?tr('已恢复','Recovered')+' '+audit.recovered:'',
+      audit.unresolved?tr('待核对','Unresolved')+' '+audit.unresolved:'',
+      audit.cause==='review_unavailable'?tr('复核服务暂不可用','Review unavailable'):
+        audit.cause==='index_capacity'?tr('未能覆盖全部回执','Incomplete receipt coverage'):
+        audit.cause==='unverified_write'?tr('写入尚未核实','Write not verified'):''
+    ].filter(Boolean).join(' · ')}</div>}
   </details>
 }
 
