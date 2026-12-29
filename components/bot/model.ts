@@ -114,6 +114,8 @@ export const active = (status?: string) =>
 export const stages = (tr: Tr): Record<string, string> => ({
   mission_research:tr('收集资料','Research'),mission_ready:tr('资料已核对','Research complete'),
   mission_audit:tr('目标核对','Mission check'),file_audit:tr('文件回读','File check'),
+  result_audit:tr('结果复核','Result review'),verification_read:tr('重新读取核对','Recheck by reading'),
+  pi_inference:tr('Pi · WTT 模型','Pi · WTT model'),
   read_batch:tr('批量读取','Batch read'),batch_deferred:tr('待重新规划','Pending replanning'),
   mission_reused:tr('复用已有结果','Reused prior results'),source_error:tr('读取未成功','Read failed'),
   audit_retry:tr('按原始结果修正','Revising from records'),child_revision:tr('子任务已更新','Subtask updated'),
