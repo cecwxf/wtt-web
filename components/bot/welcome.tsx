@@ -59,6 +59,7 @@ export default function BotWelcome({tr,loading}:{tr:Tr;loading:boolean}){
     const auth=getDesktopBridge()?.auth
     if(!pending||!auth?.reopen)return
     let active=true
+    const off=auth.onPhase?.(current=>{if(active&&current!=='idle')setPhase(current)})
     const timer=setInterval(()=>void auth.status().then(state=>{
       if(!active)return
       if(state.phase&&state.phase!=='idle')setPhase(state.phase)
@@ -68,7 +69,7 @@ export default function BotWelcome({tr,loading}:{tr:Tr;loading:boolean}){
         setSaved(state.hasSavedAccount)
       }
     }).catch(()=>{}),450)
-    return ()=>{active=false;clearInterval(timer)}
+    return ()=>{active=false;off?.();clearInterval(timer)}
   },[pending])
   const text=phase==='restoring'?tr('正在恢复会话','Restoring your session'):
     phase==='connecting'?tr('正在进入聊天','Opening your chat'):
