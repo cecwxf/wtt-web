@@ -12,8 +12,12 @@ export function NextAuthProvider({ children }: { children: React.ReactNode }) {
     const auth = getDesktopBridge()?.auth
     if (!auth?.onSessionReady) return
     let epoch = 0
-    const off = auth.onSessionReady(() => {
+    const off = auth.onSessionReady((verified) => {
       const expected = ++epoch
+      if (verified?.accessToken && verified.mobileWebSessionId) {
+        setHandoff({epoch:expected,session:verified})
+        return
+      }
       void getSession({broadcast:false}).then(session => {
         if (expected === epoch && session?.accessToken && session.mobileWebSessionId)
           setHandoff({epoch:expected,session})

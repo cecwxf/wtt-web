@@ -23,6 +23,7 @@ function load(file, upstream, suffix = '') {
     process: { env: { WTT_API_URL: 'https://api.example.test', NODE_ENV: 'test' } },
     require(name) {
       if (name === '@/lib/auth/next-auth-secret') return { NEXT_AUTH_SECRET: secret }
+      if (name === '@/lib/auth/bot-oauth') return { sharedBotCallback: async () => undefined }
       if (name === 'next/headers') return { cookies: () => ({
         getAll: () => [...jar.keys()].map(name => ({ name, value: jar.get(name).value })),
         set: (name, value, options) => jar.set(name, { value, options }),
@@ -81,6 +82,21 @@ test('cross-origin, oversized and malformed proofs never call the backend or set
     assert.equal(calls.length, 0)
     assert.equal(jar.size, 2)
   }
+})
+
+test('native handoff opts into exactly the same scoped session as the cookie', async () => {
+  const { api, jar, calls } = load(routeFile, upstream)
+  const response = await api.POST(request({ payload: { ...body, return_session: true } }))
+  assert.equal(response.status, 200)
+  const { session } = await response.json()
+  assert.equal(session.userId, 'alice')
+  assert.equal(session.mobileWebSessionId, 'session-one')
+  assert.equal(session.accessToken, 'child-token')
+  assert.equal('refreshToken' in session, false)
+  const cookie = jar.get('__Secure-next-auth.session-token')
+  assert.equal(cookie.options.httpOnly, true)
+  assert.equal((await decode({ token: cookie.value, secret })).accessToken, session.accessToken)
+  assert.deepEqual(JSON.parse(calls[0][1].body), { ...body, web_origin: 'https://www.wtt.sh' })
 })
 
 test('expired grants and upstream failures do not replace an existing account cookie', async () => {

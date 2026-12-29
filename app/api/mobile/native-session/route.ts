@@ -25,6 +25,7 @@ export async function POST(request: NextRequest) {
   let user: Record<string, unknown>
   let maxAge = SESSION_MAX_AGE
   let mobileWebSessionId: string | undefined
+  let returnSession = false
   const headers = { 'Cache-Control': 'no-store', Pragma: 'no-cache' }
   try {
     if (accessToken) {
@@ -41,7 +42,7 @@ export async function POST(request: NextRequest) {
       if (Number(request.headers.get('content-length')) > 2048) return NextResponse.json({ detail: 'Invalid grant' }, { status: 400, headers })
       const raw = await request.text()
       if (raw.length > 2048) return NextResponse.json({ detail: 'Invalid grant' }, { status: 400, headers })
-      let body: { ticket?: unknown; code_verifier?: unknown }
+      let body: { ticket?: unknown; code_verifier?: unknown; return_session?: unknown }
       try { body = JSON.parse(raw) } catch { return NextResponse.json({ detail: 'Invalid grant' }, { status: 400, headers }) }
       if (!body || typeof body.ticket !== 'string' || !/^[\w-]{43}$/.test(body.ticket)
         || typeof body.code_verifier !== 'string' || !/^[\w-]{43,128}$/.test(body.code_verifier)) {
@@ -61,6 +62,7 @@ export async function POST(request: NextRequest) {
       accessToken = result.access_token
       maxAge = result.expires_in
       mobileWebSessionId = result.session_id
+      returnSession = body.return_session === true
       user = result.user
     }
   } catch {
@@ -106,5 +108,11 @@ export async function POST(request: NextRequest) {
     }
   }
   jar.set(secure ? '__Secure-next-auth.session-token' : 'next-auth.session-token', sessionToken, cookieOptions)
-  return NextResponse.json({ ok: true, userId }, { headers })
+  const expires = new Date((now + maxAge) * 1000).toISOString()
+  return NextResponse.json({ ok: true, userId, ...(returnSession && mobileWebSessionId ? {
+    session: {
+      user: { name: displayName(user), email: user.email ? String(user.email) : undefined },
+      userId, accessToken, mobileWebSessionId, accessTokenExpiresAt: (now + maxAge) * 1000, expires,
+    },
+  } : {}) }, { headers })
 }
