@@ -340,6 +340,17 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   }
   const router = useRouter()
   const { data:session } = useSession()
+  const accountId=session?.userId || session?.user?.id
+  const mainChatKey=accountId && getDesktopBridge() ? 'wtt.bot.main.'+accountId : ''
+  const [lastPersonalBot] = useState(() => {
+    if (!standalone || !mainChatKey) return ''
+    const query = new URLSearchParams(location.search)
+    if (query.has('bot_id') || query.has('bot_room') || query.has('team_bot') || query.has('bot_template')) return ''
+    try {
+      const id = localStorage.getItem(mainChatKey) || ''
+      return /^[a-f0-9-]{36}$/.test(id) ? id : ''
+    } catch { return '' }
+  })
   const userName = session?.user?.name || session?.user?.email || tr('我的账号','My account')
   const [settings, setSettings] = useState<SettingsPage>()
   const [incoming, setIncoming] = useState('')
@@ -510,7 +521,8 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   },[roster.data,prefs.taskAlerts,api,tr])
   const rooms = useSWR<Room[]>(['bot-rooms', token], () => api('/rooms'))
   const primary=bots.find(item=>item.primary)?.id
-  const id = selected || primary || bots.find(item=>!item.hidden)?.id || bots[0]?.id
+  const remembered = lastPersonalBot && bots.find(item=>item.id===lastPersonalBot&&!item.hidden)?.id
+  const id = selected || remembered || primary || bots.find(item=>!item.hidden)?.id || bots[0]?.id
   useEffect(()=>{suggest(undefined)},[id,room,draft,mode])
   const proactive=roster.data?.proactive===true
   const suggestions=useSWR<Suggestion[]>(primary&&proactive&&!room&&id===primary?['bot-tips',token,id]:null,
@@ -566,7 +578,6 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     el.scrollIntoView({block:'center'})
   }
   const initialLink=useRef(false)
-  const accountId=session?.userId || session?.user?.id
   const pinKey=accountId?'wtt.bot.team.pins.'+accountId:''
 const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshInterval:45000})
   const pins=sharedBots.data?.filter(x=>x.pinned).map(x=>x.id)||[]
@@ -590,7 +601,6 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
     }catch{warn(tr('同步失败，请重试','Sync failed. Retry.'))}
   }
   const browseTeams=tr('浏览共享 Bot','Browse Shared Bots')
-  const mainChatKey=accountId && getDesktopBridge() ? 'wtt.bot.main.'+accountId : ''
   useEffect(()=>{
     if(!roster.data||initialLink.current)return
     initialLink.current=true
@@ -628,7 +638,10 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
     if (!selected && id) select(current=>current||id)
   }, [selected, id])
   const root = '/' + id
-  const timeline = useSWR<Timeline>(id && !room ? ['bot', token, id] : null, () => api(root))
+  // Read the last chat in parallel with the roster. Still wait for the roster
+  // to confirm the selection before showing it or enabling the composer.
+  const timelineId = id || (!roster.data ? lastPersonalBot : '')
+  const timeline = useSWR<Timeline>(timelineId && !room ? ['bot', token, timelineId] : null, () => api('/' + timelineId))
   const directory = useSWR<Directory>(
     settings || (!localUI && (panel === 'settings' || panel === 'new')) || panel === 'work' || timeline.data?.profile.agent ? ['bot-directory', token] : null,
     () => api('/directory'),
@@ -640,7 +653,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
     panel === 'skills' ? ['bot-skills', token] : null,
     () => api('/skills'),
   )
-  const info = timeline.data
+  const info = id && id === timelineId ? timeline.data : undefined
   const b = info?.profile
   useEffect(()=>{
     if(standalone&&b&&composer.current&&!composer.current.disabled)getDesktopBridge()?.auth?.chatReady?.()
