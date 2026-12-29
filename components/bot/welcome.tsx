@@ -15,8 +15,9 @@ export default function BotWelcome({tr,loading}:{tr:Tr;loading:boolean}){
   const [error,setError]=useState<DesktopSignInResult['errorCode']>()
   const running=useRef(false)
   const cancelled=useRef(false)
+  const resuming=useRef(false)
   const login=useCallback(async (restore=false)=>{
-    if(running.current)return
+    if(running.current||resuming.current)return
     const auth=getDesktopBridge()?.auth
     if(!auth){
       const back=location.pathname+location.search
@@ -46,7 +47,11 @@ export default function BotWelcome({tr,loading}:{tr:Tr;loading:boolean}){
     void auth.status().then(state=>{
       if(!active)return
       setSaved(state.hasSavedAccount)
-      if(auth.reopen&&state.hasSavedAccount&&!state.pending)void login(true)
+      if(auth.reopen&&state.pending&&!running.current){
+        resuming.current=true
+        setPending(true)
+        setPhase(state.phase)
+      }else if(auth.reopen&&state.hasSavedAccount&&!state.pending)void login(true)
     }).catch(()=>{})
     return ()=>{active=false}
   },[loading,login])
@@ -55,7 +60,13 @@ export default function BotWelcome({tr,loading}:{tr:Tr;loading:boolean}){
     if(!pending||!auth?.reopen)return
     let active=true
     const timer=setInterval(()=>void auth.status().then(state=>{
-      if(active&&state.phase&&state.phase!=='idle')setPhase(state.phase)
+      if(!active)return
+      if(state.phase&&state.phase!=='idle')setPhase(state.phase)
+      if(!state.pending&&resuming.current){
+        resuming.current=false
+        setPending(false)
+        setSaved(state.hasSavedAccount)
+      }
     }).catch(()=>{}),450)
     return ()=>{active=false;clearInterval(timer)}
   },[pending])
