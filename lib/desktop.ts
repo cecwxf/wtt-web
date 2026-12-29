@@ -237,6 +237,7 @@ export interface WttDesktopBridge {
   primaryDispatch?:boolean
   unifiedDsh?:boolean
   desktopReview?:boolean
+  dynamicTools?:boolean
   onBotAccess?:(cb:(state:{bot:string;allowed:boolean;run:string;error:boolean;ask:boolean})=>void)=>()=>void
   stopBotTool?:(run:string)=>Promise<void>
   reviewBotTool?:(bot:string,run:string,call:string,token:string)=>Promise<{ok?:boolean;declined?:boolean;error?:string}>
@@ -318,7 +319,7 @@ declare global {
     wttBotWindow?: {open:(id:string)=>Promise<void>; selectBot?:(id:string)=>Promise<void>} &
       Partial<Pick<WttDesktopBridge,'botVault'|'botUpdate'|'botReady'|'onBotUpdate'|'botRegion'|'botPreferences'|'botRules'|'onBotPreferences'|'openBotWindow'|'synthesizeSpeech'|'botDevice'|'sshCommands'|'localDsh'|'revokeBotAccess'|
         'botAdapters'|'botMcp'|'botRemote'|'sendBotFull'|'sendBotDispatch'|'primaryDispatch'|'recoverBotTask'|'onBotAccess'|'stopBotTool'|'reviewBotTool'|'liveBrowser'|'platform'|
-        'desktopReview'|'unifiedDsh'|'computer'|'resident'|'computerLoop'|'localVision'|'sceneVision'|'deepSeekVision'|'visualGestures'|'canvasBoard'|'diagramEditor'|'goalPlanner'|'visualWorkspace'>>
+        'dynamicTools'|'desktopReview'|'unifiedDsh'|'computer'|'resident'|'computerLoop'|'localVision'|'sceneVision'|'deepSeekVision'|'visualGestures'|'canvasBoard'|'diagramEditor'|'goalPlanner'|'visualWorkspace'>>
   }
 }
 

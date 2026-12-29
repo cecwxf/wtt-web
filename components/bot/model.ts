@@ -134,6 +134,8 @@ export const stages = (tr: Tr): Record<string, string> => ({
   blocked:tr('前置任务未完成','Dependency failed'),
   team_failed:tr('协作未完成','Team incomplete'),
   desktop_browser:tr('读取网页','Reading page'),
+  desktop_app:tr('操作应用控件','Using app controls'),
+  duplicate_blocked:tr('已跳过重复操作','Skipped duplicate action'),
   computer_use:tr('操作本机应用','Using desktop app'),
   stage_repair:tr('校正下一步','Correcting next action'),
   browser_incomplete:tr('未能读取目标网页，请检查网址或链接名称','Could not verify the page or link'),

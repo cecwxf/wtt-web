@@ -661,7 +661,15 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
   const arithmetic=/(?:计算器|\bcalculator\b)/i.test(draft)&&/\d\s*(?:[+*/×÷−加减乘除-]|plus|minus|times)\s*\d/i.test(draft)
   const reviewAfter=!!getBotBridge()?.desktopReview&&id===primary&&specialists&&
     (arithmetic||/https:\/\//.test(draft))&&!/远端|云端|\b(?:remote|ssh|cloud)\b/i.test(draft)
-  const unified=!!getBotBridge()?.unifiedDsh&&localUI&&!ssh&&!sandbox&&!cli&&!autoTeam&&!appTurn&&
+  // Only reserve dedicated UI for interactive sessions. The native harness
+  // chooses the tools and order, including when the user never names a CLI.
+  const deviceTask=/本机|本地|文件|项目|脚本|程序|源码|代码|目录|编译|运行|测试|控件|应用|保存到|写入|[~\/][\w.-]+\/|[a-z]:\\|\b(?:local|codex|claude|dsh|opencode|pi|agy|mcp|app|controls?|file|folder|directory|script|function|code|project|build|tests?|execute|run|save|write)\b/i.test(draft)
+  const dedicated=/登录|注册|填写|接管|截图|截屏|录屏|拖拽|视觉操作|语音|点击坐标|\b(?:sign in|log in|login|screenshot|drag|take over|visual task)\b/i.test(draft)
+  const dynamic=!!getBotBridge()?.dynamicTools&&localUI&&!ssh&&!sandbox&&!cli&&!autoTeam&&!appTurn&&!quote&&!refs.length&&
+    !goal&&!draft.trimStart().startsWith('/')&&draft.length<=12000&&!dedicated&&
+    (!specialists||id===primary&&!/远端|云端|\b(?:remote|ssh|cloud)\b/i.test(draft))&&
+    (deviceTask||reviewAfter||arithmetic)&&(!macTask(draft)||arithmetic||specialists||/控件|文件|代码|脚本|程序|项目|然后|接着|再用|\b(?:controls?|file|code|script|then|codex|mcp)\b/i.test(draft))
+  const unified=getBotBridge()?.dynamicTools?dynamic:!!getBotBridge()?.unifiedDsh&&localUI&&!ssh&&!sandbox&&!cli&&!autoTeam&&!appTurn&&
     !refs.length&&!quote&&!goal&&(!specialists||reviewAfter)&&draft.length<=8000&&!draft.trimStart().startsWith('/')&&
     !/不要|禁止|无需|不用|不许|别用|不需要|\b(?:don't|without|do not|never)\b/i.test(draft)&&
     (reviewAfter||arithmetic||codeTask&&(!macTask(draft)||/https:\/\//.test(draft)))&&
