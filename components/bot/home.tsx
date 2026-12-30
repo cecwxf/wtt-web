@@ -463,6 +463,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const file = useRef<HTMLInputElement>(null)
   const sourceFile = useRef<HTMLInputElement>(null)
   const pin = useRef(true)
+  const streamExtent = useRef(0)
   const [away, setAway] = useState(false)
   const [jump, setJump] = useState('')
   const drafts = useRef(new Map<string, string>())
@@ -978,6 +979,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
     if (!el) return
     // Text reflows after fonts, images or a narrower window change the timeline height.
     const follow = () => {
+      streamExtent.current = el.scrollHeight - el.clientHeight
       if (pin.current) el.scrollTop = el.scrollHeight
     }
     follow()
@@ -1618,7 +1620,14 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
           data-bot-stream
           onScroll={(e) => {
             const el = e.currentTarget
-            pin.current = el.scrollHeight - el.scrollTop - el.clientHeight < 96
+            const extent = el.scrollHeight - el.clientHeight
+            // Native zoom can emit scroll before ResizeObserver sees the new layout.
+            if (pin.current && extent !== streamExtent.current) {
+              streamExtent.current = extent
+              el.scrollTop = el.scrollHeight
+              return
+            }
+            pin.current = extent - el.scrollTop < 96
             setAway(!pin.current)
           }}
         >

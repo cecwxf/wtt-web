@@ -46,9 +46,14 @@ test('chat stays pinned across reflow unless the reader scrolled up', async ({pa
   await expect.poll(gap).toBeLessThan(2)
   await page.setViewportSize({width:840,height:550})
   await expect.poll(gap).toBeLessThan(2)
+  await article.evaluate(el=>{
+    el.style.minHeight='2400px'
+    el.closest('[data-bot-stream]')!.dispatchEvent(new Event('scroll'))
+  })
+  await expect.poll(gap).toBeLessThan(2)
   await stream.evaluate(el=>{el.scrollTop=50})
   await expect(page.getByRole('button',{name:'Jump to latest'})).toBeVisible()
-  await article.evaluate(el=>{el.style.minHeight='1600px'})
+  await article.evaluate(el=>{el.style.minHeight='2600px'})
   await page.setViewportSize({width:1000,height:700})
   await expect.poll(()=>stream.evaluate(el=>el.scrollTop)).toBe(50)
   await page.getByRole('button',{name:'Jump to latest'}).click()
