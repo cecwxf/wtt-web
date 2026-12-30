@@ -34,6 +34,27 @@ async function prepare(page: Page, dark: boolean, extraBot?: string) {
   })
 }
 
+test('chat stays pinned across reflow unless the reader scrolled up', async ({page})=>{
+  await prepare(page,false)
+  await page.setViewportSize({width:1100,height:720})
+  await page.goto('/desktop?bot=1')
+  const stream=page.locator('[data-bot-stream]')
+  const article=stream.locator('article').first()
+  await expect(article).toBeVisible()
+  const gap=()=>stream.evaluate(el=>el.scrollHeight-el.clientHeight-el.scrollTop)
+  await article.evaluate(el=>{el.style.minHeight='1200px'})
+  await expect.poll(gap).toBeLessThan(2)
+  await page.setViewportSize({width:840,height:550})
+  await expect.poll(gap).toBeLessThan(2)
+  await stream.evaluate(el=>{el.scrollTop=50})
+  await expect(page.getByRole('button',{name:'Jump to latest'})).toBeVisible()
+  await article.evaluate(el=>{el.style.minHeight='1600px'})
+  await page.setViewportSize({width:1000,height:700})
+  await expect.poll(()=>stream.evaluate(el=>el.scrollTop)).toBe(50)
+  await page.getByRole('button',{name:'Jump to latest'}).click()
+  await expect.poll(gap).toBeLessThan(2)
+})
+
 for(const [label,filename,pattern] of [
   ['Meeting notes','minutes.vtt',/meeting notes/i],['Draft email reply','sample.eml',/draft a reply/i],
 ] as const)test(label+' stages an editable message without sending it',async({page})=>{

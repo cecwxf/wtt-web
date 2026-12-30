@@ -425,6 +425,10 @@
   font-size: 12px;
   margin-top: 1px;
 }
+.roster nav b > svg {
+  display: inline-block;
+  vertical-align: middle;
+}
 .roster time {
   align-self: flex-start;
   font-size: 11px;
@@ -663,6 +667,7 @@
   padding: 20px max(20px, calc((100% - var(--transcript-width)) / 2)) 14px;
   overflow-anchor: none;
 }
+.timeline { display: flow-root; min-height: 100%; }
 .welcome,
 .center {
   display: flex;

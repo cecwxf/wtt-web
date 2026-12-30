@@ -973,10 +973,19 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
       clearTimeout(timer)
     }
   }, [root, lastId, lastStatus, live, api, fail, refresh, updateTimeline,sleeping,autoRun,last?.action.remote_state,awaitingReceipt])
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = scroll.current
-    if (pin.current && el) el.scrollTop = el.scrollHeight
-  }, [last?.updated, last?.status, id, panel,info?.calls?.[0]?.id])
+    if (!el) return
+    // Text reflows after fonts, images or a narrower window change the timeline height.
+    const follow = () => {
+      if (pin.current) el.scrollTop = el.scrollHeight
+    }
+    follow()
+    const observer = new ResizeObserver(follow)
+    observer.observe(el)
+    if (el.firstElementChild) observer.observe(el.firstElementChild)
+    return () => observer.disconnect()
+  }, [id, room])
   useEffect(() => {
     const el = composer.current
     if (el) {
@@ -1606,12 +1615,14 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
         <div
           ref={scroll}
           className={s.stream}
+          data-bot-stream
           onScroll={(e) => {
             const el = e.currentTarget
             pin.current = el.scrollHeight - el.scrollTop - el.clientHeight < 96
             setAway(!pin.current)
           }}
         >
+          <div className={s.timeline}>
           {info?.more && more && (
             <button
               className={s.history}
@@ -1887,6 +1898,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
               {icon(tr('忽略','Dismiss'),<X/>,()=>void assistantChange({dismiss:tip.key}))}
             </div>
           })}</details>}
+          </div>
         </div>
         <footer>
           {away && <button className={s.bottom} aria-label={tr('回到最新消息', 'Jump to latest')} onClick={()=>{
