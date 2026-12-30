@@ -6,19 +6,6 @@ import { runInNewContext } from 'node:vm'
 import { webcrypto } from 'node:crypto'
 
 const exports = {}
-runInNewContext(ts.transpileModule(readFileSync(new URL('../components/bot/discovery.ts', import.meta.url), 'utf8'), {
-  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-}).outputText, {exports})
-
-test('read requests keep their provider and respect opt-outs',()=>{
-  const resolve=text=>exports.resolveApp(exports.appRequest(text),[{id:'gmail',connected:true},
-    {id:'google-calendar',connected:false}],{directory:{},installed:[]})
-  assert.equal(resolve('请帮我整理今天的 Gmail 邮件').id,'gmail')
-  assert.equal(resolve('查看我的谷歌日历').key,'google-calendar')
-  assert.equal(resolve('查看我的谷歌日历').id,undefined)
-  assert.equal(exports.appRequest('不要使用 Gmail'),undefined)
-  assert.equal(exports.appRequest('总结 Gmail 但不要查询'),undefined)
-})
 runInNewContext(ts.transpileModule(readFileSync(new URL('../components/bot/follow-stage.ts', import.meta.url), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText, {exports})

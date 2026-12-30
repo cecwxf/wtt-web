@@ -14,8 +14,7 @@ import {TextAttachment} from './attachments'
 import {OnlineSpeech,microphoneError} from './online-speech'
 import {AppCatalog} from './apps'
 import {McpCard} from './mcp-card'
-import {Marketplace,type ConnectorDirectory} from './market'
-import {appRequest,resolveApp} from './discovery'
+import {Marketplace} from './market'
 import {TeamBrowser,TeamReview,type BrowserState,type Operation} from './team-work'
 import type {Api,Profile,Summary,Tr} from './model'
 import {audienceName,type Audience} from './model'
@@ -290,7 +289,8 @@ function CloudComputer({api,token,bot,tr,paid}:Props){
 }
 
 export type Shared={id:string;name:string;avatar:number;team:string;instructions:string;mine:boolean;topic:string;bot?:string;pinned?:boolean|null;scope?:Audience['scope'];revision?:string}
-type TeamTurn={id:string;prompt:string;answer:string;status:string;stage?:string;created:string;updates?:Update[];cloud?:boolean;steps?:string[];cards?:string[];approval?:{text:string;call:string}}
+type TeamTurn={id:string;prompt:string;answer:string;status:string;stage?:string;created:string;updates?:Update[];cloud?:boolean;steps?:string[];cards?:string[];approval?:{text:string;call:string}
+  app_option?:{provider:string;title:string;native:boolean;multiple:boolean}}
 function TeamThread({api,tr,token,share,apps,skills,modifiedEnter,enabled,connectors,refresh,active}:{api:Api;tr:Tr;token:string;share:Shared;apps:string[];skills:TeamData['entries'];modifiedEnter:boolean;enabled:boolean;connectors:NonNullable<TeamData['connectors']>;refresh:()=>Promise<unknown>;active:boolean}){
   const path='/shared/'+share.id+'/messages'
   const steer=useSteer(api)
@@ -368,19 +368,7 @@ function TeamThread({api,tr,token,share,apps,skills,modifiedEnter,enabled,connec
     if(prompt.length>16000||provider&&(file||!apps.includes(provider))||skill&&!skills.some(e=>e.id===skill))return warn(true)
     wait(true);warn(false)
     try{
-      let chosen=provider
-      const request=!provider&&!cloud&&!file&&appRequest(prompt)
-      if(request){
-        const native=await api<{id:string;connected:boolean;available?:boolean}[]>('/apps')
-        const match=resolveApp(request,native,{directory:{},installed:[],oauth:[]})||
-          resolveApp(request,native,await api<ConnectorDirectory>('/connectors'))
-        if(match){
-          if(!match.id)return open({filter:match.native?match.key:match.title,title:match.title,connect:match.connect,
-            detail:match.native?'':match.installed[0]?.id||match.key})
-          if(match.connect){type('');pick(match.id);return}
-          chosen='mine:'+match.id
-        }
-      }
+      const chosen=provider
       if(retry.current.prompt!==prompt||retry.current.provider!==chosen||retry.current.skill!==skill||retry.current.cloud!==cloud)
         retry.current={prompt,request:crypto.randomUUID(),provider:chosen,skill,cloud}
       await api(path,'POST',{...retry.current,skill:skill||null})
@@ -421,6 +409,10 @@ function TeamThread({api,tr,token,share,apps,skills,modifiedEnter,enabled,connec
               title={copied===m.id?tr('已复制回答','Answer copied'):tr('复制回答','Copy answer')}
               onClick={()=>void navigator.clipboard.writeText(m.answer).then(()=>copyAnswer(m.id)).catch(()=>warn(true))}>
               {copied===m.id?<Check size={15}/>:<Copy size={15}/>}</button>}
+            {m.app_option&&<button className={shell.taskLink} onClick={()=>{
+              const {provider,title,native,multiple}=m.app_option!
+              open({filter:title,title,detail:native||multiple?'':provider})
+            }}><Plug size={15}/>{m.app_option.title}</button>}
             {m.cards?.map(card=><McpCard key={card} api={api} token={token} tr={tr}
               path={'/team-'+share.id+'/cards/'+card} compose={text=>type(v=>v?v+'\n'+text:text)}/>)}
             {m.status==='failed'&&tr('回复失败，请重试','Reply failed. Please retry.')}

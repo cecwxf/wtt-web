@@ -8,8 +8,7 @@ import { TemplatePanel } from './template'
 import { DraftAttachment, Originals, UploadLibrary, useUploads, type Reference } from './attachments'
 import Markdown from './markdown'
 import {APP_MENTION,AppCatalog} from './apps'
-import {Marketplace,publicApps,type ConnectorDirectory} from './market'
-import {appRequest,resolveApp} from './discovery'
+import {Marketplace,type ConnectorDirectory} from './market'
 import {Brand} from './brand'
 import {McpCard} from './mcp-card'
 import BotWelcome from './welcome'
@@ -197,14 +196,6 @@ function MissionProgress({run,tr}:{run:Run;tr:Tr}){
 }
 
 function remoteTurn(run:Run){return run.steps.some(s=>s.remote_ssh)}
-function continuedApp(previous:Run|undefined,text:string){
-  if(!previous||!['done','failed'].includes(previous.status)||!previous.steps.some(s=>s.name==='connected_app'))return
-  if(!/^(?:请?继续(?:查询|查一下|查|上次的查询)?|再查一次|刚才的结果呢|continue|try again|check again)[。.!！?？]*$/i.test(text.trim()))return
-  const prompt=previous.prompt.trimStart()
-  const tag=APP_MENTION.exec(prompt)
-  if(!tag||APP_MENTION.test(prompt.slice(tag[0].length).trimStart()))return
-  return tag[1]
-}
 function stepLabel(run:Run,key:string,labels:Record<string,string>){
   const names:Record<string,string>={desktop:'ssh',desktop_running:'remote_running',desktop_result:'remote_result',local_agent:'remote_agent',desktop_tool:'remote_shell'}
   return labels[remoteTurn(run)?names[key]||key:key]||key
@@ -449,7 +440,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   useEffect(()=>{
     if(standalone&&loginDraft?.text)loginDraft.write('')
   },[standalone,loginDraft])
-  const [discovery,suggest]=useState<{requestId:string;key:string;filter:string;title:string;detail:string;connect:boolean;native:boolean;multiple:boolean;oauth:boolean;prompt:string;bot:string}>()
+  const [appPicker,setAppPicker]=useState<{filter:string;title:string;detail:string}>()
   const [group, team] = useState('')
   const goal = /^\/goal( |$)/.test(draft.trimStart())
   const longText=draft.length>12000
@@ -538,7 +529,6 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const remembered = lastPersonalBot && bots.find(item=>item.id===lastPersonalBot&&!item.hidden)?.id
   const id = selected || remembered || primary || bots.find(item=>!item.hidden)?.id || bots[0]?.id
   const {scroll, pin, onScroll, jumpButton, latest} = useChatScroll(id, tr, !room)
-  useEffect(()=>{suggest(undefined)},[id,room,draft,mode])
   const proactive=roster.data?.proactive===true
   const suggestions=useSWR<Suggestion[]>(primary&&proactive&&!room&&id===primary?['bot-tips',token,id]:null,
     ()=>api('/assistant/suggestions'),{refreshInterval:120000})
@@ -694,12 +684,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
   const portable=!localUI && mode==='auto' && !needsDevice && !refs.length && !quote && !longText && !draft.trimStart().startsWith('/') &&
     /^(?:请)?(?:用\s*(?:bash|shell|node|jq|awk)\b|运行脚本|执行脚本|运行命令|执行命令|(?:run|execute)\s+(?:a\s+)?(?:bash|shell|node|script)\b)/i.test(draft.trimStart()) &&
     !/(?:\/[\w.-]+\/|https?:|密码|密钥|\b(?:token|key|password|secret)\b)/i.test(draft)
-  const [dismissedApp,setDismissedApp]=useState<string>()
-  const previous=info?.runs.at(-1)
-  const followApp=!room&&!quote&&!refs.length&&!notify&&!controlling&&!query&&['auto','direct'].includes(mode)&&previous?.id!==dismissedApp
-    ?continuedApp(previous,draft):undefined
-  const outgoing=followApp?'@'+followApp+' '+draft:draft
-  const appTurn=APP_MENTION.test(outgoing.trimStart())
+  const appTurn=APP_MENTION.test(draft.trimStart())
   const configured=localUI&&mode==='auto'&&!appTurn
   const dispatch=useDispatch('team',id,members,token||'',tr,mode==='team'&&!room)
   const steer=useSteer(api)
@@ -808,7 +793,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
     window.addEventListener('online',check)
     return ()=>{disposed=true;clearTimeout(first);clearInterval(timer);clearTimeout(retry);window.removeEventListener('online',check)}
   },[standalone,token])
-  const selectedApps:string[]=followApp?[followApp]:[]
+  const selectedApps:string[]=[]
   let draftText=draft
   while(APP_MENTION.test(draftText)){
     const m=APP_MENTION.exec(draftText)!
@@ -818,18 +803,17 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
   }
   const prefix=draft.slice(0,draft.length-draftText.length)
   const mention=/^@([a-z0-9-]*)$/i.exec(draftText)?.[1]
-  const connectors=useSWR<ConnectorDirectory>(selectedApps.length||runs.some(x=>x.prompt?.includes('@mcp-'))?['bot-connectors',token]:null,()=>api('/connectors'))
+  const connectors=useSWR<ConnectorDirectory>(selectedApps.length||runs.some(x=>x.prompt?.includes('@mcp-')||
+    x.steps.some(step=>step.name==='connector_denied'))?['bot-connectors',token]:null,()=>api('/connectors'))
   const appName=(key:string)=>connectors.data?.installed?.find(x=>x.id===key)?.title||
     (key.startsWith('mcp-')?'MCP · '+key.slice(-4):key)
   const displayPrompt=(prompt:string)=>prompt.replace(/@mcp-[0-9a-f]{18}(?=\s|$)/g,m=>'@'+appName(m.slice(1)))
   function attachApp(name:string){
-    if(discovery&&(discovery.prompt!==draft||discovery.bot!==id))return
     if(teamView)setRoom('')
     open(null)
     setMode('direct')
     setNotify('')
-    const base=discovery?.connect?'':mention===undefined?draft.trimStart():draft.slice(0,-mention.length-1)
-    suggest(undefined)
+    const base=mention===undefined?draft.trimStart():draft.slice(0,-mention.length-1)
     write(base.split(/\s+/).includes('@'+name)?base:mention===undefined?'@'+name+' '+base:base+'@'+name+' ')
     requestAnimationFrame(()=>composer.current?.focus())
   }
@@ -989,7 +973,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
     }
   }, [root, lastId, lastStatus, live, api, fail, refresh, updateTimeline,sleeping,autoRun,last?.action.remote_state,awaitingReceipt])
   function open(next: Panel, run?: Run) {
-    if(next!=='apps')setReconnect(undefined)
+    if(next!=='apps'){setReconnect(undefined);setAppPicker(undefined)}
     teach(false);setProposal(undefined)
     if(incoming && next!=='template'){
       setIncoming('')
@@ -1194,48 +1178,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
     }
     if (!draftText.trim() || live || busy || !b || (goal && (!group || attachment)) || (execution === 'agent' && attachment)) return
     if(execution==='cloud' && (attachment || !draft.includes('https://')))return warn(tr('请输入公开 HTTPS 网址，不要添加附件','Include a public HTTPS URL without attachments'))
-    // Named account connections, like @mentions, do not run inside the offline shell.
-    const request=!ssh&&!cli&&!appTurn&&!refs.length&&!notify&&!quote&&!room&&!goal&&!autoTeam&&!searchTerm&&
-      (sandbox||['auto','direct'].includes(execution))&&appRequest(draft.trim())
     const requestId=crypto.randomUUID()
-    const echo=()=>{
-      latest()
-      setSending({bot:id,request:requestId,prompt:outgoing,files:refs.map(f=>f.name)})
-    }
-    if(request){
-      if(!request.connect)echo()
-      lock(true)
-      try{
-        const apps=await api<{id:string;connected:boolean;available?:boolean}[]>('/apps')
-        const nativeMatch=resolveApp(request,apps,{directory:{},oauth:[],installed:[]})
-        const dir=nativeMatch?null:await api<ConnectorDirectory>('/connectors')
-        const match=nativeMatch||(dir&&resolveApp(request,apps,dir))
-        if(match&&(!sandbox||!request.diagram)){
-          const {key,title,native,installed,connect}=match
-          let app=match.id
-          if(!app&&connect&&!native&&publicApps.includes(key)&&!installed.length){
-            const result=await api<{id:string}>('/connectors','POST',{provider:key,title})
-            if(!result.id)throw Error('Connection requires review')
-            app=result.id
-            void mutate(['bot-connectors',token])
-          }
-          if(!app){
-            const multiple=installed.length>1
-            suggest({key,native,filter:native?key:title,title,detail:native?'':multiple?key:installed[0]?.id||key,
-              connect,multiple,oauth:!!dir?.oauth?.includes(key),prompt:draft,bot:id,requestId:crypto.randomUUID()})
-          }else if(connect){
-            setMode('direct');write('@'+app+' ');requestAnimationFrame(()=>composer.current?.focus())
-          }else{
-            await api(root+'/send','POST',{prompt:'@'+app+' '+draft.trim(),mode:'direct',request_id:requestId})
-            drafts.current.delete(id)
-            if(currentChat.current===id){write('');pin.current=true}
-            await refresh()
-          }
-          return
-        }
-      }catch{warn(tr('应用请求失败，草稿已保留。','App request failed. Draft kept.'));return}
-      finally{lock(false);setSending(undefined)}
-    }
     const route=!unified&&!ssh&&!sandbox&&!cli&&!attachment?.upload_id&&!draft.startsWith('@')&&!longText&&!quote&&!autoTeam&&singleLocal&&canBrowse && getBotBridge()?.liveBrowser?.chat && !goal && ['auto','direct'].includes(execution) && browserRoute(draft)
     if(route){
       if(owner||full) return warn(tr('已有浏览器任务，请先完成或停止','Another browser task is active'))
@@ -1262,7 +1205,8 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
       return
     }
     if(launch?.bot===id) return
-    echo()
+    latest()
+    setSending({bot:id,request:requestId,prompt:draft,files:refs.map(f=>f.name)})
     await act(async () => {
       const bridge=getBotBridge()
       const local=!appTurn&&(!quote || (quote.side==='prompt'?bridge?.selectBot:bridge?.openBotWindow))&&!goal&&!autoTeam&&['auto','direct'].includes(execution)
@@ -1297,10 +1241,10 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
         ...(cli?{local_adapter:cli}:{}),
         ...(ssh?{remote_id:computer.remote!.id}:{}),
         ...(desktop?{desktop,platform:getBotBridge()?.platform,ssh_commands:getBotBridge()?.sshCommands}:{}),
-        prompt: outgoing,
+        prompt: draft,
         reply_to:quote?.id,
         reply_side:quote?.side,
-        mode: followApp||configured&&execution==='auto'&&!goal&&!autoTeam&&!draft.trimStart().startsWith('/')?'direct':
+        mode: configured&&execution==='auto'&&!goal&&!autoTeam&&!draft.trimStart().startsWith('/')?'direct':
           portable && bridge?.localDsh && !desktop ? 'sandbox' : execution,
         ...(execution==='agent' && agent?.adapter==='codex' && !b.workspace && agentModel.trim()
           ? {agent_model:agentModel.trim()} : {}),
@@ -1764,6 +1708,19 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                         <ChevronRight size={13} />
                       </button>
                     )}
+                    {r.status==='done'&&Array.from(new Set(r.steps.flatMap(s=>s.name==='connector_denied'&&s.app?[s.app]:[]))).map(app=>
+                      <button type="button" key={app} className={s.taskLink} onClick={()=>{setReconnect(app);open('apps')}}>
+                        <Plug size={15}/>{tr('重新授权','Reconnect')} {appName(app)}</button>)}
+                    {r.steps.map(({name,provider,title,native,multiple})=>name==='app_option'&&provider&&title&&
+                      <div key={provider} className={s.connectCard} role="group" aria-label={tr('应用连接','App connection')}>
+                        {native?<AppCatalog only={provider} api={api} token={token} tr={tr} use={attachApp}/>:<>
+                          <Brand id={provider}><Plug size={18}/></Brand>
+                          <span><b>{title}</b></span>
+                          <button type="button" onClick={()=>{
+                            setAppPicker({filter:title,title,detail:multiple?'':provider});open('apps')
+                          }}>{multiple?tr('选择账号','Choose account'):tr('连接','Connect')}</button>
+                        </>}
+                      </div>)}
                     {r.steps.map((step,index)=>step.card&&<McpCard key={step.card} api={api} token={token} tr={tr}
                       initiallyOpen={cardTurn?.id===r.id&&index>=cardTurn.after}
                       path={root+'/cards/'+step.card} compose={value=>{write(draft?draft+'\n'+value:value);composer.current?.focus()}}/>)}
@@ -2008,36 +1965,10 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                 </select>
               </div>}
               {uploads.bar}
-              {discovery&&!panel&&!busy&&<div className={s.connectCard} role="group" aria-label={tr('应用连接','App connection')}>
-                {discovery.native?<AppCatalog only={discovery.key} api={api} token={token} tr={tr} use={name=>{
-                  if(!discovery.connect&&name===discovery.key&&discovery.bot===id&&discovery.prompt===draft&&
-                    !room&&!quote&&!refs.length&&!live&&!notify&&!controlling&&!cli&&!ssh&&
-                    ['github','gmail','google-calendar','google-drive','microsoft-365','slack'].includes(name)){
-                    const request_id=discovery.requestId
-                    suggest(undefined)
-                    void act(async()=>{
-                      await api(root+'/send','POST',{prompt:'@'+name+' '+draft.trim(),mode:'direct',request_id})
-                      if(currentChat.current===id){
-                        write(value=>value===discovery.prompt?'':value)
-                        pin.current=true
-                      }
-                      void refresh()
-                    })
-                  }else attachApp(name)
-                }}/>:
-                  <div className={s.appRow}>
-                    <Brand id={discovery.key}><Plug size={18}/></Brand>
-                    <span><b>{discovery.title}</b><small>{discovery.multiple?tr('选择已连接的账号','Choose an account'):
-                      discovery.oauth?tr('在浏览器中授权','Sign in from your browser'):tr('获取可用工具','Discover tools')}</small></span>
-                    <button type="button" onClick={()=>open('apps')}>{discovery.multiple?tr('选择','Choose'):tr('连接','Connect')}</button>
-                  </div>}
-                <button type="button" title={tr('关闭','Close')} onClick={()=>suggest(undefined)}><X size={15}/></button>
-              </div>}
               {!!selectedApps.length&&<div className={s.refList}>{selectedApps.map((key,i)=>
                 <button type="button" key={key+i} disabled={busy} aria-label={tr('移除 ','Remove ')+appName(key)}
                   onClick={()=>{
-                    if(followApp)setDismissedApp(previous?.id)
-                    else write(selectedApps.filter((_,j)=>i!==j).map(x=>'@'+x+' ').join('')+draftText)
+                    write(selectedApps.filter((_,j)=>i!==j).map(x=>'@'+x+' ').join('')+draftText)
                     composer.current?.focus()
                   }}>
                   <span>@{appName(key)}</span><X size={13}/></button>)}</div>}
@@ -2372,7 +2303,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
               }}/>}
             {panel==='template' && <TemplatePanel key={incoming || id} tr={tr} api={api} source={info} incoming={incoming}
               refresh={refresh} finish={async next=>{await updateRoster();choose(next)}}/>}
-            {panel==='apps' && <Marketplace initial={reconnect?{detail:reconnect,title:appName(reconnect),filter:''}:discovery} api={api} tr={tr} token={token} draft={draftText} pick={attachApp} close={()=>open(null)}
+            {panel==='apps' && <Marketplace initial={reconnect?{detail:reconnect,title:appName(reconnect),filter:''}:appPicker} api={api} tr={tr} token={token} draft={draftText} pick={attachApp} close={()=>open(null)}
               insert={prompt=>{open(null);setMode('direct');write(prompt);requestAnimationFrame(()=>composer.current?.focus())}}
               template={b?()=>open('template'):undefined}>
               {(category,query)=><AppCatalog api={api} tr={tr} token={token} use={attachApp} category={category} mention={query}>

@@ -322,38 +322,24 @@ test('outgoing message appears before the response and failed send restores the 
   await expect(bubble).toHaveCount(0)
 })
 
-test('Chat discovers an anonymous connector and opens the requested OAuth app',async({page})=>{
+test('Chat opens the OAuth provider selected by the model',async({page})=>{
   await prepare(page,false)
-  await page.setViewportSize({width:1100,height:740})
-  const installed:object[]=[]
-  const id='mcp-0123456789abcdef01'
-  await page.route('**/bot/connectors',r=>{
-    if(r.request().method()==='POST'){
-      const body=r.request().postDataJSON()
-      expect(body.provider).toBe('draw-io')
-      installed.push({...body,id,tools:['draw'],connected:true})
-      return r.fulfill({json:{id}})
-    }
-    return r.fulfill({json:{installed,oauth:['canva'],directory:{
-      canva:{title:'Canva',category:'design'},'draw-io':{title:'draw.io',category:'design'}
-    }}})
-  })
+  await page.route('**/bot/connectors',r=>r.fulfill({json:{installed:[],oauth:['canva'],
+    directory:{canva:{title:'Canva',category:'design'}}}}))
+  await page.route('**/bot/'+bot,r=>r.fulfill({json:{
+    profile:{id:bot,name:'Atlas',avatar:0,updated:stamp},more:false,routines:[],
+    runs:[{id:'a',prompt:'Set it up',answer:'Choose an account',status:'done',
+      steps:[{name:'app_option',provider:'canva',title:'Canva'}],created:stamp,updated:stamp,
+      action:{},artifact:{},tokens:0}]
+  }}))
   await page.goto('/bot')
-  const input=page.locator('[data-bot-input]')
-  await input.fill('连接 draw.io')
-  await page.locator('[data-bot-send]').click()
-  await expect(input).toHaveValue('')
-  expect(installed.length).toBe(1)
-  await page.reload()
-  await input.fill('Connect Canva')
-  await page.locator('[data-bot-send]').click()
   const card=page.getByRole('group',{name:'App connection'})
   await expect(card.getByText('Canva')).toBeVisible()
   await card.getByRole('button',{name:'Connect',exact:true}).click()
   await expect(page.getByRole('dialog',{name:'Connect apps'}).getByText('Canva').first()).toBeVisible()
 })
 
-test('Named GitHub queries use direct account search; explicit sandbox stays local to the sandbox',async({page})=>{
+test('Chat preserves free text and explicit sandbox without client app routing',async({page})=>{
   await prepare(page,false)
   await page.setViewportSize({width:1100,height:740})
   await page.route('**/bot/apps',r=>r.fulfill({json:[{id:'github',available:true,connected:true}]}))
@@ -366,13 +352,13 @@ test('Named GitHub queries use direct account search; explicit sandbox stays loc
     const sent=page.waitForRequest(r=>r.url().endsWith('/send'))
     await page.locator('[data-bot-send]').click()
     const body=(await sent).postDataJSON()
-    expect(body.mode).toBe(prefix?'sandbox':'direct')
-    expect(body.prompt).toBe(prefix?q:'@github '+q)
+    if(prefix)expect(body.mode).toBe('sandbox')
+    expect(body.prompt).toBe(q)
     await expect(input).toHaveValue('')
   }
 })
 
-test('app failure offers reconnect, not another approval; continue reuses only that app',async({page})=>{
+test('app failure offers reconnect without rewriting the next message',async({page})=>{
   await prepare(page,false)
   const app='mcp-588888888888888888'
   await page.route('**/bot/connectors',r=>r.fulfill({json:{
@@ -391,56 +377,41 @@ test('app failure offers reconnect, not another approval; continue reuses only t
   const input=page.locator('[data-bot-input]')
   const chip=page.getByRole('button',{name:'Remove Cloudflare'})
   await input.fill('继续')
-  await expect(chip).toBeVisible()
-  await input.fill('继续操作本机')
   await expect(chip).toHaveCount(0)
-  await input.fill('继续')
   const sent=page.waitForRequest(r=>r.url().endsWith('/send'))
   await page.locator('[data-bot-send]').click()
-  expect((await sent).postDataJSON()).toMatchObject({prompt:'@'+app+' 继续',mode:'direct'})
-  await input.fill('继续')
-  await chip.click()
-  await expect(chip).toHaveCount(0)
-  await expect(input).toHaveValue('继续')
+  expect((await sent).postDataJSON().prompt).toBe('继续')
 })
 
-test('Chat resolves Microsoft Learn before the shorter Microsoft enterprise alias',async({page})=>{
+test('Chat does not guess Microsoft Learn or enterprise access',async({page})=>{
   await prepare(page,false)
-  await page.setViewportSize({width:940,height:720})
-  const id='mcp-588888888888888888'
-  await page.route('**/bot/connectors',r=>r.fulfill({json:{
-    installed:[{id,provider:'learn',title:'Microsoft Learn',connected:true,tools:[]}],oauth:[],
-    directory:{microsoft:{title:'Microsoft MCP Server for Enterprise'},learn:{title:'Microsoft Learn'}}
-  }}))
   await page.route('**/bot/*/send',r=>r.fulfill({json:{}}))
   await page.goto('/bot')
   const q='Search Microsoft Learn for Azure Functions'
   await page.locator('[data-bot-input]').fill(q)
   const sent=page.waitForRequest(r=>r.url().endsWith('/send'))
   await page.locator('[data-bot-send]').click()
-  expect((await sent).postDataJSON().prompt).toBe('@'+id+' '+q)
+  expect((await sent).postDataJSON().prompt).toBe(q)
 })
 
-test('Chat explains provider restrictions and keeps the original prompt',async({page})=>{
+test('Chat shows availability for model-suggested native connections',async({page})=>{
   await prepare(page,false)
-  await page.route('**/bot/apps',r=>r.fulfill({json:[
-    {id:'gmail',available:false,blocked:'restricted'},{id:'slack',available:false,blocked:'configuration'},
-    {id:'linear',available:true,connected:false}
-  ]}))
-  await page.route('**/bot/connectors',r=>r.fulfill({json:{installed:[],oauth:[],directory:{}}}))
+  const apps=[{id:'gmail',available:false,blocked:'restricted'},{id:'slack',available:false,blocked:'configuration'},
+    {id:'linear',available:true,connected:false}]
+  await page.route('**/bot/apps',r=>r.fulfill({json:apps}))
+  await page.route('**/bot/'+bot,r=>r.fulfill({json:{
+    profile:{id:bot,name:'Atlas',avatar:0,updated:stamp},more:false,routines:[],
+    runs:apps.map(({id})=>({id,prompt:id,answer:'Select account',status:'done',created:stamp,updated:stamp,
+      steps:[{name:'app_option',provider:id,title:id,native:true}],action:{},artifact:{},tokens:0}))
+  }}))
   await page.goto('/bot')
-  const input=page.locator('[data-bot-input]')
-  const card=page.getByRole('group',{name:'App connection'})
-  for(const [q,expected] of [['请帮我用 Gmail 搜索票据','Google access'],['Connect Slack','Platform OAuth'],['Use Linear to look up WTT-1','Issue search']]){
-    await input.fill(q)
-    await page.locator('[data-bot-send]').click()
-    await expect(card).toContainText(expected)
-    await expect(card.getByRole('button',{name:'Connect',exact:true})).toHaveCount(q.includes('Linear')?1:0)
-    await card.getByTitle('Close').click()
-    await expect(input).toHaveValue(q)
+  const cards=page.getByRole('group',{name:'App connection'})
+  for(const expected of ['Google access','Platform OAuth','Issue search']){
+    const card=cards.filter({hasText:expected})
+    await expect(card).toBeVisible()
+    await expect(card.getByRole('button',{name:'Connect',exact:true})).toHaveCount(expected==='Issue search'?1:0)
   }
 })
-
 test('Shared Bot directory, pinned private thread, and revoked link', async ({page}, info) => {
   await prepare(page, false)
   await page.addInitScript(()=>{

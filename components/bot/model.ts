@@ -45,6 +45,7 @@ export type Run = {
   model: string
   steps: { name: string; count?:number; checked?:number; reused?:number; deferred?:number; review?:boolean;
     recovered?:number; unresolved?:number; cause?:string; unknown?:boolean;
+    provider?:string; native?:boolean; multiple?:boolean; app?:string;
     items?:{text:string;state:'completed'|'in_progress'|'pending'}[]; completed?:number; outcome?:string;
     card?:string; remote_ssh?:boolean; adapter?:string; device?: string; source?: string; at?: string; files?: string[]; url?: string; title?: string; shot?: string; chat?:boolean; child?:string; bot?:string; recipient?:string;resume?:string;summary?:string;automatic?:boolean;previous?:string;origin?:string }[]
   artifact: { name?: string; content?: string }
@@ -155,7 +156,9 @@ export const stages = (tr: Tr): Record<string, string> => ({
   connected_app:tr('已选择应用','Selected apps'),app_search:tr('搜索应用内容','Search connected app'),
   find_shared_bots:tr('查找共享 Bot','Find shared Bots'),consult_shared_bot:tr('调用共享 Bot','Consult shared Bot'),
   shared_result:tr('收到共享 Bot 回复','Shared Bot replied'),shared_unavailable:tr('共享 Bot 暂不可用','Shared Bot unavailable'),
-  connector_schema:tr('读取工具参数','Read tool schema'),connector:tr('确认调用应用','Approve app call'),
+  app_option:tr('选择应用连接','Choose a connection'),cloudflare_read:tr('查询 Cloudflare','Query Cloudflare'),
+  connector_denied:tr('读取权限不足','Missing read permission'),connector_repeat:tr('复用已获取的结果','Reuse earlier result'),
+  connector_schema:tr('读取工具参数','Read tool schema'),connector:tr('调用应用','App call'),
   connector_read:tr('正在查询应用','Reading app data'),
   connector_scope:tr('应用授权范围不足，请重新授权所需的读取权限。','Missing app permission. Reconnect with the required read access.'),
   connector_billing:tr('Cloudflare 未授权读取该账号的账单。请重新授权 Billing Read，并确认账号范围。','Cloudflare billing access denied. Reconnect with Billing Read for this account.'),
