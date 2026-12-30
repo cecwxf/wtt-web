@@ -1,10 +1,10 @@
 import {useEffect,useMemo,useRef,useState} from 'react'
-import {Maximize2,Minimize2,PanelsTopLeft,RefreshCw} from 'lucide-react'
+import {Download,Maximize2,Minimize2,PanelsTopLeft,RefreshCw} from 'lucide-react'
 import useSWR from 'swr'
 import type {Api,Tr} from './model'
 import s from './market.module.css'
 
-type Card={provider:string;title:string;html:string;name:string;arguments:object;result:object;tools:{name:string}[]}
+type Card={provider:string;title:string;html:string;name:string;arguments:object;result:object;tools:{name:string}[];drawio?:string}
 type Pending={id:string|number;method:string;name:string;value:string}
 // Only reviewed public drawing libraries may load. No cookies, host bridge or provider grants in the frame.
 function documentFor(card:Card){
@@ -104,6 +104,14 @@ export function McpCard({api,tr,path,token,compose,initiallyOpen=false}:{api:Api
     {visible&&error&&<button type="button" onClick={()=>mutate()}><RefreshCw size={14}/>{tr('无法加载，重试','Reload app')}</button>}
     {visible&&!error&&!ready&&<small>{tr('正在加载应用…','Loading app…')}</small>}
     {visible&&data&&<>
+      {data.provider==='private-diagram'&&data.drawio&&<button type="button" title={tr('下载可编辑图','Download editable diagram')}
+        aria-label={tr('下载可编辑图','Download editable diagram')} onClick={()=>{
+          const a=document.createElement('a')
+          a.href=URL.createObjectURL(new Blob([data.drawio!],{type:'application/octet-stream'}))
+          a.download='architecture.drawio'
+          a.click()
+          setTimeout(()=>URL.revokeObjectURL(a.href),30000)
+        }}><Download size={16}/></button>}
       <button type="button" aria-label={tr('切换大小','Resize')} onClick={()=>expand(!large)}>{large?<Minimize2 size={16}/>:<Maximize2 size={16}/>}</button>
       <iframe title={data.title} sandbox="allow-scripts" referrerPolicy="no-referrer" ref={ref} style={{height:large?'77vh':height}} srcDoc={doc}/>
       {context&&<details><summary>{tr('应用数据','App data')}</summary><pre>{context}</pre>

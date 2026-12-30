@@ -295,6 +295,8 @@ export const stages = (tr: Tr): Record<string, string> => ({
   notify_queued: tr('飞书通知已排队','Feishu notification queued'),
   steer:tr('已收到补充','Update received'),review_result:tr('根据补充整理结果','Reviewing result with updates'),
   notify_sent: tr('飞书已接收','Accepted by Feishu'),
+  notify_unknown: tr('飞书投递结果待核实','Feishu delivery unconfirmed'),
+  connector_retryable: tr('应用未返回结果','No app result yet'),
   notify_failed: tr('飞书投递失败','Feishu delivery failed'),
   notify_unavailable: tr('原通知会话不可用','Original notification chat unavailable'),
   form_plan: tr('分析表单', 'Review form'),
