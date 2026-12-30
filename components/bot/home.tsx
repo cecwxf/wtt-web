@@ -870,16 +870,37 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
   }
   const lastId = last?.id,
     lastStatus = last?.status
+  // A primary team can outlive the tab that started it. The desktop checks
+  // its own account/device marker and resumes the watcher, never resubmits.
+  const pendingLead=bots.find(b=>b.primary&&!b.hidden&&b.teamRunning&&b.latest)
+  const leadRun=pendingLead?.latest
+  const leadBot=pendingLead?.id
   useEffect(()=>{
     const bridge=getBotBridge()
-    if(!standalone||room||!id||!token||!lastId||!bridge?.recoverBotTask||computer.place!=='local'||
+    if(!standalone||!leadRun||!leadBot||!bridge?.recoverBotTask||!token)return
+    if(window.wttBotWindow?.selectBot)return
+    let stopped=false
+    let timer:ReturnType<typeof setTimeout>
+    const attach=async()=>{
+      try{
+        const resumed=await bridge.recoverBotTask?.(leadBot,token,leadRun)
+        if(resumed&&!stopped)await updateRoster()
+      }catch{/* Native session may still be reconnecting. */}
+      if(!stopped)timer=setTimeout(attach,15000)
+    }
+    timer=setTimeout(attach,1000)
+    return ()=>{stopped=true;clearTimeout(timer)}
+  },[standalone,leadRun,leadBot,token,updateRoster])
+  useEffect(()=>{
+    const bridge=getBotBridge()
+    if(!standalone||room||!id||!token||!lastId||leadRun===lastId||!bridge?.recoverBotTask||computer.place!=='local'||
       !(active(lastStatus)||lastStatus==='failed'))return
     // Native code checks the previous process marker, device and account.
     const timer=setTimeout(()=>{
       void bridge.recoverBotTask?.(id,token,lastId).then(run=>run?refresh():undefined).catch(()=>{})
     },750)
     return ()=>clearTimeout(timer)
-  },[standalone,room,id,token,lastId,lastStatus,refresh,computer.place])
+  },[standalone,room,id,token,lastId,lastStatus,refresh,computer.place,leadRun])
   const sleeping=last?.steps.at(-1)?.name==='cloud_sleep'
   const awaitingReceipt=last?.updates?.at(-1)?.state==='received'
   useEffect(() => {
