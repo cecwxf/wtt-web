@@ -177,7 +177,7 @@ function MissionProgress({run,tr}:{run:Run;tr:Tr}){
       {text||tr('步骤 ','Step ')+(i+1)}
     </div>)}
     {peers.map(p=><div key={p.child}>
-      <BotIcon size={14}/>{p.recipient} · {returned.get(p.child)==='ok'?tr('已反馈','Reported'):
+      <BotIcon size={14}/>{p.recipient||'Bot'}{p.place&&' · '+destination(p,tr)} · {returned.get(p.child)==='ok'?tr('已反馈','Reported'):
         returned.has(p.child)?tr('未取得有效结果','No usable report'):live?tr('协作中','Working'):tr('已停止','Stopped')}
     </div>)}
     {checkpoint&&<div><Clock3 size={14}/>{tr('已保存进度，请在原电脑继续','Progress saved. Resume on the original computer.')}
@@ -1593,10 +1593,16 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                     {r.action.goal_calls.map((c,i)=><small className={s.origin} key={i}>{c.step_id||c.role} · {labels[c.status]||c.status}</small>)}
                   </details>}
                   {r.action.crew&&<details className={s.crew} open={active(r.status)}>
-                    <summary><Users size={14}/> {r.action.coordinated?tr('自主协作','Auto team'):tr('协作','Team')} · {tr('第 ','Round ')}{r.action.round||1}{tr(' 轮','')} · {r.action.tasks?.filter(x=>x.status==='done').length||0}/{r.action.tasks?.length||0} {r.action.phase==='verifying'&&labels.team_check} {r.action.partial&&tr('部分未完成','Incomplete')}</summary>
+                    <summary><Users size={14}/> {r.action.durable?labels.team_background:r.action.coordinated?tr('自主协作','Auto team'):tr('协作','Team')}
+                      {!r.action.durable&&<> · {tr('第 ','Round ')}{r.action.round||1}{tr(' 轮','')}</>}
+                      {!!r.action.tasks?.length&&<> · {r.action.tasks.filter(x=>x.status==='done').length}/{r.action.tasks.length}</>}
+                      {active(r.status)&&<> · {r.action.phase==='verifying'?labels.team_check:
+                        r.action.phase==='replanning'?labels.replanning:r.action.phase==='planning'?labels.team_plan:
+                        r.action.tasks?.some(t=>t.status==='approval')?labels.device_wait:stateLabel(r,labels)}</>}
+                      {r.action.partial&&tr('部分未完成','Incomplete')}</summary>
                     {r.action.tasks?.map((t,i)=><button key={i} type="button" disabled={!t.child}
                       onClick={()=>visitJob(r.action.crew![t.member].id,t.child!)}>
-                      <span>{i+1}. {r.action.crew![t.member].name} · {r.action.crew![t.member].place&&destination(r.action.crew![t.member],tr)+' · '}{labels[t.status]||t.status}
+                      <span>{i+1}. {r.action.crew![t.member].name} · {r.action.crew![t.member].place&&destination(r.action.crew![t.member],tr)+' · '}{t.status==='approval'?labels.device_wait:labels[t.status]||t.status}
                         {t.retried&&' · '+tr('已重试','Retried')}
                         {t.receipt_count?' · '+tr('回执 ','Receipts ')+t.receipt_count:''}
                         {t.receipt_only&&' · '+labels.team_resume}
@@ -1854,7 +1860,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                 if(pending)visitJob(last.action.crew![pending.member].id,pending.child!)
                 else open('steps',last)
               }}>
-                <Users size={14}/><span>{last.action.tasks?.some(t=>t.status==='approval')?labels.approval:stateLabel(last,labels)}</span>
+                <Users size={14}/><span>{last.action.phase==='replanning'?labels.replanning:last.action.tasks?.some(t=>t.status==='approval')?labels.device_wait:stateLabel(last,labels)}</span>
                 <progress max={last.action.tasks?.length||1} value={last.action.tasks?.filter(t=>t.status==='done').length||0}/>
                 {last.tokens+(last.action.tasks||[]).reduce((sum,t)=>sum+(t.tokens||0)+(t.spent||0),0)} tokens
                 <ChevronRight size={14}/>

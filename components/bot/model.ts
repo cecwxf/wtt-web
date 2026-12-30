@@ -45,7 +45,7 @@ export type Run = {
   updated: string
   model: string
   steps: { name: string; surface?:'browser'|'screen'|'controls'; count?:number; checked?:number; reused?:number; deferred?:number; review?:boolean;
-    recovered?:number; unresolved?:number; cause?:string; unknown?:boolean;
+    recovered?:number; unresolved?:number; cause?:string; unknown?:boolean; place?:string;
     provider?:string; native?:boolean; multiple?:boolean; app?:string;
     items?:{text:string;state:'completed'|'in_progress'|'pending'}[]; completed?:number; outcome?:string;
     card?:string; remote_ssh?:boolean; adapter?:string; device?: string; source?: string; at?: string; files?: string[]; url?: string; title?: string; shot?: string; chat?:boolean; child?:string; bot?:string; recipient?:string;resume?:string;summary?:string;automatic?:boolean;previous?:string;origin?:string }[]
@@ -54,6 +54,7 @@ export type Run = {
     app?:string
     selected_cli?:boolean
     coordinated?:boolean
+    durable?:boolean
     partial?:boolean
     cloud_cli?:boolean
     consult?:string
@@ -132,6 +133,7 @@ export const stages = (tr: Tr): Record<string, string> => ({
   team_plan:tr('拆分任务','Planning'),team_work:tr('执行分工','Working'),team_assigned:tr('已分派','Assigned'),
   participants:tr('请检查主 Bot、主动建议和协作者','Check primary Bot, suggestions and collaborators'),
   team_retry:tr('重试中','Retrying'),team_summary:tr('汇总成果','Combining'),team_check:tr('复核成果','Reviewing'),
+  team_background:tr('后台协作','Background team'),device_wait:tr('等待设备执行','Waiting for device'),
   team_replan:tr('重新规划','Replanning'),replanning:tr('正在寻找替补','Finding a replacement'),
   team_handoff:tr('已转交','Reassigned'),no_evidence:tr('缺少执行回执','Missing execution receipt'),
   team_checkpoint:tr('已保存执行回执','Execution receipt saved'),
