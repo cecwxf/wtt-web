@@ -775,12 +775,13 @@ export function TeamView({api,tr,token,bots,initial,selected,toggle,pins,pin,inv
   const [busy,wait]=useState(false)
   const [filter,search]=useState('')
   const [scope,narrow]=useState('all')
+  const visibleDrafts=scope==='added'?[]:drafts.data?.filter(x=>x.name.toLowerCase().includes(filter.trim().toLowerCase()))
   const current=catalog.data?.find(x=>x.id===initial)
   const added=pins.includes(initial)
   const id=source||bots[0]?.id
   const exists=catalog.data?.find(x=>x.topic===audience.topic&&x.bot===id)
   const list=catalog.data?.filter(x=>(scope==='all'||(scope==='mine'?x.mine:pins.includes(x.id)))&&
-    [x.name,x.team,x.instructions].some(v=>v.toLowerCase().includes(filter.trim().toLowerCase())))
+    [x.name,x.team,x.instructions].some(v=>(v||'').toLowerCase().includes(filter.trim().toLowerCase())))
   async function publish(){
     if(busy||!readyAudience(audience)||!id||!instructions.trim()||exists)return
     wait(true);tell('')
@@ -861,9 +862,9 @@ export function TeamView({api,tr,token,bots,initial,selected,toggle,pins,pin,inv
             <button onClick={()=>visit('publish')}>{publishLabel}</button>
             <button onClick={()=>invite()}>{tr('邀请队友','Invite teammates')}</button>
           </div>
-          {scope!=='added'&&drafts.data?.filter(x=>x.name.toLowerCase().includes(filter.trim().toLowerCase())).map(x=>
+          {visibleDrafts?.map(x=>
             <LinkRow key={x.id} label={<><Face index={x.avatar} size={26}/> {x.name}</>} detail={tr('草稿','Draft')} go={()=>visit('draft:'+x.id)}/>)}
-          {!list?.length&&!drafts.data?.length&&<p>{catalog.data.length?tr('没有匹配的 Bot','No matching Bots'):tr('暂无共享 Bot','No Shared Bots yet')}</p>}
+          {!list?.length&&!visibleDrafts?.length&&<p role="status">{filter.trim()||scope!=='all'?tr('没有匹配的 Bot','No matching Bots'):tr('暂无共享 Bot','No Shared Bots yet')}</p>}
           {list?.map(item=><div className={s.teamItem} key={item.id}>
             <button onClick={()=>visit(item.id)}><Face index={item.avatar} size={36}/><span><b>{item.name}</b>
               <small>{audienceName(item,tr)}{item.mine?tr(' · 所有者',' · Owner'):''}</small><span>{item.instructions}</span></span></button>

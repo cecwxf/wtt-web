@@ -930,7 +930,9 @@
   .composerTools .mode span { max-width:82px; }
 }
 .voiceRow {display:flex;align-items:center;gap:3px;min-height:36px;font-size:13px}
-.voiceRow > span {flex:1;max-height:80px;overflow:auto;overflow-wrap:anywhere}
+.voiceRow > span {flex:1;min-width:0;max-height:80px;overflow:auto;overflow-wrap:anywhere}
+.voiceRow button,.voiceRow time{flex:none}
+.voiceBar .form,.transcript{overscroll-behavior:contain}
 .voiceRow > time {color:var(--quiet);font-variant-numeric:tabular-nums}
 .voiceRow > svg {color:var(--accent);margin-inline:4px}
 .voiceBar .form, .transcript {max-height:28vh;overflow:auto;overflow-wrap:anywhere;padding:8px;border-bottom:1px solid var(--line);font-size:14px}
@@ -948,7 +950,12 @@
 }
 .voiceSelect { display:block; position:relative; }
 .voiceSelect > svg { position:absolute; right:10px; top:50%; translate:0 -50%; pointer-events:none; }
-.voiceBar .voiceSelect > select { appearance:none; padding-inline-end:30px; height:38px; }
+.form .voiceSelect > select { appearance:none; padding-inline-end:30px; height:38px; line-height:18px; }
+.clock{font-size:13px;font-weight:500;min-width:0}
+.clock>div{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px;margin-top:6px}
+.clock>div::before{content:":";grid-column:2;grid-row:1}
+.clock .voiceSelect:first-child{grid-column:1;grid-row:1}
+.clock .voiceSelect select{margin-top:0;font-variant-numeric:tabular-nums;text-align:center}
 .voiceBar .form::-webkit-scrollbar,.transcript::-webkit-scrollbar { width:8px;height:8px; }
 .voiceBar .form::-webkit-scrollbar-thumb,.transcript::-webkit-scrollbar-thumb {
   background:color-mix(in srgb,var(--quiet) 42%,transparent);
@@ -1127,12 +1134,12 @@
 .crew button span{font-size:12px;color:var(--quiet)}
 .crew button:enabled:hover{background:var(--hover)}
 .writePreview{white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto;max-height:180px;padding:8px;background:var(--side);font-size:12px}
-.refList,.remoteSettings,.refList button,.crewProgress{display:flex;align-items:center;gap:8px;min-width:0;font-size:12px}
+.refList,.remoteSettings,.refList>button,.draftFile>button,.crewProgress{display:flex;align-items:center;gap:8px;min-width:0;font-size:12px}
 .refList,.remoteSettings{flex-wrap:wrap;padding:6px 8px}
 .refList { max-height: 21vh; overflow: auto; }
 .chat[data-dropping=true] .composer {outline:2px dashed var(--accent);outline-offset:4px}
 .thumb {width:32px;height:32px;object-fit:cover;border-radius:4px}
-.transfer,.originals>div,.originals button,.viewer>div,.appRow,.catalog label {
+.transfer,.originals>div,.originals button,.viewer>div:first-child,.appRow,.catalog label {
   display:flex; align-items:center; min-width:0; gap:8px; font-size:13px;
 }
 .transfer {padding:7px}
@@ -1143,17 +1150,23 @@
 .savedFile>button {padding:7px;border-radius:6px}
 .savedFile>button:hover {background:var(--hover)}
 .originals>div {padding:5px 8px;background:var(--bg);border-radius:7px}
-.originals button:first-child,.transfer span,.appRow span,.viewer span {flex:1;min-width:0;text-align:left}
+.originals button:first-child,.transfer span,.appRow span,.viewer>div:first-child>span {flex:1;min-width:0;text-align:left}
 .originals svg,.catalog svg {flex:none}
-.transfer span,.originals span,.viewer span {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.transfer span,.originals span,.viewer>div:first-child>span {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .originals button,.viewer button,.transfer button {min-height:26px}
 .question .originals small {margin:0;white-space:nowrap}
 .viewer {margin:auto;max-width:95vw;max-height:92dvh;padding:14px;border-radius:10px;background:var(--bg);color:var(--ink)}
 .viewer::backdrop {background:#000a}
-.viewer>div {margin-bottom:9px}
+.viewer[open]{display:flex;flex-direction:column;min-width:min(320px,95vw);font-size:14px;text-align:left;white-space:normal;overflow:hidden}
+.viewer>div:first-child{margin-bottom:9px;flex:none;font-weight:500}
+.app .viewer>div:first-child :is(a,button){display:grid;place-items:center;width:32px;height:32px;flex:none;border-radius:6px;color:inherit}
+.viewer>div:first-child :is(a,button):hover{background:var(--hover)}
+.viewer>audio{width:100%}
+.viewer>video,.viewer>img{min-height:0}
 .viewer img,.viewer video {max-height:80dvh;max-width:100%;object-fit:contain}
 .viewer .documentPreview,.viewer .textPreview {display:block;width:min(684px,83vw);max-height:76dvh;overflow:auto}
-.viewer .textPreview {white-space:pre-wrap;overflow-wrap:anywhere;margin:12px 0 0}
+.viewer .textPreview {overflow-wrap:anywhere;overscroll-behavior:contain;line-height:1.6}
+.viewer pre.textPreview {white-space:pre-wrap;font:13px/1.6 var(--bot-mono)}
 .previewAttachment {display:flex;align-items:center;gap:8px;min-width:0;max-width:100%;padding:7px;
   background:var(--field);border:1px solid var(--line);border-radius:6px;text-align:left}
 .previewAttachment span {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -1188,9 +1201,14 @@
 .remoteSettings{margin:12px 0;gap:16px}
 .remoteSettings legend{color:var(--quiet)}
 .remoteSettings input,.crewProgress progress{accent-color:var(--accent)}
-.refList button{max-width:100%;background:var(--side);border:1px solid var(--line);border-radius:6px;padding:4px 8px}
-.refList button:hover,.crewProgress:hover{background:var(--hover)}
-.refList span,.crewProgress span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.refList>button,.draftFile>button{max-width:100%;background:var(--side);border:1px solid var(--line);border-radius:6px;padding:4px 8px}
+.refList>button:hover,.draftFile>button:hover,.crewProgress:hover{background:var(--hover)}
+.refList>button span,.draftFile>:is(button,div)>span,.crewProgress span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.draftFile,.draftFile>div{display:flex;align-items:center;min-width:0;max-width:100%}
+.draftFile{border-radius:7px;border:1px solid var(--line);background:var(--side)}
+.draftFile>div,.refList .draftFile>button{padding:4px 7px;height:32px;gap:6px;border:none}
+.draftFile>button:last-of-type{flex:none;width:32px;justify-content:center}
+.draftFile>button svg,.draftFile>div svg{flex:none}
 .crewProgress{width:100%;padding:8px;color:var(--quiet);white-space:nowrap}
 .crewProgress svg:first-child{color:var(--accent)}
 .crewProgress progress{flex:1;height:5px;min-width:32px;width:auto}

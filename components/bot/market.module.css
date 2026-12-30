@@ -11,6 +11,16 @@
 .controls input{flex:1;min-width:0;background:none;color:var(--ink);font-size:14px;outline:none}
 .tabs{overflow-x:auto;overscroll-behavior-inline:contain;flex:none;padding:0 22px 10px;gap:3px;border-bottom:1px solid var(--line)}
 .modal button:hover,.compact button:hover{background:var(--hover)}
+.tabs button,.modal button svg{flex:none}
+.tabs button{height:34px}
+.tabs button:focus-visible{outline-offset:-2px}
+.controls input{height:22px}
+.detail button{white-space:normal;overflow-wrap:anywhere}
+.grid button{min-width:0}
+.scroll{overscroll-behavior:contain}
+@media(prefers-reduced-motion:no-preference){
+  .modal button{transition:background-color .15s ease,color .15s ease}
+}
 .tabs button[aria-pressed=true],.modal button.dark{color:var(--bg);background:var(--ink)}
 .scroll{overflow:auto;min-height:0;flex:1;padding:18px 24px 28px;scrollbar-gutter:stable}
 .scroll::-webkit-scrollbar{width:8px;height:8px}

@@ -5,7 +5,7 @@ import { useSession } from 'next-auth/react'
 import { signOut } from '@/lib/sign-out'
 import type { SettingsPage } from '@/components/ui/wtt-settings-modal'
 import { TemplatePanel } from './template'
-import { Originals, Thumb, UploadLibrary, useUploads, type Reference } from './attachments'
+import { DraftAttachment, Originals, UploadLibrary, useUploads, type Reference } from './attachments'
 import Markdown from './markdown'
 import {APP_MENTION,AppCatalog} from './apps'
 import {Marketplace,publicApps,type ConnectorDirectory} from './market'
@@ -1445,7 +1445,9 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
       data-panel={!!panel && panel!=='new'}
       onKeyDown={(e) => {
         if (e.key === 'Escape') {
+          if(e.target instanceof Element&&e.target.closest('dialog[open]'))return
           if(searching){setSearching(false);return}
+          if(voice.closePanel())return
           if(voice.active){ voice.stop(); return }
           open(null)
           menu(false)
@@ -2003,12 +2005,8 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
               {mention!==undefined&&!controlling&&!busy&&<AppCatalog api={api} tr={tr} token={token} use={attachApp}
                 mention={mention} manage={()=>open('apps')}/>}
               {!!refs.length&&<div className={s.refList}>{refs.map(item=>
-                <button type="button" key={item.name} aria-label={tr('移除 ','Remove ')+item.name} title={tr('移除 ','Remove ')+item.name} disabled={reading||busy}
-                  onClick={()=>uploads.remove(item)}>
-                  <Thumb item={item}/><span>{item.name}</span>
-                  {item.readable===false?(item.visual?tr(' · 首帧',' · Frame'):tr(' · 仅原件',' · Original only')):
-                    item.partial&&(['video','audio'].includes(item.kind||'')?tr(' · 前 30 秒',' · First 30s'):tr(' · 节选',' · Excerpt'))}<X size={13}/>
-                </button>)}</div>}
+                <DraftAttachment key={item.upload_id||item.name} item={item} tr={tr} disabled={reading||busy}
+                  fail={fail} remove={()=>uploads.remove(item)}/>)}</div>}
               {quote&&<div className={s.quoteLine}>
                 <button type="button" className={s.quote} onClick={()=>original(quote.id)}>
                   <Reply size={14}/><span><b>{quote.side==='prompt'?tr('我','You'):b?.name}</b>{quote.text}</span>

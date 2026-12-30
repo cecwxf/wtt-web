@@ -145,14 +145,27 @@ export function Marketplace({api,tr,token,pick,insert,template,mention,close,chi
       <div className={s.top}>
         {detail&&<button aria-label={tr('返回','Back')} disabled={busy} onClick={()=>view('')}><ArrowLeft size={19}/></button>}
         <strong>{detail==='local'?tr('本机 MCP','Local MCP'):detail?chosen?.title||app?.title||tr('自定义连接器','Custom connector'):tr('连接应用','Connect apps')}</strong>
-        {!detail&&<button onClick={()=>{choose('installed');search('')}}><Blocks size={16}/>{tabs.installed}</button>}
         <button aria-label={tr('关闭','Close')} onClick={close}><X size={20}/></button>
       </div>
       {!detail&&<>
         <div className={s.controls}><label><Search size={17}/><input autoFocus type="search" placeholder={tr('在应用和技能中搜索','Search apps and skills')} value={filter} onChange={e=>search(e.target.value)}/></label>
           {template&&<button onClick={template}><LayoutGrid size={16}/>{tr('Bot 模板','Bot templates')}</button>}</div>
-        <div className={s.tabs}>{Object.entries(tabs).filter(([k])=>k!=='installed'||section==='installed').map(([key,name])=>
-          <button key={key} aria-pressed={section===key} onClick={()=>choose(key)}>{name}</button>)}</div>
+        <div className={s.tabs} role="group" aria-label={tr('应用分类','App categories')} onKeyDown={e=>{
+          const buttons=Array.from(e.currentTarget.querySelectorAll('button'))
+          const i=buttons.indexOf(e.target as HTMLButtonElement)
+          if(i<0||e.altKey||e.metaKey||e.ctrlKey)return
+          const index=({Home:0,End:buttons.length-1,ArrowRight:(i+1)%buttons.length,
+            ArrowLeft:(i+buttons.length-1)%buttons.length} as Record<string,number>)[e.key]
+          if(index===undefined)return
+          e.preventDefault()
+          const next=buttons[index]
+          next.focus()
+          next.click()
+        }}>{Object.entries(tabs).map(([key,name])=>
+          <button key={key} aria-pressed={section===key} onClick={e=>{
+            choose(key)
+            e.currentTarget.scrollIntoView({block:'nearest',inline:'nearest'})
+          }}>{name}</button>)}</div>
       </>}
       <div className={s.scroll} key={section+detail}>
         {(unavailable||data&&!Array.isArray(data.installed))&&<button onClick={()=>void mutate()}>{tr('目录加载失败，重试','Reload catalog')}</button>}
@@ -202,7 +215,7 @@ export function Marketplace({api,tr,token,pick,insert,template,mention,close,chi
           {children?.(section,query)}
           {section==='public'&&shelf(tabs.public,publicApps,'public')}
           {section==='oauth'&&shelf('MCP · OAuth',data?.oauth||[],'oauth')}
-          {show('device')&&!!device.length&&<div className={s.shelf}><b>{tabs.device}</b><div className={s.grid}>
+          {show('device')&&device.some(([name])=>matches(name))&&<div className={s.shelf}><b>{tabs.device}</b><div className={s.grid}>
             {device.filter(([n])=>matches(n)).map(([n,p])=><button key={n} onClick={()=>local?.botMcp&&n==='MCP · stdio'?view('local'):insert?.(p)}><Monitor size={18}/>{n}</button>)}
           </div></div>}
           {Object.keys(tabs).filter(k=>k!=='all'&&show(k)).map(k=>shelf(tabs[k],list.filter(id=>directory[id].category===k),k))}

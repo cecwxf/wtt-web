@@ -316,7 +316,8 @@ export function useBotVoice(props:Props) {
       aria-label={tr('发起语音聊天','Start voice chat')} disabled={!bot||props.blocked||props.callBlocked||activeVoice} onClick={()=>start(true)}><AudioLines size={18}/></button>
   </>
   const bar=activeVoice && <div className={s.voiceBar} data-phase={phase}>
-    {transcript && <div className={s.transcript}>{turns.map((line,index)=><p key={index}>{line}</p>)}</div>}
+    {transcript && <div className={s.transcript} role="log" aria-label={tr('通话记录','Show transcript')}>
+      {turns.length?turns.map((line,index)=><p key={index}>{line}</p>):<small>{tr('暂无通话记录','No transcript yet')}</small>}</div>}
     {settings && <div className={s.form} data-voice-settings>
       <label>{tr('声音','Voice')}<span className={s.voiceSelect}><select value={options.voice} onChange={e=>change({...options,voice:e.target.value})}>
         <option value="">{tr('系统默认','System default')}</option>
@@ -335,8 +336,8 @@ export function useBotVoice(props:Props) {
       {call ? <>
         <time>{Math.floor(seconds/60)}:{String(seconds%60).padStart(2,'0')}</time>
         {phase==='speaking' && button(tr('跳过朗读','Skip reply'),<SkipForward/>,()=>{resume();stopAudio()})}
-        {button(tr('通话记录','Show transcript'),<Captions/>,()=>read(!transcript),transcript)}
-        {button(tr('语音设置','Voice settings'),<Settings2/>,()=>configure(!settings),settings)}
+        {button(tr('通话记录','Show transcript'),<Captions/>,()=>{configure(false);read(!transcript)},transcript)}
+        {button(tr('语音设置','Voice settings'),<Settings2/>,()=>{read(false);configure(!settings)},settings)}
         {button(muted?tr('取消静音','Unmute'):tr('静音','Mute'),muted?<MicOff/>:<Mic/>,toggleMute,muted)}
         <button type="button" className={s.hangup} aria-label={tr('挂断','Hang up')} title={tr('挂断','Hang up')} onClick={stop}><PhoneOff size={17}/></button>
       </> : <>
@@ -358,6 +359,7 @@ export function useBotVoice(props:Props) {
     <button type="button" className={s.hangup} aria-label={tr('挂断','Hang up')} onClick={stop}><PhoneOff size={16}/></button>
   </div>
   return {controls,canQuickCall,bar,call:call&&!detached,owner:call?state.owner:'',phase,banner,dictating,active:activeVoice,stop,
+    closePanel:()=>{if(!activeVoice||!(settings||transcript))return false;configure(false);read(false);return true},
     quickCall:(screen?:Props['selection'])=>start(true,screen),
     dictate:()=>{if(!activeVoice)start(false);else if(dictating&&phase==='listening')void capture.current?.finish()}}
 }

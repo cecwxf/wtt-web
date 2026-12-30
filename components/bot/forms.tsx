@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Check, Copy, ExternalLink, KeyRound, Trash2 } from 'lucide-react'
+import { Check, ChevronDown, Copy, ExternalLink, KeyRound, Trash2 } from 'lucide-react'
 import useSWR from 'swr'
 import { Api, Directory, Profile, Routine, Schedule, Summary, Tr, stages } from './model'
 import Face, { FacePicker } from './face'
@@ -324,15 +324,21 @@ export function RoutineForm({ tr, api, finish, fail, id, prompt, mail, collabora
           ))}
         </select>
       </label>
-      <label>
-        {tr('时间', 'Time')} · {draft.zone}
-        <input
-          type="time"
-          value={draft.time}
-          required
-          onChange={(e) => set({ ...draft, time: e.target.value })}
-        />
-      </label>
+      <fieldset className={s.clock}>
+        <legend>{tr('时间', 'Time')} · {draft.zone}</legend>
+        <div>
+          {[tr('小时','Hour'),tr('分钟','Minute')].map((name,index)=>
+            <span className={s.voiceSelect} key={name}>
+              <select aria-label={name} value={draft.time.split(':')[index]} onChange={e=>{
+                const parts=draft.time.split(':')
+                parts[index]=e.target.value
+                set({...draft,time:parts.join(':')})
+              }}>
+                {Array.from({length:index?60:24},(_,n)=><option key={n}>{String(n).padStart(2,'0')}</option>)}
+              </select><ChevronDown size={15}/>
+            </span>)}
+        </div>
+      </fieldset>
       </>}
       <button disabled={busy || !draft.prompt.trim() || (mission&&!selected.length&&!sources.length)} className={s.primary}>
         {mission?tr('创建持续目标','Create mission'):tr('创建例行任务', 'Create routine')}

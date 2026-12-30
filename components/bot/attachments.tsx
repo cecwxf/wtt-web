@@ -12,16 +12,21 @@ const previewTypes:Record<string,string>={
   png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',webp:'image/webp',gif:'image/gif',bmp:'image/bmp',avif:'image/avif',
   mp4:'video/mp4',mov:'video/quicktime',webm:'video/webm',ogg:'audio/ogg',wav:'audio/wav',mp3:'audio/mpeg',
   pdf:'application/pdf',txt:'text/plain',log:'text/plain',json:'text/plain',csv:'text/plain',tsv:'text/plain',
-  md:'text/markdown',markdown:'text/markdown',
+  md:'text/markdown',markdown:'text/markdown',yaml:'text/plain',yml:'text/plain',xml:'text/plain',html:'text/plain',
+  css:'text/plain',js:'text/plain',ts:'text/plain',tsx:'text/plain',py:'text/plain',sql:'text/plain',
 }
-const previewType=(name:string)=>previewTypes[name.split('.').at(-1)?.toLowerCase()||'']
+function previewType(name:string){
+  const ext=name.split('.').at(-1)?.toLowerCase()||''
+  return Object.prototype.hasOwnProperty.call(previewTypes,ext)?previewTypes[ext]:undefined
+}
 const textLimit=512*1024
 
 type Preview={name:string;mime:string;url?:string;text?:string;excerpt?:boolean}
 function PreviewDialog({item,tr,close}:{item:Preview;tr:Tr;close:()=>void}){
   const viewer=useRef<HTMLDialogElement>(null)
   useEffect(()=>{viewer.current?.showModal()},[])
-  return <dialog ref={viewer} aria-label={tr('预览 ','Preview ')+item.name} className={s.viewer} onClose={close}>
+  return <dialog ref={viewer} aria-label={tr('预览 ','Preview ')+item.name} className={s.viewer} onClose={close}
+    onClick={e=>{if(e.target===viewer.current)viewer.current?.close()}}>
     <div><span title={item.name}>{item.name}</span>
       {item.url&&<a href={item.url} download={item.name} title={tr('下载原件','Download original')}
         aria-label={tr('下载原件','Download original')}><Download size={18}/></a>}
@@ -117,7 +122,7 @@ export function useUploads(root:string, token:string,api:Api,tr:Tr,refs:Referenc
           const parsed=await api<Pick<Reference,'readable'|'partial'|'visual'>>(pending+'/finish','POST',{})
           if(ctrl.signal.aborted)break
           next.push({name,content:'',upload_id:info.id,size:file.size,kind:info.kind,...parsed,
-            preview:info.kind==='image'&&parsed.visual?file:undefined})
+            preview:previewType(name)||info.kind==='image'&&parsed.visual?file:undefined})
           setRefs(next.slice())
           pending=''
         }catch(e){
@@ -148,13 +153,39 @@ export function useUploads(root:string, token:string,api:Api,tr:Tr,refs:Referenc
 export function Thumb({item}:{item:Reference}){
   const [src,set]=useState('')
   useEffect(()=>{
-    if(!item.preview)return
+    if(!item.preview||item.kind!=='image')return
     const url=URL.createObjectURL(item.preview)
     set(url)
     return ()=>URL.revokeObjectURL(url)
-  },[item.preview])
+  },[item.preview,item.kind])
   const Icon=item.kind==='video'?Film:item.kind==='audio'?FileAudio:item.kind==='image'?ImageIcon:FileText
   return src?<img className={s.thumb} src={src} alt=""/>:<Icon size={15}/>
+}
+
+export function DraftAttachment({item,tr,remove,disabled,fail}:{item:Reference;tr:Tr;remove:()=>void;disabled:boolean;fail:(e:unknown)=>void}){
+  const [preview,show]=useState<Preview>()
+  const [opening,start]=useState(false)
+  const file=item.preview, mime=previewType(item.name)
+  useEffect(()=>{
+    if(!opening||!file||!mime)return
+    let live=true
+    const url=URL.createObjectURL(file.slice(0,file.size,mime))
+    const text=mime.startsWith('text/')?file.slice(0,textLimit).text():Promise.resolve(undefined)
+    void text.then(value=>{
+      if(live)show({name:item.name,mime,url,text:value,excerpt:value!==undefined&&file.size>textLimit})
+    }).catch(error=>{if(live){start(false);fail(error)}})
+    return ()=>{live=false;URL.revokeObjectURL(url)}
+  },[opening,file,mime,item.name,fail])
+  const title=tr('预览 ','Preview ')+item.name
+  const label=<><Thumb item={item}/><span>{item.name}</span>
+    {item.readable===false?(item.visual?tr(' · 首帧',' · Frame'):tr(' · 仅原件',' · Original only')):
+      item.partial&&(['video','audio'].includes(item.kind||'')?tr(' · 前 30 秒',' · First 30s'):tr(' · 节选',' · Excerpt'))}</>
+  return <div className={s.draftFile}>
+    {file&&mime?<button type="button" aria-label={title} title={title} onClick={()=>start(true)}>{label}</button>:<div>{label}</div>}
+    <button type="button" aria-label={tr('移除 ','Remove ')+item.name} title={tr('移除 ','Remove ')+item.name}
+      disabled={disabled} onClick={remove}><X size={14}/></button>
+    {preview&&<PreviewDialog item={preview} tr={tr} close={()=>{show(undefined);start(false)}}/>}
+  </div>
 }
 
 type Upload=NonNullable<Run['attachments']>[number]
