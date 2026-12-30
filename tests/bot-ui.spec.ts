@@ -300,6 +300,28 @@ test('standalone Chat retains early typing until the timeline arrives',async({pa
   await expect(input).toHaveValue(draft)
 })
 
+test('outgoing message appears before the response and failed send restores the draft',async({page})=>{
+  await prepare(page,false)
+  let release!:()=>void
+  const pending=new Promise<void>(done=>{release=done})
+  await page.route('**/bot/'+bot+'/send',async route=>{
+    await pending
+    await route.fulfill({status:409,json:{detail:'Please retry'}})
+  })
+  await page.goto('/bot')
+  const draft='Just echo this text'
+  const input=page.locator('[data-bot-input]')
+  await input.fill(draft)
+  await page.locator('[data-bot-send]').click()
+  const bubble=page.locator('article[data-state=sending]')
+  try{
+    await expect(bubble).toContainText(draft)
+    await expect(input).toHaveValue('')
+  }finally{release()}
+  await expect(input).toHaveValue(draft)
+  await expect(bubble).toHaveCount(0)
+})
+
 test('Chat discovers an anonymous connector and opens the requested OAuth app',async({page})=>{
   await prepare(page,false)
   await page.setViewportSize({width:1100,height:740})

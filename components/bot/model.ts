@@ -49,6 +49,7 @@ export type Run = {
     card?:string; remote_ssh?:boolean; adapter?:string; device?: string; source?: string; at?: string; files?: string[]; url?: string; title?: string; shot?: string; chat?:boolean; child?:string; bot?:string; recipient?:string;resume?:string;summary?:string;automatic?:boolean;previous?:string;origin?:string }[]
   artifact: { name?: string; content?: string }
   action: {
+    app?:string
     selected_cli?:boolean
     coordinated?:boolean
     partial?:boolean
@@ -155,6 +156,13 @@ export const stages = (tr: Tr): Record<string, string> => ({
   find_shared_bots:tr('查找共享 Bot','Find shared Bots'),consult_shared_bot:tr('调用共享 Bot','Consult shared Bot'),
   shared_result:tr('收到共享 Bot 回复','Shared Bot replied'),shared_unavailable:tr('共享 Bot 暂不可用','Shared Bot unavailable'),
   connector_schema:tr('读取工具参数','Read tool schema'),connector:tr('确认调用应用','Approve app call'),
+  connector_read:tr('正在查询应用','Reading app data'),
+  connector_scope:tr('应用授权范围不足，请重新授权所需的读取权限。','Missing app permission. Reconnect with the required read access.'),
+  connector_billing:tr('Cloudflare 未授权读取该账号的账单。请重新授权 Billing Read，并确认账号范围。','Cloudflare billing access denied. Reconnect with Billing Read for this account.'),
+  connector_auth:tr('应用登录已失效或访问被拒绝，请重新授权。','App sign-in expired or access denied. Reconnect the app.'),
+  connector_changed:tr('连接已更改，请重新选择应用。','Connection changed. Select the app again.'),
+  connector_rejected:tr('应用拒绝了本次调用，请检查参数和授权。','App rejected the call. Check its arguments and permissions.'),
+  connector_unknown:tr('未能确认操作结果，请先到应用中核实。','Outcome unknown. Check the app before retrying.'),
   connector_approved:tr('执行应用操作','Running app tool'),connector_result:tr('已获取工具结果','Tool result received'),
   search_attachment:tr('搜索附件原文','Search original'),
   team_revision:tr('复核后返工','Revision requested'),

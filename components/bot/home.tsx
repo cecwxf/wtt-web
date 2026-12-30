@@ -429,6 +429,8 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const [error, warn] = useState('')
   const [dismissedProblem,dismissProblem] = useState<unknown>()
   const [busy, lock] = useState(false)
+  const [sending,setSending]=useState<{bot:string;request:string;prompt:string;files:string[]}>()
+  const [reconnect,setReconnect]=useState<string>()
   const [reviewId,reviewing]=useState('')
   const [access,setAccess]=useState<{bot:string;run:string}>()
   const [ask,setAsk]=useState(false)
@@ -974,6 +976,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
     }
   }, [root, lastId, lastStatus, live, api, fail, refresh, updateTimeline,sleeping,autoRun,last?.action.remote_state,awaitingReceipt])
   function open(next: Panel, run?: Run) {
+    if(next!=='apps')setReconnect(undefined)
     teach(false);setProposal(undefined)
     if(incoming && next!=='template'){
       setIncoming('')
@@ -1181,7 +1184,13 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
     // Named account connections, like @mentions, do not run inside the offline shell.
     const request=!ssh&&!cli&&!appTurn&&!refs.length&&!notify&&!quote&&!room&&!goal&&!autoTeam&&!searchTerm&&
       (sandbox||['auto','direct'].includes(execution))&&appRequest(draft.trim())
+    const requestId=crypto.randomUUID()
+    const echo=()=>{
+      latest()
+      setSending({bot:id,request:requestId,prompt:draft,files:refs.map(f=>f.name)})
+    }
     if(request){
+      if(!request.connect)echo()
       lock(true)
       try{
         const apps=await api<{id:string;connected:boolean;available?:boolean}[]>('/apps')
@@ -1204,14 +1213,15 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
           }else if(connect){
             setMode('direct');write('@'+app+' ');requestAnimationFrame(()=>composer.current?.focus())
           }else{
-            await api(root+'/send','POST',{prompt:'@'+app+' '+draft.trim(),mode:'direct',request_id:crypto.randomUUID()})
-            drafts.current.delete(id);write('');pin.current=true
-            void refresh()
+            await api(root+'/send','POST',{prompt:'@'+app+' '+draft.trim(),mode:'direct',request_id:requestId})
+            drafts.current.delete(id)
+            if(currentChat.current===id){write('');pin.current=true}
+            await refresh()
           }
           return
         }
       }catch{warn(tr('应用请求失败，草稿已保留。','App request failed. Draft kept.'));return}
-      finally{lock(false)}
+      finally{lock(false);setSending(undefined)}
     }
     const route=!unified&&!ssh&&!sandbox&&!cli&&!attachment?.upload_id&&!draft.startsWith('@')&&!longText&&!quote&&!autoTeam&&singleLocal&&canBrowse && getBotBridge()?.liveBrowser?.chat && !goal && ['auto','direct'].includes(execution) && browserRoute(draft)
     if(route){
@@ -1239,6 +1249,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
       return
     }
     if(launch?.bot===id) return
+    echo()
     await act(async () => {
       const bridge=getBotBridge()
       const local=!appTurn&&(!quote || (quote.side==='prompt'?bridge?.selectBot:bridge?.openBotWindow))&&!goal&&!autoTeam&&['auto','direct'].includes(execution)
@@ -1283,7 +1294,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
         members:execution==='team'?members:[],
         notify,
         ...(execution==='cloud'?{interval:Number(monitor.split(':')[0]),samples:Number(monitor.split(':')[1])}:{}),
-        request_id: crypto.randomUUID(),
+        request_id: requestId,
         attachment:localFiles[0],files:localFiles.slice(1),sources:refs.flatMap(x=>x.source?[x.source]:[]),
         group: goal ? group : '',
       }
@@ -1305,16 +1316,18 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
       }else if(!appTurn && (!ask || bridge?.localDsh) && desktop && bridge?.sendBotFull && !draft.trimStart().startsWith('/')){
         await bridge.sendBotFull(id,token,body)
       }else await api(root + '/send','POST',body)
+      drafts.current.delete(id)
+      if(currentChat.current!==id)return
       clearQuote()
       if(localUI&&currentChat.current===id)setMode('auto')
       setAgentModel('')
       write('')
-      drafts.current.delete(id)
       team('')
       setNotify('');setMonitor('0:1')
       setRefs([])
       pin.current = true
     })
+    setSending(undefined)
     composer.current?.focus()
   }
   const [cardTurn,setCardTurn]=useState<{id:string;after:number}>()
@@ -1744,6 +1757,9 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                     {resumed.has(r.id) ? <small>{labels.dsh_checkpoint}</small> : r.status === 'failed' ? (
                       <div className={s.row}>
                         {r.action.computer ? tr('本机任务未完成，已验证 ','Computer task incomplete. Verified steps: ')+r.steps.filter(s=>s.name==='computer_verified').length : labels[r.answer] || labels.failed}
+                        {['connector_scope','connector_billing','connector_auth'].includes(r.answer)&&r.action.app&&
+                          <button type="button" className={s.taskLink} onClick={()=>{setReconnect(r.action.app);open('apps')}}>
+                            <Plug size={15}/>{tr('重新授权','Reconnect')}</button>}
                         {!['form_plan','browser_agent','cloud_live','computer_plan'].includes(r.steps[0]?.name) && icon(tr('重试', 'Retry'), <RotateCw />, () => {
                           if(r.action.cloud)setMode('cloud')
                           if(r.action.sandbox)setMode('sandbox')
@@ -1863,6 +1879,12 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                 </div>
               </article>
             ))}
+          {sending&&sending.bot===id&&!runs.some(r=>r.request_id===sending.request)&&
+            <article data-state="sending" aria-busy="true">
+              <div className={s.question}>{sending.files.map(name=><small key={name}>{name}</small>)}
+                {displayPrompt(sending.prompt)}<small role="status">{tr('发送中…','Sending…')}</small>
+              </div>
+            </article>}
           {!live&&id===primary&&proactive&&!!suggestions.data?.length&&<details className={s.reminders}>
             <summary><Star size={14}/>{tr('待跟进','Follow-ups')} · {suggestions.data.length}</summary>
             {suggestions.data.map(tip=>{
@@ -2052,7 +2074,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                   maxLength={execution==='cloud'?1207:undefined}
                   placeholder={steering&&redirect?tr('补充要求，在原会话继续…','Redirect in this session…'):steering&&last?.action.interactive?tr('补充表单要求，先预览…','Preview form edits…'):steering&&reviewingResult?tr('补充要求，Bot 将在结果返回后处理…','Update how Bot handles the result…'):
                     controlling||steering?tr('补充当前任务…','Update current task…'):execution==='cloud'?tr('只读公开网页 · https://','Public pages only · https://'):b ? tr('发消息给 ', 'Message ') + b.name : tr('发消息给 WTT Bot','Message WTT Bot')}
-                  value={draftText}
+                  value={sending?.bot===id?'':draftText}
                   readOnly={voice.dictating}
                   disabled={!canType}
                   onChange={(e) => {changeQuery();write(prefix+e.target.value)}}
@@ -2333,7 +2355,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
               }}/>}
             {panel==='template' && <TemplatePanel key={incoming || id} tr={tr} api={api} source={info} incoming={incoming}
               refresh={refresh} finish={async next=>{await updateRoster();choose(next)}}/>}
-            {panel==='apps' && <Marketplace initial={discovery} api={api} tr={tr} token={token} draft={draftText} pick={attachApp} close={()=>open(null)}
+            {panel==='apps' && <Marketplace initial={reconnect?{detail:reconnect,title:appName(reconnect),filter:''}:discovery} api={api} tr={tr} token={token} draft={draftText} pick={attachApp} close={()=>open(null)}
               insert={prompt=>{open(null);setMode('direct');write(prompt);requestAnimationFrame(()=>composer.current?.focus())}}
               template={b?()=>open('template'):undefined}>
               {(category,query)=><AppCatalog api={api} tr={tr} token={token} use={attachApp} category={category} mention={query}>
