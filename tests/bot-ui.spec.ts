@@ -202,6 +202,28 @@ test('switching Bots joins the pending preview without marking other chats read'
   expect(second).toBe(1)
 })
 
+test('desktop optical weights keep the same dark Chat geometry across platforms',async({browser})=>{
+  const sizes=[]
+  for(const [platform,scale,weight] of [['darwin',2,425],['win32',1,385],['linux',1,405],['win32',1.5,425]] as const){
+    const page=await browser.newPage({viewport:{width:940,height:845},deviceScaleFactor:scale,colorScheme:'dark'})
+    try{
+      await prepare(page,true)
+      await page.addInitScript(platform=>Object.assign(window,{wttBotWindow:{platform}}),platform)
+      await page.goto('/bot')
+      const stream=page.locator('[data-bot-stream]')
+      await expect(stream).toContainText('The desktop build passed.')
+      await expect(stream).toHaveCSS('font-weight',String(weight))
+      await expect(stream).toHaveCSS('font-size','15px')
+      await page.evaluate(()=>document.fonts.ready)
+      sizes.push(await page.locator('[data-bot-composer]').boundingBox())
+      await page.emulateMedia({contrast:'more'})
+      await expect(stream).toHaveCSS('font-weight','425')
+    }finally{await page.close()}
+  }
+  expect(sizes[0]?.width).toBe(620)
+  for(const size of sizes)expect(size).toEqual(sizes[0])
+})
+
 test('standalone window follows the Bot theme and can return to the OS theme',async({page})=>{
   await prepare(page,false)
   await page.addInitScript(()=>{

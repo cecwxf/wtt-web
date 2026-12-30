@@ -1475,6 +1475,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
   return (
     <main
       className={s.app}
+      data-desktop-os={standalone?getBotBridge()?.platform:undefined}
       data-dark={dark} data-motion={prefs.motion} data-custom-accent={!!accents[prefs.accent]}
       style={{ '--roster-width': rosterWidth + 'px', '--detail-width': detailWidth + 'px', '--paint':paint } as CSSProperties}
       data-folded={compact}
