@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, ArrowUp, Users, Square, Reply as ReplyIcon, Forward, Paperclip } from 'lucide-react'
 import useSWR,{useSWRConfig} from 'swr'
 import {routeMessage} from './room-routing'
+import {useChatScroll} from './chat-scroll'
 import Markdown from './markdown'
 import Face from './face'
 import {Groups,type Guest} from './groups'
@@ -45,8 +46,7 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access }: {
   const [older, prepend] = useState<Turn[]>([])
   const [more, setMore] = useState(true)
   const [loading, load] = useState(false)
-  const stream = useRef<HTMLDivElement>(null)
-  const pinned = useRef(true)
+  const {scroll:stream, latest, onScroll, jumpButton} = useChatScroll(room,tr)
   const request = useRef({ key: '', id: '' })
   const labels = stages(tr)
   const guests=useSWR<Guest[]>(data?.members.some(id=>!bots.some(b=>b.id===id))?['bot-room-guests',api]:null,()=>api('/shared'))
@@ -63,6 +63,7 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access }: {
     input.current?.focus()
   }
   const input=useRef<HTMLTextAreaElement>(null)
+  const upload=useRef<HTMLInputElement>(null)
   const available=[...personal,...guestList]
   const directed=routeMessage(draft.split(divider)[0],available,data?.members||[],data?.turns.at(-1)?.replies[0]?.bot)
   const all=everyone||directed.all
@@ -90,10 +91,6 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access }: {
     (current?selected.length&&!goal&&!context:!guests.isLoading&&!guests.error&&!dispatch.missing)
     &&(!goal||topic&&members.length&&draft.trim().length>5)
   const turns = [...older, ...(data?.turns || [])]
-  useEffect(() => {
-    const el = stream.current
-    if (el && pinned.current) el.scrollTop = el.scrollHeight
-  }, [data])
   async function history() {
     const el = stream.current
     if (!el || loading || !turns.length) return
@@ -112,7 +109,7 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access }: {
       lock(true);fail('')
       try{
         await steer(url+'/turns/'+current.id,draft,selected.map(r=>r.bot))
-        pinned.current=true;write('');await mutate()
+        latest();write('');await mutate()
       }catch(e){fail(String(e));void mutate()}finally{lock(false)}
       return
     }
@@ -124,7 +121,7 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access }: {
       if(dispatch.on&&personalOnly&&!coordinate)await dispatch.send(message,request.current.id)
       else await api(url + '/send', 'POST', { coordinate, prompt: message, targets: recipients, request_id: request.current.id,goal_topic:goal?topic:'' })
       request.current.key = ''
-      pinned.current = true
+      latest()
       write('')
       select([]);broadcast(false)
       plan(undefined)
@@ -150,10 +147,8 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access }: {
           void mutate();void refresh(['bot-rooms',token]);void refresh(['bot-room-guests',api])
         }}/>
     </dialog>}
-    <div className={s.stream} ref={stream} onScroll={e => {
-      const el = e.currentTarget
-      pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 64
-    }}>
+    <div className={s.stream} data-bot-stream ref={stream} onScroll={onScroll}>
+      <div className={s.timeline}>
       {data?.more && more && <button className={s.history} disabled={loading} onClick={history}>{tr('更早消息','Earlier messages')}</button>}
       {!turns.length && <div className={s.welcome}>
         <div className={s.row}>{members.slice(0, 4).map(b => <Face key={b.id} index={b.avatar} />)}</div>
@@ -207,8 +202,10 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access }: {
           }}><Square size={14}/></button>}
         </div>)}
       </article>)}
+      </div>
     </div>
     <footer>
+      {jumpButton}
       {(failure || error) && <div role="alert">{failure || error?.message}</div>}
       <div className={s.composer} data-bot-composer>
         <div className={s.audience}>
@@ -229,7 +226,7 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access }: {
         <div className={s.input}>
           {invalid&&<small role="alert">{tr('请点选群内成员确认接收者','Choose a member to confirm the recipient')}</small>}
           {message.length>(dispatch.on?8000:12000)&&<small role="alert">{tr('消息和引用过长','Message and quotes are too long')}</small>}
-          <textarea ref={input} data-bot-input value={draft} spellCheck={prefs.spell} maxLength={12000} disabled={sending} rows={context?4:2} aria-label={tr('群消息','Group message')}
+          <textarea ref={input} data-bot-input value={draft} spellCheck={prefs.spell} maxLength={12000} disabled={sending} rows={1} aria-label={tr('群消息','Group message')}
             placeholder={current?selected.some(r=>r.agent&&['dsh','opencode','agy'].includes(r.agent))?tr('补充要求，在原会话继续…','Redirect in this session…'):tr('补充当前任务…','Update current task…'):
               tr('发消息给 ','Message ') + (data?.name || '')} onChange={e => write(e.target.value)}
             onKeyDown={e => {
@@ -241,8 +238,10 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access }: {
         </div>
         <div className={s.toolbar}>
           <div className={s.composerTools}>{!current&&!goal&&
-            <label className={s.icon} title={tr('附加文本文件','Attach text file')}><Paperclip size={16}/>
-              <input hidden type="file" accept=".txt,.csv,.md,.json" onChange={async e=>{
+            <button type="button" className={s.icon} title={tr('附加文本文件','Attach text file')} aria-label={tr('附加文本文件','Attach text file')}
+              disabled={sending} onClick={()=>upload.current?.click()}><Paperclip size={16}/></button>}
+            {!current&&!goal&&
+              <input ref={upload} hidden type="file" accept=".txt,.csv,.md,.json" onChange={async e=>{
                 const f=e.target.files?.[0];e.target.value=''
                 if(!f)return
                 try{
@@ -251,7 +250,7 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access }: {
                   if(text.includes('\0')||text.length>7000)throw Error()
                   appendQuote(f.name+': '+text);fail('')
                 }catch{fail(tr('请选择不超过 7000 字的文本文件','Choose a text file up to 7,000 characters'))}
-              }}/></label>}</div>
+              }}/>}</div>
           <div className={s.composerControls}><button data-bot-send className={s.send} disabled={!canSend} aria-label={current?tr('补充当前任务','Update current task'):tr('发送','Send')} onClick={send}><ArrowUp size={18}/></button></div>
         </div>
       </div>

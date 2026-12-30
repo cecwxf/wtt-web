@@ -63,7 +63,7 @@
 .teamBody {display:flex;flex-direction:column;flex:1;min-height:0;overflow:auto;container-type:inline-size;padding:16px max(16px,calc((100% - 780px)/2)) max(16px,env(safe-area-inset-bottom));font-size:14px}
 .teamBody>*:not(.talk) {flex:none}
 .teamBody h3 {margin:8px 0 14px;font-weight:500}
-.teamBody .teamNav {flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin;padding:0 0 12px}
+.teamBody .teamNav {flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-inline:contain;padding:0 0 12px}
 .teamBody .teamNav button {flex:none;font-size:13px}
 .teamBody .teamNav button[aria-pressed=true] {border-radius:18px}
 .teamNav select {display:none}
@@ -88,7 +88,9 @@
 .teamItem button:last-child:hover,.directoryBar button:hover {opacity:.8}
 .talk:not([hidden]),.conversation {display:flex;flex-direction:column;flex:1;min-height:180px}
 .thread {flex:1;min-height:90px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:10px 6px 16px;line-height:1.6;font-size:15px}
-.thread .question {width:fit-content;max-width:88%;margin:20px 0 14px auto;padding:9px 15px;border-radius:18px;background:var(--select)}
+.thread {overflow-anchor:none;overscroll-behavior:contain}
+.thread [data-team-turn] > div:first-child {margin-block:20px 14px}
+.jump {position:relative;flex:none}
 .greeting {display:grid;justify-items:center;gap:10px;margin:clamp(12px,10vh,100px) auto 0;max-width:510px;text-align:center}
 .greeting b {font-size:20px}
 .greeting p,.writeBox p {color:var(--quiet);font-size:13px}
@@ -128,7 +130,6 @@
 .toggle[aria-checked=true]::after {transform:translateX(16px)}
 .row kbd {display:inline-grid;place-items:center;border-radius:4px;min-width:20px;height:20px;background:var(--select);color:var(--quiet);font-size:12px;font-weight:500;padding:0 4px}
 @media(prefers-reduced-motion:no-preference){
-  .dialog[open]{animation:enter .15s ease-out}
   .toggle::after,.toggle{transition:transform .16s ease,background .16s}
 }
 @keyframes enter {from{opacity:0;transform:scale(.98) translateY(4px)}}

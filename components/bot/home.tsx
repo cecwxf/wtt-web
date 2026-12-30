@@ -30,6 +30,7 @@ import {ResidentStatus,macTask,visualRequest} from './resident'
 import {directoryQuery,officialSite} from './official-site'
 import { useRouter } from 'next/navigation'
 import {Star} from 'lucide-react'
+import {useChatScroll} from './chat-scroll'
 import useSWR, {mutate} from 'swr'
 import {
   ArrowLeft,
@@ -61,7 +62,6 @@ import {
   FileText,
   Globe2,
   ExternalLink,
-  ArrowDown,
   Laptop,
   Menu,
   Paperclip,
@@ -458,13 +458,9 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const [older, prepend] = useState<Run[]>([])
   const [earlierCalls,setEarlierCalls]=useState<VoiceCall[]>([])
   const [more, hasMore] = useState(true)
-  const scroll = useRef<HTMLDivElement>(null)
   const composer = useRef<HTMLTextAreaElement>(null)
   const file = useRef<HTMLInputElement>(null)
   const sourceFile = useRef<HTMLInputElement>(null)
-  const pin = useRef(true)
-  const streamExtent = useRef(0)
-  const [away, setAway] = useState(false)
   const [jump, setJump] = useState('')
   const drafts = useRef(new Map<string, string>())
   const retryLabel = tr('请重试', 'Try again')
@@ -529,6 +525,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const primary=bots.find(item=>item.primary)?.id
   const remembered = lastPersonalBot && bots.find(item=>item.id===lastPersonalBot&&!item.hidden)?.id
   const id = selected || remembered || primary || bots.find(item=>!item.hidden)?.id || bots[0]?.id
+  const {scroll, pin, onScroll, jumpButton, latest} = useChatScroll(id, tr, !room)
   useEffect(()=>{suggest(undefined)},[id,room,draft,mode])
   const proactive=roster.data?.proactive===true
   const suggestions=useSWR<Suggestion[]>(primary&&proactive&&!room&&id===primary?['bot-tips',token,id]:null,
@@ -974,27 +971,6 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
       clearTimeout(timer)
     }
   }, [root, lastId, lastStatus, live, api, fail, refresh, updateTimeline,sleeping,autoRun,last?.action.remote_state,awaitingReceipt])
-  useLayoutEffect(() => {
-    const el = scroll.current
-    if (!el) return
-    // Text reflows after fonts, images or a narrower window change the timeline height.
-    const follow = () => {
-      streamExtent.current = el.scrollHeight - el.clientHeight
-      if (pin.current) el.scrollTop = el.scrollHeight
-    }
-    follow()
-    const observer = new ResizeObserver(follow)
-    observer.observe(el)
-    if (el.firstElementChild) observer.observe(el.firstElementChild)
-    return () => observer.disconnect()
-  }, [id, room])
-  useEffect(() => {
-    const el = composer.current
-    if (el) {
-      el.style.height = 'auto'
-      el.style.height = Math.min(el.scrollHeight, 150) + 'px'
-    }
-  }, [draft, id])
   function open(next: Panel, run?: Run) {
     teach(false);setProposal(undefined)
     if(incoming && next!=='template'){
@@ -1065,7 +1041,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
     setMode('auto')
     setNotify('');setMembers([]);setMonitor('0:1');setLibrary(false)
     write(drafts.current.get(next) || '')
-    setAway(false)
+    latest()
     team('')
     setRefs([])
     prepend([])
@@ -1618,18 +1594,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
           ref={scroll}
           className={s.stream}
           data-bot-stream
-          onScroll={(e) => {
-            const el = e.currentTarget
-            const extent = el.scrollHeight - el.clientHeight
-            // Native zoom can emit scroll before ResizeObserver sees the new layout.
-            if (pin.current && extent !== streamExtent.current) {
-              streamExtent.current = extent
-              el.scrollTop = el.scrollHeight
-              return
-            }
-            pin.current = extent - el.scrollTop < 96
-            setAway(!pin.current)
-          }}
+          onScroll={onScroll}
         >
           <div className={s.timeline}>
           {info?.more && more && (
@@ -1910,12 +1875,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
           </div>
         </div>
         <footer>
-          {away && <button className={s.bottom} aria-label={tr('回到最新消息', 'Jump to latest')} onClick={()=>{
-            const el = scroll.current
-            if (el) el.scrollTop = el.scrollHeight
-            setAway(false)
-            pin.current = true
-          }}><ArrowDown size={16}/></button>}
+          {jumpButton}
           {roster.data && !roster.data.paid ? (
             <div className={s.center}>{labels.plan}</div>
           ) : (

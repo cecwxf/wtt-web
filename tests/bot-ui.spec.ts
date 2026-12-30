@@ -34,6 +34,36 @@ async function prepare(page: Page, dark: boolean, extraBot?: string) {
   })
 }
 
+test('room composer grows without losing scroll position or keyboard access', async ({page})=>{
+  await prepare(page,false)
+  const room='00000000-0000-4000-8000-000000000123'
+  await page.route('**/bot/rooms/'+room,route=>route.fulfill({json:{
+    id:room,name:'Review',members:[bot],more:false,
+    turns:Array.from({length:15},(_,i)=>({id:String(i),prompt:'Check '+i,created:stamp,replies:[
+      {bot,name:'Atlas',avatar:0,run:String(i),status:'done',answer:'Done'}
+    ]}))
+  }}))
+  await page.setViewportSize({width:929,height:686})
+  await page.goto('/bot?bot_room='+room)
+  const stream=page.locator('[data-bot-stream]')
+  const input=page.getByPlaceholder('Message Review')
+  await expect(input).toBeVisible()
+  await expect(page.getByRole('button',{name:'Attach text file'})).toBeVisible()
+  await expect(input).toHaveCSS('height','36px')
+  await input.fill('draft\n'.repeat(20))
+  await expect(input).toHaveCSS('height','150px')
+  await expect.poll(()=>stream.evaluate(el=>el.scrollHeight-el.clientHeight-el.scrollTop)).toBeLessThan(2)
+  await stream.evaluate(el=>el.scrollTop=10)
+  await page.getByRole('button',{name:'Jump to latest'}).click()
+  await input.clear()
+  await expect(input).toHaveCSS('height','36px')
+  await page.emulateMedia({reducedMotion:'reduce'})
+  await page.getByRole('button',{name:'Manage members'}).click()
+  await expect(page.locator('dialog[open]')).toHaveCSS('animation-name','none')
+  await page.keyboard.press('Escape')
+  await expect(page.locator('dialog[open]')).toHaveCount(0)
+})
+
 test('chat stays pinned across reflow unless the reader scrolled up', async ({page})=>{
   await prepare(page,false)
   await page.setViewportSize({width:1100,height:720})

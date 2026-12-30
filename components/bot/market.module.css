@@ -9,7 +9,7 @@
 .controls{padding-top:0}
 .controls label{background:var(--side);padding:9px 12px;border-radius:9px;color:var(--quiet)}
 .controls input{flex:1;min-width:0;background:none;color:var(--ink);font-size:14px;outline:none}
-.tabs{overflow-x:auto;scrollbar-width:thin;flex:none;padding:0 22px 10px;gap:3px;border-bottom:1px solid var(--line)}
+.tabs{overflow-x:auto;overscroll-behavior-inline:contain;flex:none;padding:0 22px 10px;gap:3px;border-bottom:1px solid var(--line)}
 .modal button:hover,.compact button:hover{background:var(--hover)}
 .tabs button[aria-pressed=true],.modal button.dark{color:var(--bg);background:var(--ink)}
 .scroll{overflow:auto;min-height:0;flex:1;padding:18px 24px 28px;scrollbar-gutter:stable}

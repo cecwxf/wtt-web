@@ -8,6 +8,7 @@ import Face,{FacePicker} from './face'
 import {Mic,Paperclip,Plug,Square} from 'lucide-react'
 import Markdown from './markdown'
 import {VoiceMemo} from './voice-memo'
+import {useChatScroll} from './chat-scroll'
 import {Updates,useSteer,type Update} from './steering'
 import {TextAttachment} from './attachments'
 import {OnlineSpeech,microphoneError} from './online-speech'
@@ -297,7 +298,6 @@ function TeamThread({api,tr,token,share,apps,skills,modifiedEnter,enabled,connec
   const [busy,wait]=useState(false)
   const [error,warn]=useState(false)
   const [older,prepend]=useState<{messages:TeamTurn[];more:boolean}>()
-  const bottom=useRef<HTMLDivElement>(null)
   const [provider,setProvider]=useState('')
   const [skill,select]=useState('')
   const [cloud,runCloud]=useState(false)
@@ -343,7 +343,7 @@ function TeamThread({api,tr,token,share,apps,skills,modifiedEnter,enabled,connec
     refreshInterval:data=>data?.messages.at(-1)?.status==='pending'?1800:30000,shouldRetryOnError:false})
   const last=thread.data?.messages.at(-1)
   const steering=last?.status==='pending'
-  useEffect(()=>{bottom.current?.scrollIntoView({block:'nearest'})},[last?.id,last?.status,last?.approval?.call,last?.updates?.length])
+  const {scroll, onScroll, latest, jumpButton}=useChatScroll(share.id,tr,active&&!thread.error)
   const messages=[...(older?.messages||[]),...(thread.data?.messages||[])]
   async function earlier(){
     wait(true);warn(false)
@@ -360,6 +360,7 @@ function TeamThread({api,tr,token,share,apps,skills,modifiedEnter,enabled,connec
       wait(true);warn(false)
       try{
         await steer(path+'/'+last.id,draft)
+        latest()
         type('');await thread.mutate()
       }catch{warn(true);void thread.mutate()}finally{wait(false)}
       return
@@ -383,6 +384,7 @@ function TeamThread({api,tr,token,share,apps,skills,modifiedEnter,enabled,connec
       if(retry.current.prompt!==prompt||retry.current.provider!==chosen||retry.current.skill!==skill||retry.current.cloud!==cloud)
         retry.current={prompt,request:crypto.randomUUID(),provider:chosen,skill,cloud}
       await api(path,'POST',{...retry.current,skill:skill||null})
+      latest()
       attach(undefined)
       retry.current={prompt:'',request:'',provider:'',skill:'',cloud:false};type('');prepend(undefined);setProvider('');select('')
       await thread.mutate()
@@ -393,12 +395,13 @@ function TeamThread({api,tr,token,share,apps,skills,modifiedEnter,enabled,connec
     {market&&<Marketplace api={api} token={token} tr={tr} initial={market.filter?market:undefined} pick={pick}
       close={()=>{open(undefined);void refresh()}}>{(category,query)=><AppCatalog api={api} tr={tr} token={token}
         use={pick} category={category} mention={query}/>}</Marketplace>}
-    <div className={s.thread} role="log">
+    <div className={s.thread} role="log" data-bot-stream ref={scroll} onScroll={onScroll}>
+      <div className={shell.timeline}>
       {(older?.more??thread.data?.more)&&<button disabled={busy} onClick={earlier}>{tr('更早的消息','Earlier messages')}</button>}
       {!messages.length&&thread.data&&<div className={s.greeting}><Face index={share.avatar} size={48}/><b>{share.name}</b><p>{share.instructions}</p></div>}
       {messages.map(m=>{
         const attachment=!m.cloud&&/\n\[Attachment: ([^\n]+)\]\n([\s\S]*)$/.exec(m.prompt)
-        return <div key={m.id}><div className={s.question}>{m.cloud?tr('云端 · ','Cloud · ')+m.prompt.replace(/^\/sandbox /,''):
+        return <div key={m.id} data-team-turn><div className={shell.question}>{m.cloud?tr('云端 · ','Cloud · ')+m.prompt.replace(/^\/sandbox /,''):
           attachment?m.prompt.slice(0,attachment.index):m.prompt}
           {attachment&&<TextAttachment name={attachment[1]} text={attachment[2]} tr={tr}/>}</div>
         <Updates items={m.updates} tr={tr}/>
@@ -424,8 +427,9 @@ function TeamThread({api,tr,token,share,apps,skills,modifiedEnter,enabled,connec
             {m.status==='cancelled'&&tr('已停止','Stopped')}
           </div>
         </div></div>})}
-      <div ref={bottom}/>
+      </div>
     </div>
+    <div className={s.jump}>{jumpButton}</div>
     <div className={s.writeBox+' '+shell.composer} data-bot-composer>
     {!steering&&(enabled||cloud)&&<Choice label={tr('执行方式','Run on')} disabled={busy} value={cloud?'cloud':'chat'}
       items={[[ 'chat',tr('对话','Chat')],['cloud',tr('创建者的云电脑','Creator’s cloud computer')]]}
@@ -457,7 +461,7 @@ function TeamThread({api,tr,token,share,apps,skills,modifiedEnter,enabled,connec
       {(phase==='starting'||phase==='recognizing')&&<button className={shell.icon} aria-label={tr('取消语音输入','Cancel dictation')} onClick={()=>{
         mic.current?.cancel();mic.current=null;voice('')
       }}><X size={16}/></button>}
-      <button className={shell.icon} title={tr('语音输入','Voice input')}
+      <button className={shell.icon} data-composer-control="dictate" title={tr('语音输入','Voice input')}
         aria-label={phase==='listening'?tr('结束录音','Finish recording'):tr('开始语音输入','Start voice input')} aria-pressed={!!phase}
         disabled={busy||!!phase&&phase!=='listening'} onClick={record}>{phase==='listening'?<Square size={14}/>:<Mic size={17}/>}</button>
       {steering&&<button className={shell.send} aria-label={tr('停止','Stop')} disabled={busy} onClick={()=>void decide(last,'cancel')}><Square size={14}/></button>}

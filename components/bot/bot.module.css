@@ -344,7 +344,7 @@
   gap: 4px;
   padding: 4px;
   overflow-x: auto;
-  scrollbar-width: thin;
+  overscroll-behavior-inline: contain;
 }
 .app .audience button {
   flex: none;
@@ -1000,6 +1000,10 @@
 }
 .input textarea {
   flex: 1;
+  field-sizing: content;
+  max-height: min(150px, 27dvh);
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
   outline: none;
   background: none;
   border: 0;
@@ -1021,6 +1025,7 @@
   margin-left: auto;
 }
 .app .bottom {
+  z-index: 1;
   position: absolute;
   bottom: calc(100% + 5px);
   left: 50%;
@@ -1218,7 +1223,7 @@ label.mode:focus-within { outline: 2px solid var(--accent); }
   .welcome .face b { animation: blink 5s infinite; }
   .panel, .roster[data-open='true'] { animation: slide .22s var(--ease); }
   .roster[data-open='true'] { --from: -22px; }
-  .chat article:last-child, .welcome, .file, .action { animation: rise .20s var(--ease); }
+  .chat article:last-child, .timeline [data-team-turn]:last-child, .welcome, .file, .action { animation: rise .20s var(--ease); }
   .pulse i { animation: wave 1.1s infinite ease-in-out; }
   .pulse i:nth-child(2) { animation-delay: .13s; }
   .pulse i:nth-child(3) { animation-delay: .26s; }
@@ -1428,10 +1433,9 @@ label.mode:focus-within { outline: 2px solid var(--accent); }
   .face[data-motion=true][data-status=waiting] .character g g { animation:blink 3s ease-in-out infinite; }
   .vocal { transform-origin:57px 59px; animation:speak .38s ease-in-out infinite alternate; }
   .face[data-status=listening] .character svg {animation:breathe 1.6s ease-in-out infinite}
-  .app .palette[open],.quoteLine,.callBanner { animation:appear .18s var(--ease); }
+  .app dialog[open],.quoteLine,.callBanner { animation:appear .18s var(--ease); }
   .shapes button:hover .character { rotate:0deg; }
   .character { transition:rotate .2s var(--ease); }
-  .newDialog[open] { animation:appear .17s var(--ease); }
 }
 @keyframes nod { 0%,100% {transform:translateY(0)} 40% {transform:translateY(-6%) rotate(12deg)} 72% {transform:translateY(2%) rotate(-4deg)} }
 @keyframes look { 0%,100% {translate:0 0} 45%,65% {translate:-12px 4px} }
