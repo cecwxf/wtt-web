@@ -1077,6 +1077,12 @@ function General({tr,prefs:p,update,token}:Props){
   const build=device?.version||version
   const phase=device?.updateState
   const updating=phase==='checking'||phase==='downloading'
+  useEffect(()=>{
+    if(!updating||!bridge?.botPreferences)return
+    // A renderer may miss the ready event while macOS backgrounds its window.
+    const timer=setInterval(()=>window.dispatchEvent(new Event('wtt-update-state')),3000)
+    return ()=>clearInterval(timer)
+  },[updating,bridge])
   const status=phase==='blocked'?tr('请先完成任务、保存草稿并关闭其他工具窗口','Finish tasks, save drafts and close tool windows first'):
     phase==='rollback'?tr('新版本启动异常，已保留可用版本','Previous version retained after a startup problem'):
     phase==='invalid'?tr('更新包校验失败，请重新下载','Verification failed. Download again.'):

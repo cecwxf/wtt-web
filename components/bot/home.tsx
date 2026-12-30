@@ -495,7 +495,11 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const drafts = useRef(new Map<string, string>())
   const retryLabel = tr('请重试', 'Try again')
   const offlineLabel=tr('暂时无法连接服务，请稍后刷新。','Service temporarily unavailable. Refresh in a moment.')
-  const fail = useCallback((err: unknown) => warn(err instanceof Error ? err.message : retryLabel), [retryLabel])
+  const fail = useCallback((err: unknown) => {
+    const message=err instanceof Error?err.message:retryLabel
+    warn(/Desktop (?:task unavailable: 5\d\d|transport unavailable|response incomplete)/.test(message)
+      ?offlineLabel:message)
+  }, [retryLabel,offlineLabel])
   const api: Api = useCallback(
     async (path: string, method = 'GET', body?: unknown) => {
       const request = (access:string) => fetch(CLIENT_WTT_API_BASE + '/bot' + path, {
@@ -1034,10 +1038,10 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
   useEffect(()=>{
     if(room||!summary?.latest)return
     const revision=[id,summary.latest,summary.status,summary.updated].join(':')
-    if(rosterRevision.current===revision)return
+    if(rosterRevision.current===revision||!info||timeline.isValidating)return
     rosterRevision.current=revision
     // SWR already fetches on selection. Only invalidate for new roster events.
-    if(info&&!timeline.isValidating&&(summary.latest!==lastId||summary.status!==lastStatus))
+    if(summary.latest!==lastId||summary.status!==lastStatus)
       void updateTimeline().catch(fail)
   },[room,id,summary?.latest,summary?.status,summary?.updated,info,timeline.isValidating,lastId,lastStatus,updateTimeline,fail])
   useEffect(() => {
