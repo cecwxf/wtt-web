@@ -247,7 +247,7 @@ export interface WttDesktopBridge {
   unifiedDsh?:boolean
   desktopReview?:boolean
   dynamicTools?:boolean
-  onBotAccess?:(cb:(state:{bot:string;allowed:boolean;run:string;error:boolean;ask:boolean})=>void)=>()=>void
+  onBotAccess?:(cb:(state:{bot:string;allowed:boolean;run:string;error:boolean;ask:boolean;recovering?:boolean})=>void)=>()=>void
   stopBotTool?:(run:string)=>Promise<void>
   reviewBotTool?:(bot:string,run:string,call:string,token:string)=>Promise<{ok?:boolean;declined?:boolean;error?:string}>
   computer?: (bot:string,op:string,args?:unknown)=>Promise<{

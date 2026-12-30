@@ -50,6 +50,11 @@ function BotSessionSync({children}:{children:React.ReactNode}){
 
 export function NextAuthProvider({ children }: { children: React.ReactNode }) {
   const [handoff, setHandoff] = useState<{epoch: number; session: Session}>()
+  // The native Bot renews in the background and broadcasts to every window.
+  // NextAuth turns a failed focus/poll fetch into a null session, which would
+  // otherwise unmount Chat and detach all active tools during a network outage.
+  const nativeRenewal=typeof window!=='undefined'&&location.pathname==='/bot'&&
+    !!getBotBridge()?.onBotSession&&!!getBotBridge()?.renewBotSession
   useEffect(() => {
     const auth = getDesktopBridge()?.auth
     if (!auth?.onSessionReady) return
@@ -69,7 +74,8 @@ export function NextAuthProvider({ children }: { children: React.ReactNode }) {
   }, [])
   return (
     <BotLoginDraftProvider>
-      <SessionProvider key={handoff?.epoch ?? 0} session={handoff?.session} refetchInterval={5 * 60} refetchOnWindowFocus>
+      <SessionProvider key={handoff?.epoch ?? 0} session={handoff?.session}
+        refetchInterval={nativeRenewal?0:5*60} refetchOnWindowFocus={!nativeRenewal}>
         <BotSessionSync>
           <DesktopSessionSync />
           {children}

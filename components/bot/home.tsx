@@ -165,7 +165,8 @@ function interruptedBeforeExecution(run:Run){
 }
 
 function MissionProgress({run,tr}:{run:Run;tr:Tr}){
-  const plan=run.steps.filter(s=>s.name==='dsh_plan'&&s.items).at(-1)
+  const latestPlan=run.steps.filter(s=>s.name==='dsh_plan'&&s.items).at(-1)
+  const plan=latestPlan?.items?.length?latestPlan:undefined
   const peers=run.steps.filter(s=>s.name==='peer_started')
   const checkpoint=run.steps.find(s=>s.name==='dsh_checkpoint')
   const audit=run.steps.filter(s=>s.name==='result_audit').at(-1)
@@ -912,6 +913,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
       if(state.bot!==id)return
       setAccess(state.run ? state : undefined)
       if(state.ask || state.error)setAsk(true)
+      if(state.recovering)warn(tr('连接中断，正在检查任务断点。','Connection lost. Checking the last checkpoint.'))
       if(state.error)warn(accessUpdate.current.accessError)
       void accessUpdate.current.refresh().catch(()=>{})
     })
@@ -967,16 +969,58 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
     timer=setTimeout(attach,1000)
     return ()=>{stopped=true;clearTimeout(timer)}
   },[standalone,leadRun,leadBot,token,updateRoster])
+  // A device checkpoint can belong to a background tab. Match the roster
+  // locally, without opening conversations or acknowledging unread messages.
+  const recoveryTargets=bots.filter(b=>!b.hidden&&b.latest&&b.latest!==leadRun&&
+    (active(b.status)||b.status==='failed'&&b.preview==='interrupted'))
+    .map(b=>[b.id,b.latest,b.status].join(':')).sort().join(',')
+  const foreground=!room&&id&&computer.place==='local'&&lastId&&lastId!==leadRun&&
+    (active(lastStatus)||last?.answer==='interrupted')?[id,lastId,lastStatus].join(':'):''
   useEffect(()=>{
     const bridge=getBotBridge()
-    if(!standalone||room||!id||!token||!lastId||leadRun===lastId||!bridge?.recoverBotTask||computer.place!=='local'||
-      !(active(lastStatus)||lastStatus==='failed'))return
-    // Native code checks the previous process marker, device and account.
-    const timer=setTimeout(()=>{
-      void bridge.recoverBotTask?.(id,token,lastId).then(run=>run?refresh():undefined).catch(()=>{})
-    },750)
-    return ()=>clearTimeout(timer)
-  },[standalone,room,id,token,lastId,lastStatus,refresh,computer.place,leadRun])
+    if(!standalone||!token||!bridge?.recoverBotTask)return
+    const targets=new Map<string,string>()
+    const entries=window.wttBotWindow?.selectBot?[]:recoveryTargets.split(',')
+    for(const entry of [foreground,...entries]){
+      if(!entry)continue
+      const [bot,run]=entry.split(':')
+      if(computerSettings('wtt.bot.computers.'+bot).place!=='local')continue
+      targets.set(bot,run)
+    }
+    if(!targets.size)return
+    let disposed=false,pending=false,attempt=0
+    let timer:ReturnType<typeof setTimeout>
+    const check=async()=>{
+      if(disposed||pending||!navigator.onLine)return
+      clearTimeout(timer)
+      pending=true
+      try{
+        for(const [bot,run] of Array.from(targets)){
+          if(disposed)return
+          const next=await bridge.recoverBotTask?.(bot,token,run).catch(()=>undefined)
+          if(next&&!disposed){
+            targets.delete(bot)
+            await (currentChat.current===bot?refresh():updateRoster())
+          }
+        }
+      }catch{/* Native auth or the connection may still be coming back. */}
+      finally{
+        pending=false
+        if(!disposed&&targets.size&&attempt<4)timer=setTimeout(check,[2000,5000,12000,30000][attempt++])
+      }
+    }
+    const reconnect=()=>{attempt=0;void check()}
+    const off=bridge.onBotAccess?.(state=>{
+      if(!state.run&&!disposed&&!pending&&targets.size){
+        clearTimeout(timer)
+        attempt=0
+        timer=setTimeout(check,1500)
+      }
+    })
+    timer=setTimeout(check,750)
+    window.addEventListener('online',reconnect)
+    return ()=>{disposed=true;off?.();clearTimeout(timer);window.removeEventListener('online',reconnect)}
+  },[standalone,id,token,foreground,recoveryTargets,refresh,updateRoster])
   const sleeping=last?.steps.at(-1)?.name==='cloud_sleep'
   const awaitingReceipt=last?.updates?.at(-1)?.state==='received'
   const rosterRevision=useRef('')
@@ -1371,7 +1415,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
       })().catch(fail).finally(()=>{reviewing('');void refresh()})
       return
     }
-    if(op==='cancel'&&(run.id===autoRun||run.action.kind==='desktop_tool'))
+    if(op==='cancel'&&(run.id===autoRun||run.action.kind==='desktop_tool'||run.steps.some(s=>s.name==='desktop_dsh')))
       void getBotBridge()?.stopBotTool?.(run.id).catch(fail)
     if(op==='cancel' && (run.action.computer||run.steps[0]?.name==='browser_agent'))
       window.dispatchEvent(new CustomEvent('bot-stop',{detail:run.id}))

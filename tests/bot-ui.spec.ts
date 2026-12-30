@@ -124,6 +124,33 @@ for(const [label,filename,pattern] of [
   expect(sends).toBe(0)
 })
 
+test('Bot rechecks native checkpoints on reconnect without resending or losing drafts',async({page})=>{
+  await prepare(page,false)
+  await page.addInitScript(()=>{
+    let checks=0
+    Object.defineProperty(window,'wttDesktop',{value:{isDesktop:true,
+      recoverBotTask:async(_bot:string,_token:string,run:string)=>{
+        if(run!=='recover')throw Error('bad checkpoint')
+        document.body.dataset.checks=String(++checks)
+        if(checks===1)throw Error('offline')
+      },
+    }})
+  })
+  await page.route(recent,r=>r.fulfill({json:{profile:{id:bot,name:'Atlas',avatar:0,model:'flash',updated:stamp},
+    more:false,routines:[],runs:[{id:'recover',status:'failed',answer:'interrupted',created:stamp,updated:stamp,
+      prompt:'Original task',steps:[{name:'desktop_dsh'}],action:{},artifact:{},tokens:1}]}}))
+  let sends=0
+  await page.route('**/bot/'+bot+'/send',r=>{sends++;return r.abort()})
+  await page.goto('/bot')
+  const input=page.locator('[data-bot-input]:not([data-login-input])')
+  await input.fill('New draft')
+  await expect(page.locator('body')).toHaveAttribute('data-checks','1')
+  await page.evaluate(()=>window.dispatchEvent(new Event('online')))
+  await expect(page.locator('body')).toHaveAttribute('data-checks','2',{timeout:1400})
+  await expect(input).toHaveValue('New draft')
+  expect(sends).toBe(0)
+})
+
 test('Bot rotates an expired child in place, preserving drafts and retrying only authentication failures',async({page})=>{
   await prepare(page,false)
   const session={userId:'alice',user:{name:'Alice'},mobileWebSessionId:'first',accessToken:'first',
@@ -167,6 +194,12 @@ test('Bot rotates an expired child in place, preserving drafts and retrying only
   await expect(page.locator('body')).toHaveAttribute('data-watching','yes')
   await expect(page.locator('body')).not.toHaveAttribute('data-revoked','yes')
   expect(reads).toEqual(['Bearer first','Bearer second'])
+  let checks=0
+  await page.route('**/api/auth/session',r=>{ checks++;return r.abort() })
+  await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')))
+  await page.waitForTimeout(150)
+  expect(checks).toBe(0)
+  await expect(input).toHaveValue('Keep draft through renewal')
   await page.locator('[data-bot-send]').click()
   await expect(page.getByText('Connector needs authorization')).toBeVisible()
   expect(sends).toBe(1)
