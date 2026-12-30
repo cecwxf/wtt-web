@@ -401,6 +401,28 @@ test('outgoing message appears before the response and failed send restores the 
   await expect(bubble).toHaveCount(0)
 })
 
+test('Retry preserves an unstarted prompt but does not replay tool calls',async({page})=>{
+  await prepare(page,false)
+  await page.route(recent,r=>r.fulfill({json:{
+    profile:{id:bot,name:'Atlas',avatar:0,updated:stamp},more:false,routines:[],
+    runs:['original','uncertain'].map(id=>({
+      id,prompt:id,answer:'interrupted',status:'failed',created:stamp,updated:stamp,
+      steps:[{name:'direct'},{name:'desktop'},{name:'desktop_dsh'},{name:'recall'},
+        ...id==='original'?[]:[{name:'shell'}],
+        {name:'dsh_checkpoint',origin:id,unknown:false},{name:'failed'}],
+      action:{},artifact:{},tokens:0,
+    }))
+  }}))
+  await page.goto('/bot')
+  const retry=page.getByRole('button',{name:'Retry',exact:true})
+  await retry.first().click()
+  const input=page.locator('[data-bot-input]')
+  await expect(input).toHaveValue('original')
+  await input.clear()
+  await retry.last().click()
+  await expect(input).toHaveValue('resume last task')
+})
+
 test('Chat opens the OAuth provider selected by the model',async({page})=>{
   await prepare(page,false)
   await page.route('**/bot/connectors',r=>r.fulfill({json:{installed:[],oauth:['canva'],

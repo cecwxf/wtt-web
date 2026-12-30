@@ -154,6 +154,16 @@ function Snapshot({ api, path, title, tr }: { api: Api; path: string; title: str
     : <div className={s.loading} role="status" aria-label={tr('载入截图', 'Loading snapshot')}/>
 }
 
+// A planning-only checkpoint can exist even when the runtime never started.
+// Retrying it with a generic resume prompt loses the original question.
+function interruptedBeforeExecution(run:Run){
+  return run.answer==='interrupted'&&run.tokens===0&&!run.updates?.length&&
+    !run.quote&&!run.attachments?.length&&!run.filename&&
+    run.steps.some(s=>s.name==='desktop_dsh')&&
+    run.steps.some(s=>s.name==='dsh_checkpoint'&&s.origin===run.id&&s.unknown===false)&&
+    run.steps.every(s=>['direct','desktop','desktop_dsh','recall','dsh_checkpoint','failed'].includes(s.name))
+}
+
 function MissionProgress({run,tr}:{run:Run;tr:Tr}){
   const plan=run.steps.filter(s=>s.name==='dsh_plan'&&s.items).at(-1)
   const peers=run.steps.filter(s=>s.name==='peer_started')
@@ -1801,14 +1811,15 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                       path={root+'/cards/'+step.card} compose={value=>{write(draft?draft+'\n'+value:value);composer.current?.focus()}}/>)}
                     {resumed.has(r.id) ? <small>{labels.dsh_checkpoint}</small> : r.status === 'failed' ? (
                       <div className={s.row}>
-                        {r.action.computer ? tr('本机任务未完成，已验证 ','Computer task incomplete. Verified steps: ')+r.steps.filter(s=>s.name==='computer_verified').length : labels[r.answer] || labels.failed}
+                        {interruptedBeforeExecution(r)?tr('任务未启动，请重试。','Task did not start. Please retry.'):
+                          r.action.computer ? tr('本机任务未完成，已验证 ','Computer task incomplete. Verified steps: ')+r.steps.filter(s=>s.name==='computer_verified').length : labels[r.answer] || labels.failed}
                         {['connector_scope','connector_billing','connector_auth'].includes(r.answer)&&r.action.app&&
                           <button type="button" className={s.taskLink} onClick={()=>{setReconnect(r.action.app);open('apps')}}>
                             <Plug size={15}/>{tr('重新授权','Reconnect')}</button>}
                         {!['form_plan','browser_agent','cloud_live','computer_plan'].includes(r.steps[0]?.name) && icon(tr('重试', 'Retry'), <RotateCw />, () => {
                           if(r.action.cloud)setMode('cloud')
                           if(r.action.sandbox)setMode('sandbox')
-                          write(r.answer==='interrupted'?tr('继续上次任务','resume last task'):r.prompt)
+                          write(r.answer==='interrupted'&&!interruptedBeforeExecution(r)?tr('继续上次任务','resume last task'):r.prompt)
                           composer.current?.focus()
                         })}
                       </div>
