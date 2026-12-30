@@ -26,7 +26,8 @@ type History = Room & { turns: Turn[]; more: boolean }
 const pending = (r: Reply) => active(r.status) || r.status === 'deferred'
 const running = (data?: History) => data?.turns.at(-1)?.replies.some(pending)
 
-export function RoomChat({ room, bots, tr, token, api, back, prefs, access }: {
+export function RoomChat({ room, bots, tr, token, api, back, prefs, access, updated }: {
+  updated?: string
   access:{ask:boolean;change:(ask:boolean)=>void}
   prefs: Preferences
   room: string; bots: Summary[]; token: string; api: Api; tr: Tr; back: () => void
@@ -39,6 +40,11 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access }: {
   const { data, error, mutate } = useSWR<History>(['bot-room', token, room], () => api(url), {
     refreshInterval: current => running(current) ? 1400 : 0, dedupingInterval: 800,
   })
+  // Another device can start a turn after local polling has stopped.
+  const idleVersion = running(data) ? undefined : data?.updated
+  useEffect(()=>{
+    if (updated && idleVersion && updated > idleVersion) void mutate()
+  }, [updated, idleVersion, mutate])
   const [targets, select] = useState<string[]>([])
   const [draft, write] = useState('')
   const [sending, lock] = useState(false)

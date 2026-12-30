@@ -521,7 +521,9 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     }
     return ()=>{disposed=true}
   },[roster.data,prefs.taskAlerts,api,tr])
-  const rooms = useSWR<Room[]>(['bot-rooms', token], () => api('/rooms'))
+  const rooms = useSWR<Room[]>(['bot-rooms', token], () => api('/rooms'), {
+    refreshInterval: room && !teamView ? 10000 : 0,
+  })
   const primary=bots.find(item=>item.primary)?.id
   const remembered = lastPersonalBot && bots.find(item=>item.id===lastPersonalBot&&!item.hidden)?.id
   const id = selected || remembered || primary || bots.find(item=>!item.hidden)?.id || bots[0]?.id
@@ -1548,6 +1550,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
           toggle={<><span className={s.fold}>{icon(tr('切换侧栏','Toggle sidebar'),<PanelLeft/>,()=>collapse(!compact))}</span>
             <span className={s.mobile}>{icon(tr('Bot 名册','Bots'),<Menu/>,()=>menu(true))}</span></>}/>
       </section>:room ? <RoomChat key={room} room={room} bots={bots} token={token} api={api} tr={tr} prefs={prefs}
+        updated={rooms.data?.find(r=>r.id===room)?.updated}
         access={{ask,change:changeAccess}}
         back={() => { setRoom(''); open('groups'); void rooms.mutate() }} /> :
       <section className={s.chat} data-dropping={uploads.dragging}

@@ -395,7 +395,8 @@
 .groupItems > label:hover, .groupItems button:hover { background: var(--hover); }
 .groupItems > label:has(:checked) { background: var(--select); }
 .groupItems input { accent-color: var(--accent); }
-.groupItems span { flex: 1; overflow-wrap: anywhere; }
+.groupItems span:not(.face) { flex: 1; overflow-wrap: anywhere; }
+.groupItems .face {flex:none}
 .groupItems small { display: block; color: var(--quiet); font-size: 12px; }
 .groupItems b { color: var(--accent); font-size: 12px; }
 .memberDialog {
