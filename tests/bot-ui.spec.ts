@@ -202,6 +202,16 @@ test('switching Bots joins the pending preview without marking other chats read'
   expect(second).toBe(1)
 })
 
+test('Chinese Bot dates follow the selected language on English desktops',async({page})=>{
+  await prepare(page,true)
+  await page.setViewportSize({width:940,height:845})
+  await page.addInitScript(()=>localStorage.setItem('wtt.bot.preferences.v1',JSON.stringify({language:'zh'})))
+  await page.clock.setFixedTime(new Date('2026-12-25T12:00:00Z'))
+  await page.goto('/bot')
+  await expect(page.locator('nav time').first()).toHaveText('12月20日')
+  await expect(page.locator('[data-bot-stream] time').first()).toHaveText('12月20日')
+})
+
 test('desktop optical weights keep the same dark Chat geometry across platforms',async({browser})=>{
   const sizes=[]
   for(const [platform,scale,weight] of [['darwin',2,425],['win32',1,385],['linux',1,405],['win32',1.5,425]] as const){

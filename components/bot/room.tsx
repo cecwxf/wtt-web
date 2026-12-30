@@ -162,7 +162,7 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access, upda
         <p>{members.map(b => b.name).join(' · ')}</p>
       </div>}
       {turns.map(t => <article key={t.id}>
-        <time>{clock(t.created)}</time>
+        <time>{clock(t.created,tr)}</time>
         <div className={s.question}>{t.prompt}</div>
         {Array.from(new Map(t.replies.flatMap(r=>(r.updates||[]).map(u=>[u.id,u] as const))).values())
           .sort((a,b)=>(a.at||'').localeCompare(b.at||'')).map(u=><Updates key={u.id} items={[u]} tr={tr}

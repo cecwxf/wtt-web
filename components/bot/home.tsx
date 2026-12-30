@@ -1544,7 +1544,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
           {rooms.data?.map(g =>
             <button key={g.id} aria-current={g.id === room} disabled={!!autoRun || !!owner} onClick={() => visitRoom(g.id)}>
               <span className={s.roomIcon}><Users size={19}/></span>
-              <span><b>{g.name}</b><small>{g.members.length} Bot</small></span><time>{clock(g.updated)}</time>
+              <span><b>{g.name}</b><small>{g.members.length} Bot</small></span><time>{clock(g.updated,tr)}</time>
             </button>)}
           <Conversations bots={bots} tr={tr} current={room?'':id} busy={busy} filter=""
             pick={choose} change={organize} fail={fail}/>
@@ -1676,11 +1676,11 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
               <div key={r.id} className={s.callLog} data-call-id={r.id}>
                 <Phone size={14}/><span>{tr('语音通话已结束','Voice call ended')}</span>
                 <b>{Math.floor(r.seconds/60)}:{String(r.seconds%60).padStart(2,'0')}</b>
-                <time dateTime={r.ended}>{clock(r.ended)}</time>
+                <time dateTime={r.ended}>{clock(r.ended,tr)}</time>
               </div>
             ) : (
               <article id={'bot-turn-'+r.id} key={r.id} data-state={r.status} data-highlight={r.id===focus}>
-                <time>{clock(r.created)}</time>
+                <time>{clock(r.created,tr)}</time>
                 {r.steps.some(step=>step.name==='dsh_resume'&&step.automatic)
                 ? <small className={s.origin}>{tr('已从断点自动继续','Resumed automatically from checkpoint')}</small>
                 : <div className={s.question} onContextMenu={e=>{
@@ -2553,10 +2553,10 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                       {item.name==='read_batch'&&<> · {item.count}{!!item.reused&&' · '+tr('复用 ','Reused ')+item.reused}{!!item.deferred&&' · '+tr('待处理 ','Pending ')+item.deferred}</>}
                       {item.checked!==undefined&&<> · {item.checked}{item.count!==undefined&&'/'+item.count}{item.review&&' · '+labels.result_review}</>}
                       {item.name==='remote_started'&&'resumed' in item&&item.resumed===true&&' · '+tr('已续接会话','Session resumed')}
-                      <time>{item.at && clock(item.at)}</time>
+                      <time>{item.at && clock(item.at,tr)}</time>
                     </div>
                     {item.summary&&<p>{item.summary}</p>}
-                    {item.resume&&<small>{clock(item.resume)}</small>}
+                    {item.resume&&<small>{clock(item.resume,tr)}</small>}
                     {item.url && item.shot && <>
                       <a className={s.source} href={item.url} rel="noopener noreferrer" target="_blank">
                         <span>{item.title || item.url}<small>{new URL(item.url).hostname}</small></span><ExternalLink size={14}/>

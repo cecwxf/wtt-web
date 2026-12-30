@@ -355,9 +355,10 @@ export const stages = (tr: Tr): Record<string, string> => ({
   weekdays: tr('工作日', 'Weekdays'),
   daily: tr('每天', 'Daily'),
 })
-export function clock(value: string) {
+export function clock(value: string, tr: Tr) {
   const date = new Date(value)
+  const locale = tr('zh-CN','en-US')
   return date.toDateString() === new Date().toDateString()
-    ? date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
-    : date.toLocaleDateString([], { month: 'short', day: 'numeric' })
+    ? date.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+    : date.toLocaleDateString(locale, { month: 'short', day: 'numeric' })
 }

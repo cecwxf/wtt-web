@@ -68,7 +68,7 @@ export function Conversations({bots,tr,current,busy,pick,change,fail,filter}:Lis
         <span><b>{b.hidden && <EyeOff size={12}/>} {b.name} {b.primary&&<Star size={12} fill="currentColor" aria-label={tr('主 Bot','Primary Bot')}/>}</b>
         <small>{active(b.status)||b.status==='failed'?labels[b.status!]:/^Browser · \d+$/.test(b.preview||'')?
           tr('已完成表单分析','Form reviewed'):(b.preview||b.role||'DeepSeek').replace(/[*#`>_]/g,'')}</small></span>
-        <time>{clock(b.updated)}{(b.marked || (b.unread && b.id!==current)) && <i aria-label={tr('未读','Unread')}/>}</time>
+        <time>{clock(b.updated,tr)}{(b.marked || (b.unread && b.id!==current)) && <i aria-label={tr('未读','Unread')}/>}</time>
       </button>
       <button className={s.moreBot} disabled={busy} aria-label={tr('更多操作','More options')+' '+b.name} onClick={e=>show(e,b)}><Ellipsis size={16}/></button>
     </div>
@@ -184,7 +184,7 @@ export function BotSearch({bots,rooms,api,tr,close,pick,visit,commands}:{
       const room=rooms.find(r=>r.id===h.room)
       if(h.room&&!room)return []
       return [{icon:h.file?<FileText/>:room?<Users/>:<MessageSquare/>,label:h.snippet,
-        sub:(room?.name||bots.find(b=>b.id===h.bot_id)?.name||'Bot')+' · '+clock(h.created),
+        sub:(room?.name||bots.find(b=>b.id===h.bot_id)?.name||'Bot')+' · '+clock(h.created,tr),
         open:room?.open||(()=>visit(h.bot_id,h.id,h.artifact))}]
     })
   ]

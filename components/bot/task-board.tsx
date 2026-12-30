@@ -50,7 +50,7 @@ export function TaskBoard({api,bots,tr,fail,token,visit,refresh}:Common & {
           <span className={s.jobMeta} data-live={live}>
             {phase==='done'?<Check size={14}/>:phase==='paused'?<CirclePause size={14}/>:<Clock3 size={14}/>}
             {bots.find(bot=>bot.id===job.bot_id)?.name} · {job.cloud && labels.cloud_browser+' · '}{labels[phase]||phase}
-            <time>{clock(job.created)}</time>
+            <time>{clock(job.created,tr)}</time>
           </span>
           <span>{job.prompt}</span>
           <small>{job.file?<><FileText size={13}/> {job.file}</>:live && job.stage?labels[job.stage]:null}
