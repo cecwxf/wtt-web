@@ -43,7 +43,7 @@ export type Run = {
   created: string
   updated: string
   model: string
-  steps: { name: string; count?:number; checked?:number; reused?:number; deferred?:number; review?:boolean;
+  steps: { name: string; surface?:'browser'|'screen'|'controls'; count?:number; checked?:number; reused?:number; deferred?:number; review?:boolean;
     recovered?:number; unresolved?:number; cause?:string; unknown?:boolean;
     provider?:string; native?:boolean; multiple?:boolean; app?:string;
     items?:{text:string;state:'completed'|'in_progress'|'pending'}[]; completed?:number; outcome?:string;

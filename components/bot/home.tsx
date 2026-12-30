@@ -22,11 +22,9 @@ import dynamic from 'next/dynamic'
 import { getBotBridge, getDesktopBridge, isDesktop, type BotDeviceSettings } from '@/lib/desktop'
 import LiveBrowser, { type Flight, type Launch } from './live-browser'
 import {TaskBoard,ReviewFile} from './task-board'
-import {browserRoute} from './browser-route'
 import RemoteBrowser from './remote-browser'
 import Computer from './computer'
-import {ResidentStatus,macTask,visualRequest} from './resident'
-import {directoryQuery,officialSite} from './official-site'
+import {ResidentStatus,visualRequest} from './resident'
 import { useRouter } from 'next/navigation'
 import {Star} from 'lucide-react'
 import {useChatScroll} from './chat-scroll'
@@ -395,12 +393,6 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   function updateSlot(bot:string,patch:Slot){
     setSlots(prev=>({...prev,[bot]:{...prev[bot],...patch}}))
   }
-  const [query,setQuery]=useState<string>()
-  const [candidate,offer]=useState<Awaited<ReturnType<typeof officialSite>>>()
-  const [fallback,setFallback]=useState(false)
-  function changeQuery(value?:string){
-    setQuery(value);offer(undefined);setFallback(false)
-  }
   const [localResults, setLocalResults] = useState<Record<string,string>>({})
   const [browserState, setBrowserState] = useState<Record<string,{goal:string;activity:string}>>({})
   const [focus, inspect] = useState('')
@@ -679,11 +671,6 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
     }
   },[b?.id,selected,room,mainChatKey,fail])
   const canBrowse = !!(b && roster.data?.paid && getBotBridge()?.liveBrowser)
-  const cloudRequest=/^(?:\/sandbox |(?:请)?(?:在|用|使用)?(?:云端|云上|云沙箱|cloud sandbox|sandbox)(?:执行|运行|计算|处理|完成|[ :：,，]))/i.test(draft.trimStart())
-  const needsDevice=/(本机|本地|桌面|我的?电脑|\/Users\/|~\/|[A-Za-z]:\\|继续上次的?任务|恢复上次任务|resume last task|\b(?:local|desktop|ssh|codex|claude|job_list|job_output|job_kill|background_shell|parallel_write|parallel_project)\b)/i.test(draft)
-  const portable=!localUI && mode==='auto' && !needsDevice && !refs.length && !quote && !longText && !draft.trimStart().startsWith('/') &&
-    /^(?:请)?(?:用\s*(?:bash|shell|node|jq|awk)\b|运行脚本|执行脚本|运行命令|执行命令|(?:run|execute)\s+(?:a\s+)?(?:bash|shell|node|script)\b)/i.test(draft.trimStart()) &&
-    !/(?:\/[\w.-]+\/|https?:|密码|密钥|\b(?:token|key|password|secret)\b)/i.test(draft)
   const appTurn=APP_MENTION.test(draft.trimStart())
   const configured=localUI&&mode==='auto'&&!appTurn
   const dispatch=useDispatch('team',id,members,token||'',tr,mode==='team'&&!room)
@@ -693,13 +680,11 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
   const cli=configured&&computer.agent!=='bot'?computer.agent:undefined
   const executor=computer.missing?computer.names[computer.place]+' · '+tr('请重新选择','Select again'):destination(computer,tr)
   function selectMode(next:string){
-    changeQuery()
     setMode(next)
     setNotify('')
   }
-  const execution = sandbox?'sandbox':ssh||cli?'direct':goal ? 'auto' : draft.trimStart().startsWith('/sandbox ') || (!localUI&&mode==='auto' && cloudRequest && !needsDevice) ? 'sandbox'
+  const execution = sandbox?'sandbox':ssh||cli?'direct':goal ? 'auto' : draft.trimStart().startsWith('/sandbox ') ? 'sandbox'
     : mode==='cloud'||draft.trimStart().startsWith('/cloud ') ? 'cloud' : isAdapter(mode)||mode==='agent'&&!b?.agent?'direct':mode
-  const autoTeam=!longText&&execution==='auto'&&/^(?:请(?:用|让)?\s*)?(?:多\s*bot\s*协作|多智能体协作|bot team|team up)(?:[\s:：,，]|$)/i.test(draft.trim())
   const pickSource=!!(library && b?.knowledge && !goal && !['agent','cloud'].includes(execution))
   const sources=useSWR<{sources:{id:string;filename:string}[]}>(pickSource?['personal-kb',token]:null,
     ()=>readSource(''),{revalidateOnFocus:false,shouldRetryOnError:false})
@@ -723,31 +708,8 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
   const live = active(last?.status)
   const steering=(live||last?.status==='sleeping'&&!!last.action.cloud)&&!controlling
   const peers=bots.filter(x=>x.id!==id&&!x.hidden&&!active(x.status)&&!['deferred','sleeping'].includes(x.status||''))
-  const specialists=/(?:[23二两三]\s*(?:个|位|名|台)?\s*(?:(?:其他|其它|不同|独立)的?\s*)?(?:(?:本机|远端|云端)\s*)?(?:bot|智能体|助手)|\b(?:two|three|[23])\s+(?:(?:other|independent|different)\s+)?(?:(?:local|remote|cloud)\s+)?bots\b)/i.test(draft)
-  const codeTask=/\bcodex\b|代码审查|审查代码|代码复核|编写.{0,10}(?:代码|函数|脚本)|\b(?:code review|review (?:the )?code|(?:write|implement|test) (?:a |the )?(?:function|script|python|code))\b/i.test(draft)
-  const arithmetic=/(?:计算器|\bcalculator\b)/i.test(draft)&&/\d\s*(?:[+*/×÷−加减乘除-]|plus|minus|times)\s*\d/i.test(draft)
-  const reviewAfter=!!getBotBridge()?.desktopReview&&id===primary&&specialists&&
-    (arithmetic||/https:\/\//.test(draft))&&!/远端|云端|\b(?:remote|ssh|cloud)\b/i.test(draft)
-  // Only reserve dedicated UI for interactive sessions. The native harness
-  // chooses the tools and order, including when the user never names a CLI.
-  const dedicated=/登录|注册|填写|接管|截图|截屏|录屏|拖拽|视觉操作|语音|点击坐标|\b(?:sign in|log in|login|screenshot|drag|take over|visual task)\b/i.test(draft)
-  const dynamic=!!getBotBridge()?.dynamicTools&&localUI&&!ssh&&!sandbox&&!cli&&!autoTeam&&!appTurn&&
-    !goal&&!draft.trimStart().startsWith('/')&&!dedicated
-  const unified=getBotBridge()?.dynamicTools?dynamic:!!getBotBridge()?.unifiedDsh&&localUI&&!ssh&&!sandbox&&!cli&&!autoTeam&&!appTurn&&
-    !refs.length&&!quote&&!goal&&(!specialists||reviewAfter)&&draft.length<=8000&&!draft.trimStart().startsWith('/')&&
-    !/不要|禁止|无需|不用|不许|别用|不需要|\b(?:don't|without|do not|never)\b/i.test(draft)&&
-    (reviewAfter||arithmetic||codeTask&&(!macTask(draft)||/https:\/\//.test(draft)))&&
-    (arithmetic||!browserRoute(draft)||/https:\/\//.test(draft))
-  // Offer the planner the roster even when the user doesn't specify a count.
-  // It can still keep a cohesive task on the lead.
-  const deviceGoal=dynamic&&/(?:远端|远程电脑|云电脑|云端|沙箱|多台|不同电脑|协作|分工|委派|接手|调度|(?:不同|其他|其它|多个|另一|本机)的?\s*(?:bot|智能体|助手)|\b(?:remote|ssh|sandbox|cloud|computers|machines|bots|delegate|reassign|collaborate)\b)/i.test(draft)
-  const relayRequest=localUI&&configured&&!sandbox&&!ssh&&!cli&&!dedicated&&
-    /工程接力|项目接力|文件接力|跨(?:电脑|机器|设备).{0,12}(?:写入|工程|项目)|\b(?:project|file) relay\b|cross.device project/i.test(draft)
-  const localIntent=!deviceGoal&&!relayRequest&&((unified&&!dynamic)||localUI&&configured&&!sandbox&&!ssh&&!cli&&!autoTeam&&!specialists&&(
-    !!getBotBridge()?.resident&&macTask(draft)||!!(canBrowse&&getBotBridge()?.liveBrowser?.chat&&browserRoute(draft))||
-    /\b(?:ssh|local_read|local_write|shell|local_agent)\b|本机|这台电脑/i.test(draft)))
-  const match=id===primary&&!room&&!live&&!controlling&&mode==='auto'&&execution==='auto'&&!autoTeam&&!localIntent&&
-    !goal&&!appTurn&&!quote&&!refs.length&&!notify&&!!peers.length&&shouldMatch(draft,peers)
+  const match=id===primary&&!room&&!live&&!controlling&&mode==='auto'&&execution==='auto'&&
+    !goal&&!appTurn&&!quote&&!refs.length&&!notify&&!!peers.length&&shouldMatch(draft)
   const pool=useDispatch('primary',id,peers.map(x=>x.id),token||'',tr,match&&localUI&&!!getBotBridge()?.primaryDispatch)
   const adapterStep=last?.steps.find(s=>['local_agent','cloud_agent'].includes(s.name)&&s.adapter)
   const redirect=!!adapterStep&&['dsh','agy','opencode'].includes(adapterStep.adapter||'')
@@ -841,7 +803,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
     blocked:busy||reading||controlling,
     callBlocked:!!live||!!quote||!!draft||!!refs.length||!!owner||!['auto','direct'].includes(execution),
     selection:screenAttachment,consumed:fileId=>setRefs(items=>items.filter(x=>x.upload_id!==fileId)),
-    setValue:text=>{changeQuery();write(text)},refresh,fail,clearError:()=>warn(''),runs})
+    setValue:text=>{write(text)},refresh,fail,clearError:()=>warn(''),runs})
   useEffect(()=>{
     if(selecting||reading||!pointFile.current)return
     const file=pointFile.current
@@ -1035,7 +997,6 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
     if(target?.marked)void api('/'+next+'/sidebar','PUT',{marked:false}).then(()=>updateRoster()).catch(fail)
     setAnswerMenu(undefined)
     setRoom('')
-    changeQuery()
     if (id && draft) drafts.current.set(id, draft)
     else if (id) drafts.current.delete(id)
     open(null)
@@ -1090,7 +1051,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
   }
   async function queue(){
     if(includesSshPassword())return
-    if(reading||!singleLocal||!draft.trim()||busy||goal||browserRoute(draft)||draft.trim().startsWith('/'))return
+    if(reading||!singleLocal||!draft.trim()||busy||goal||draft.trim().startsWith('/'))return
     await act(async()=>{
       await api(root+'/send','POST',{request_id:crypto.randomUUID(),mode:'direct',prompt:draft,attachment:localFiles[0],defer:true})
       write('')
@@ -1108,7 +1069,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
       open('live')
     })
   }
-  async function send(searchTerm?:string) {
+  async function send() {
     if(steering&&last){
       if(busy||reading||!draft.trim()||voice.active||includesSshPassword())return
       if(refs.length||quote||/^[\/@]/.test(draft.trimStart())||draft.length>12000)
@@ -1143,7 +1104,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
     if(longText && (refs.length || !['direct','auto'].includes(execution) || draft.trimStart().startsWith('/') || controlling))
       return warn(tr('长文请在单个 Bot 对话中单独发送','Send long text alone in a private Bot chat'))
     if(reading||includesSshPassword())return
-    if(quote&&(controlling||autoTeam||draft.trimStart().startsWith('/')||!['direct','auto'].includes(execution)))
+    if(quote&&(controlling||draft.trimStart().startsWith('/')||!['direct','auto'].includes(execution)))
       return warn(tr('请在单个 Bot 对话中回复，或移除引用','Reply in a private Bot chat or remove the quote'))
     if(execution==='team'&&!members.length)return warn(tr('请选择协作 Bot','Choose collaborators'))
     if(execution==='team'&&dispatch.on&&(refs.length||notify||controlling||/^[\/@]/.test(draft.trimStart())))
@@ -1155,8 +1116,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
       write('')
       return
     }
-    if(!unified&&!ssh&&!sandbox&&!cli&&!appTurn&&!longText&&!quote&&!controlling && (/^\/computer(?:\s|$)/.test(draft.trim())||
-      (!goal&&!autoTeam&&getBotBridge()?.resident&&['direct','auto'].includes(execution)&&macTask(draft)))){
+    if(!ssh&&!sandbox&&!cli&&!appTurn&&!longText&&!quote&&!controlling&&/^\/computer(?:\s|$)/.test(draft.trim())){
       if(!getBotBridge()?.computer)return warn(tr('需要桌面版','Requires the desktop app'))
       if(attachment)return warn(tr('请先移除附件','Remove attachments first'))
       const instruction=draft.trim().replace(/^\/computer\s*/,'')
@@ -1179,51 +1139,19 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
     if (!draftText.trim() || live || busy || !b || (goal && (!group || attachment)) || (execution === 'agent' && attachment)) return
     if(execution==='cloud' && (attachment || !draft.includes('https://')))return warn(tr('请输入公开 HTTPS 网址，不要添加附件','Include a public HTTPS URL without attachments'))
     const requestId=crypto.randomUUID()
-    const route=!unified&&!ssh&&!sandbox&&!cli&&!attachment?.upload_id&&!draft.startsWith('@')&&!longText&&!quote&&!autoTeam&&singleLocal&&canBrowse && getBotBridge()?.liveBrowser?.chat && !goal && ['auto','direct'].includes(execution) && browserRoute(draft)
-    if(route){
-      if(owner||full) return warn(tr('已有浏览器任务，请先完成或停止','Another browser task is active'))
-      if(draft.length>1200 || (attachment?.content.length||0)>8000) return warn(tr('浏览器指令最多 1200 字，参考附件最多 8000 字','Browser limit: 1200 characters, 8000 in attachments'))
-      if(!route.address && !searchTerm) return changeQuery(route.query)
-      if(!route.address && searchTerm && !candidate && !fallback && directoryQuery(searchTerm)){
-        lock(true)
-        try{
-          const result=await officialSite(searchTerm)
-          if(result) offer(result)
-          else setFallback(true)
-        }catch{setFallback(true)}finally{lock(false)}
-        return
-      }
-      const address=route.address || candidate?.address || 'https://html.duckduckgo.com/html/?q='+encodeURIComponent(searchTerm!)
-      changeQuery()
-      const key=crypto.randomUUID()
-      launchTask({key,bot:id,address,goal:draft.trim(),reference:attachment?.content||''})
-      open('live')
-      write('')
-      drafts.current.delete(id)
-      setRefs([])
-      pin.current=true
-      return
-    }
     if(launch?.bot===id) return
     latest()
     setSending({bot:id,request:requestId,prompt:draft,files:refs.map(f=>f.name)})
     await act(async () => {
       const bridge=getBotBridge()
-      const local=!appTurn&&(!quote || (quote.side==='prompt'?bridge?.selectBot:bridge?.openBotWindow))&&!goal&&!autoTeam&&['auto','direct'].includes(execution)
+      const local=!appTurn&&(!quote || (quote.side==='prompt'?bridge?.selectBot:bridge?.openBotWindow))&&!goal&&['auto','direct'].includes(execution)
       let desktop=local?await bridge?.botDevice?.():null
-      const candidates=portable && desktop && bridge?.localDsh
-        ? bots.filter(item=>item.id!==id && item.latest && active(item.status)) : []
-      const busyDevice=(await Promise.all(candidates.map(async item=>{
-        const task=await api<Run>('/'+item.id+'/runs/'+item.latest).catch(()=>null)
-        return task && active(task.status) && task.steps.some(s=>s.name==='desktop_dsh' && s.device===desktop)
-      }))).some(Boolean)
-      if(busyDevice)desktop=null
       // A transient failure during startup must not silently move a native turn to the server.
-      if(local && !busyDevice && bridge?.localDsh && !desktop && !draft.trimStart().startsWith('/')){
+      if(local && bridge?.localDsh && !desktop && !draft.trimStart().startsWith('/')){
         const host=getDesktopBridge()?.host
         if(host?.resume && token)await host.resume(token).catch(()=>{})
         desktop=await bridge.botDevice?.()
-        if(!desktop && !portable && (!standalone || needsDevice))
+        if(!desktop)
           throw Error(tr('本机账号校验未完成，草稿已保留，请稍后重试。','Desktop sign-in unavailable. Draft kept; please retry.'))
       }
       if(localUI&&local&&(!desktop||!bridge?.sendBotFull||!bridge.localDsh))
@@ -1244,8 +1172,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
         prompt: draft,
         reply_to:quote?.id,
         reply_side:quote?.side,
-        mode: configured&&execution==='auto'&&!goal&&!autoTeam&&!draft.trimStart().startsWith('/')?'direct':
-          portable && bridge?.localDsh && !desktop ? 'sandbox' : execution,
+        mode: configured&&execution==='auto'&&!goal&&!draft.trimStart().startsWith('/')?'direct':execution,
         ...(execution==='agent' && agent?.adapter==='codex' && !b.workspace && agentModel.trim()
           ? {agent_model:agentModel.trim()} : {}),
         members:execution==='team'?members:[],
@@ -1255,9 +1182,6 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
         attachment:localFiles[0],files:localFiles.slice(1),sources:refs.flatMap(x=>x.source?[x.source]:[]),
         group: goal ? group : '',
       }
-      if(relayRequest&&specialists&&id===primary&&!quote&&!refs.length&&!goal&&!autoTeam&&execution==='auto'&&
-        (!pool.on||pool.entries.length<2))
-        throw Error(tr('工程接力需要至少两个可用的执行 Bot，草稿已保留。','Project relay needs two available workers. Draft kept.'))
       if(pool.on&&pool.entries.length){
         await pool.send(draft,body.request_id)
       }else if(match&&!bridge?.localDsh){
@@ -1711,6 +1635,22 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                     {r.status==='done'&&Array.from(new Set(r.steps.flatMap(s=>s.name==='connector_denied'&&s.app?[s.app]:[]))).map(app=>
                       <button type="button" key={app} className={s.taskLink} onClick={()=>{setReconnect(app);open('apps')}}>
                         <Plug size={15}/>{tr('重新授权','Reconnect')} {appName(app)}</button>)}
+                    {r.status==='done'&&r.steps.map(({name,surface})=>name==='interactive_offer'&&surface&&localUI&&
+                      <button type="button" key={surface} disabled={!!(busy||owner||live)} className={s.taskLink}
+                        onClick={()=>void act(async()=>{
+                          if(surface==='browser'){
+                            const address=r.prompt.match(/https:\/\/[^\s"'<>\u0080-\uffff]+/)?.[0].replace(/[.,;:!?)\]}]+$/,'')
+                            if(!address||!canBrowse||full)return open('interactive')
+                            launchTask({key:crypto.randomUUID(),bot:id,address,goal:r.prompt.trim(),reference:''})
+                            open('live')
+                          }else{
+                            const result=await getBotBridge()?.resident?.<{error?:string}>(id,'start',
+                              {token,goal:r.prompt.trim(),scene:surface==='screen',image:false})
+                            if(result?.error)throw Error(result.error)
+                            void mutate(['resident',id])
+                            open('computer')
+                          }
+                        })}><Globe2 size={15}/>{surface==='browser'?headings.live:headings.computer}</button>)}
                     {r.steps.map(({name,provider,title,native,multiple})=>name==='app_option'&&provider&&title&&
                       <div key={provider} className={s.connectCard} role="group" aria-label={tr('应用连接','App connection')}>
                         {native?<AppCatalog only={provider} api={api} token={token} tr={tr} use={attachApp}/>:<>
@@ -1888,12 +1828,6 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                 {last.tokens+(last.action.tasks||[]).reduce((sum,t)=>sum+(t.tokens||0)+(t.spent||0),0)} tokens
                 <ChevronRight size={14}/>
               </button>}
-              {query!==undefined && <div className={s.activity}>
-                <Search size={15}/><input disabled={busy} aria-label={tr('搜索内容','Search query')} maxLength={120} value={query} onChange={e=>changeQuery(e.target.value)} onKeyDown={e=>{if(e.key==='Enter' && !e.nativeEvent.isComposing && query.trim()) void send(query.trim())}}/>
-                <button disabled={!query.trim()||busy} onClick={()=>void send(query.trim())}>{candidate?tr('打开','Open')+' · '+new URL(candidate.address).hostname:tr('搜索','Search')+' · '+(directoryQuery(query)&&!fallback?'Wikidata':'DuckDuckGo')}</button>
-                {icon(tr('取消','Cancel'),<X/>,()=>changeQuery())}
-                {candidate && <div className={s.review}><span>{candidate.label} · {candidate.source}</span><button onClick={()=>{offer(undefined);setFallback(true)}}>DuckDuckGo</button></div>}
-              </div>}
               {owner && <div className={s.activity} data-phase={running?.progress.phase || 'running'}>
                 <button className={s.activityTitle} onClick={()=>open(panel==='live'?null:'live')}>
                   <Globe2 size={16}/><span aria-live="polite">{!controlling && owner!==id?bots.find(item=>item.id===owner)?.name+' · ':''}
@@ -2025,12 +1959,12 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                   value={sending?.bot===id?'':draftText}
                   readOnly={voice.dictating}
                   disabled={!canType}
-                  onChange={(e) => {changeQuery();write(prefix+e.target.value)}}
+                  onChange={(e) => {write(prefix+e.target.value)}}
                   onKeyDown={(e) => {
                     if(voice.dictating && e.key==='Enter'){e.preventDefault();return}
                     if (sendsMessage(e,prefs.modifiedEnter)) {
                       e.preventDefault()
-                      void send(query?.trim())
+                      void send()
                     }
                   }}
                 />
@@ -2124,7 +2058,6 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                     <ChevronDown size={13}/>
                     <select aria-label={tr('执行方式', 'Run with')} value={execution}
                       onChange={e => {
-                        changeQuery()
                         if (e.target.value === 'settings') open('settings')
                         else if(e.target.value==='interactive'||e.target.value==='computer')open(e.target.value)
                         else selectMode(e.target.value)
@@ -2141,7 +2074,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                     </select>
                   </label>
                 )}
-                {live && !ssh && !cli && !quote && singleLocal && !autoTeam && !['agent','cloud','team','sandbox'].includes(execution) && draft.trim() && !goal && !browserRoute(draft) && !draft.trim().startsWith('/') &&
+                {live && !ssh && !cli && !quote && singleLocal && !['agent','cloud','team','sandbox'].includes(execution) && draft.trim() && !goal && !draft.trim().startsWith('/') &&
                   icon(tr('加入队列 · 独立执行','Queue Bot task'),<ListPlus/>,()=>void queue())}
                 </div>
                 <div className={s.composerControls}>
@@ -2166,7 +2099,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                     disabled={voice.active || !draftText.trim() || busy || !b || reading || pool.missing || (!steering&&((execution==='team'&&(!members.length||dispatch.missing)) || (goal && (!group || !!attachment))))}
                     data-bot-send aria-label={steering?tr('补充当前任务','Update current task'):tr('发送', 'Send')}
                     title={steering?reviewingResult?tr('结果返回后由 Bot 处理','Bot will apply this to the result'):tr('补充当前任务','Update current task'):undefined}
-                    onClick={() => void send(query?.trim())}
+                    onClick={() => void send()}
                   >
                     <ArrowUp size={19} />
                   </button>
