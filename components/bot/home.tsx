@@ -1635,7 +1635,10 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                         disabled={panel==='live' && active(r.status) && r.steps[0]?.name==='browser_agent'}
                         onClick={() => open('steps', r)}>
                         {active(r.status) && r.status !== 'approval' && <span className={s.pulse} aria-hidden><i/><i/><i/></span>}
-                        {automatic(r)&&!r.action.remote_state ? remoteTurn(r)?labels.remote_running:tr('本机执行中','Running locally') : active(r.status) && browserState[r.id]?.activity || stateLabel(r,labels)}
+                        {automatic(r)&&!r.action.remote_state
+                          ? r.status==='approval' ? tr('等待电脑授权','Waiting for device approval')
+                            : remoteTurn(r)?labels.remote_running:tr('本机执行中','Running locally')
+                          : active(r.status) && browserState[r.id]?.activity || stateLabel(r,labels)}
                         <ChevronRight size={13} />
                       </button>
                     )}
