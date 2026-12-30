@@ -141,7 +141,7 @@ export function VoiceMemo({bot,token,text,tr,blocked=false}:{bot:string;token:st
   }
   if(!cleanSpeechText(text))return null
   const label=state==='playing'?tr('暂停朗读','Pause reading'):tr('播放朗读','Read aloud')
-  return <div className={s.memo}>
+  return <div className={s.memo} data-reading={state!=='idle'||show||error}>
     <button className={s.icon} type="button" aria-label={label} title={label} disabled={blocked||state==='loading'} onClick={()=>void toggle()}>
       {state==='loading'?<LoaderCircle size={16}/>:state==='playing'?<Pause size={16}/>:state==='paused'?<Play size={16}/>:<Volume2 size={16}/>}
     </button>

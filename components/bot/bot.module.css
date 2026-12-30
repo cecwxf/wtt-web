@@ -758,6 +758,7 @@
 .question:hover .repeat,
 .repeat:focus-visible,
 .reply:hover .utilities,
+.utilities:has(.memo[data-reading=true]),
 .utilities:focus-within {
   opacity: 1;
 }
@@ -1172,7 +1173,9 @@
 .previewAttachment span {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .memo { display:inline-flex;align-items:center;gap:2px;position:relative;max-width:100%; }
 .memo .icon { width:30px;height:30px; }
-.memoTranscript { min-width:180px;max-width:min(430px,75vw);max-height:30dvh;overflow:auto;
+.utilities:has(.memoTranscript){display:flex;flex-wrap:wrap;align-items:flex-start}
+.utilities:has(.memoTranscript) .memo{display:contents}
+.memoTranscript {order:1;flex:0 0 calc(100% - 8px);min-width:0;max-height:30dvh;overflow:auto;margin:5px 0 8px 8px;overscroll-behavior:contain;
   background:var(--field);border:1px solid var(--line);border-radius:8px;padding:10px; }
 .catalog {display:grid;gap:7px;min-width:0}
 .connectCard {display:grid;grid-template-columns:minmax(0,1fr) 28px;align-items:center;padding:4px 6px;background:var(--field);border:1px solid var(--line);border-radius:8px;margin:4px 6px}

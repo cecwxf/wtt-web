@@ -340,7 +340,7 @@ function TeamThread({api,tr,token,share,apps,skills,modifiedEnter,enabled,connec
   }
   const retry=useRef({prompt:'',request:'',provider:'',skill:'',cloud:false})
   const thread=useSWR<{messages:TeamTurn[];more:boolean}>(['team-thread',token,path],()=>api(path),{
-    refreshInterval:data=>data?.messages.at(-1)?.status==='pending'?1800:30000,shouldRetryOnError:false})
+    refreshInterval:data=>!active?0:data?.messages.at(-1)?.status==='pending'?1800:15000,shouldRetryOnError:false})
   const last=thread.data?.messages.at(-1)
   const steering=last?.status==='pending'
   const {scroll, onScroll, latest, jumpButton}=useChatScroll(share.id,tr,active&&!thread.error)
