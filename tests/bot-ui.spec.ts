@@ -135,6 +135,8 @@ test('Bot rotates an expired child in place, preserving drafts and retrying only
     const next={...session,mobileWebSessionId:'second',accessToken:'second',accessTokenExpiresAt:Date.now()+7200000}
     Object.defineProperty(window,'wttDesktop',{value:{isDesktop:true,
       onBotSession:(cb:typeof notify)=>{notify=cb;return()=>{notify=undefined}},
+      onBotAccess:()=>{document.body.dataset.watching='yes';return()=>{}},
+      revokeBotAccess:async()=>{document.body.dataset.revoked='yes'},
       renewBotSession:async(user:string,id:string,rejected:boolean)=>{
         if(user!=='alice'||id!=='first'||!rejected)throw Error('unexpected renewal')
         document.body.dataset.renewals=String(++renewals)
@@ -162,6 +164,8 @@ test('Bot rotates an expired child in place, preserving drafts and retrying only
   try{await input.fill('Keep draft through renewal')}finally{release()}
   await expect(page.locator('[data-bot-stream]')).toContainText('The desktop build passed')
   await expect(input).toHaveValue('Keep draft through renewal')
+  await expect(page.locator('body')).toHaveAttribute('data-watching','yes')
+  await expect(page.locator('body')).not.toHaveAttribute('data-revoked','yes')
   expect(reads).toEqual(['Bearer first','Bearer second'])
   await page.locator('[data-bot-send]').click()
   await expect(page.getByText('Connector needs authorization')).toBeVisible()

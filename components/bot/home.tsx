@@ -902,7 +902,8 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
       setAccess(undefined)
       void bridge.revokeBotAccess?.(id,false).catch(()=>{})
     }
-  },[id,token,room])
+  // A token rotation is not a change of the device grant's owner.
+  },[id,accountId,room])
   function changeAccess(next:boolean){
     setAsk(next)
     if(next) void getBotBridge()?.revokeBotAccess?.(id).catch(fail)
