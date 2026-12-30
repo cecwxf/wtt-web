@@ -1,8 +1,9 @@
+import { memo } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import s from './bot.module.css'
 
-export default function Markdown({ text }: { text: string }) {
+export default memo(function Markdown({ text }: { text: string }) {
   return (
     <div className={s.markdown}>
       <ReactMarkdown
@@ -28,4 +29,4 @@ export default function Markdown({ text }: { text: string }) {
       </ReactMarkdown>
     </div>
   )
-}
+})

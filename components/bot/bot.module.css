@@ -671,6 +671,16 @@
   overflow-anchor: none;
 }
 .timeline { display: flow-root; min-height: 100%; }
+.pendingChat {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 14px;
+  padding-block: 16px;
+}
+.pendingChat svg { flex: none; }
+.pendingChat span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .welcome,
 .center {
   display: flex;

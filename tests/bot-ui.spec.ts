@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 
 const bot = '31abf8a5-862e-42a6-8cd8-8f20754f2b03'
+const recent = '**/bot/'+bot+'?limit=8'
 const stamp = '2026-12-20T12:00:00Z'
 
 async function prepare(page: Page, dark: boolean, extraBot?: string) {
@@ -123,6 +124,35 @@ for(const [label,filename,pattern] of [
   expect(sends).toBe(0)
 })
 
+test('switching Bots joins the pending preview without marking other chats read',async({page})=>{
+  const nova='62180507-270e-4055-a19b-a33993d0628a'
+  await page.setViewportSize({width:1250,height:840})
+  await prepare(page,false,nova)
+  await page.route('**/api/wtt/bot',r=>r.fulfill({json:{paid:true,bots:[bot,nova].map((id,i)=>({
+    id,name:i?'Nova':'Atlas',avatar:i,latest:'run',status:'done',updated:stamp,unread:!!i,preview:i?'Nova preview':'Atlas preview',
+  }))}}))
+  let release!:()=>void
+  const pending=new Promise<void>(resolve=>{release=resolve})
+  let reads=0,first=0,second=0
+  await page.route(recent,r=>{first++;return r.fallback()})
+  await page.route('**/bot/'+nova+'/seen',r=>{reads++;return r.fulfill({json:{}})})
+  await page.route('**/bot/'+nova+'?limit=8',async r=>{second++;await pending;await r.fallback()})
+  await page.goto('/bot')
+  const stream=page.locator('[data-bot-stream]')
+  try{
+    await expect(stream).toContainText('The desktop build passed')
+    await expect.poll(()=>second).toBe(1)
+    expect(first).toBe(1)
+    expect(reads).toBe(0)
+    await page.locator('nav').getByText('Nova',{exact:true}).click()
+    await expect(stream).toContainText('Nova preview')
+    await expect(stream).not.toContainText('The desktop build passed')
+  }finally{release()}
+  await expect(stream).toContainText('The desktop build passed')
+  await expect.poll(()=>reads).toBe(1)
+  expect(second).toBe(1)
+})
+
 test('standalone composer separates destinations, agents and one-shot tools',async({page},info)=>{
   await page.setViewportSize({width:820,height:700})
   await prepare(page,true,'62180507-270e-4055-a19b-a33993d0628a')
@@ -165,7 +195,7 @@ test('standalone composer separates destinations, agents and one-shot tools',asy
 
 test('auto team shows handoff history and the final worker',async({page})=>{
   await prepare(page,false)
-  await page.route('**/bot/'+bot,route=>route.fulfill({json:{
+  await page.route(recent,route=>route.fulfill({json:{
     profile:{id:bot,name:'Atlas',avatar:0,model:'flash',updated:stamp},more:false,routines:[],
     runs:[{id:'run',status:'done',created:stamp,updated:stamp,steps:[],prompt:'Check the numbers',
       answer:'Verified total: 42',artifact:{name:'report.md',content:'Verified total: 42'},tokens:12,action:{coordinated:true,phase:'done',
@@ -185,7 +215,7 @@ test('auto team shows handoff history and the final worker',async({page})=>{
 test('GitHub results keep a following Chinese status outside the link',async({page})=>{
   await prepare(page,false)
   const url='https://github.com/microsoft/vscode/issues/253137'
-  await page.route('**/bot/'+bot,async route=>{
+  await page.route(recent,async route=>{
     await route.fulfill({json:{profile:{id:bot,name:'Atlas',avatar:0,model:'flash',updated:stamp},more:false,routines:[],
       runs:[{id:'run',status:'done',created:stamp,updated:stamp,steps:[],prompt:'Search GitHub',
         answer:url+'（状态 open）',action:{},artifact:{},tokens:12}]}})
@@ -227,7 +257,7 @@ test('A reply plays on demand, pauses without another synthesis request, and sho
 test('Chat previews a private Markdown attachment and keeps download available',async({page})=>{
   await prepare(page,false)
   const markdown='# Stable release\n\nThe preview is ready.'
-  await page.route('**/bot/'+bot,route=>route.fulfill({json:{
+  await page.route(recent,route=>route.fulfill({json:{
     profile:{id:bot,name:'Atlas',avatar:0,model:'flash',updated:stamp},routines:[],more:false,
     runs:[{id:'preview',created:stamp,updated:stamp,status:'done',prompt:'Review attached notes',answer:'Done.',
       steps:[],action:{},artifact:{},attachments:[{name:'release.md',size:markdown.length,upload_id:'note'}]}]}}))
@@ -286,7 +316,7 @@ test('standalone Chat retains early typing until the timeline arrives',async({pa
   await prepare(page,false)
   let release!:()=>void
   const pending=new Promise<void>(resolve=>{release=resolve})
-  await page.route('**/bot/'+bot,async route=>{await pending;await route.fallback()})
+  await page.route(recent,async route=>{await pending;await route.fallback()})
   await page.goto('/bot')
   const input=page.locator('[data-bot-input]')
   const send=page.locator('[data-bot-send]')
@@ -326,7 +356,7 @@ test('Chat opens the OAuth provider selected by the model',async({page})=>{
   await prepare(page,false)
   await page.route('**/bot/connectors',r=>r.fulfill({json:{installed:[],oauth:['canva'],
     directory:{canva:{title:'Canva',category:'design'}}}}))
-  await page.route('**/bot/'+bot,r=>r.fulfill({json:{
+  await page.route(recent,r=>r.fulfill({json:{
     profile:{id:bot,name:'Atlas',avatar:0,updated:stamp},more:false,routines:[],
     runs:[{id:'a',prompt:'Set it up',answer:'Choose an account',status:'done',
       steps:[{name:'app_option',provider:'canva',title:'Canva'}],created:stamp,updated:stamp,
@@ -364,7 +394,7 @@ test('app failure offers reconnect without rewriting the next message',async({pa
   await page.route('**/bot/connectors',r=>r.fulfill({json:{
     installed:[{id:app,title:'Cloudflare',connected:true}],directory:{},oauth:[]
   }}))
-  await page.route('**/bot/'+bot,r=>r.fulfill({json:{
+  await page.route(recent,r=>r.fulfill({json:{
     profile:{id:bot,name:'Atlas',avatar:0,updated:stamp},more:false,routines:[],
     runs:[{id:'a',prompt:'@'+app+' billing',answer:'connector_billing',status:'failed',
       steps:[{name:'connected_app'},{name:'connector_read'}],created:stamp,updated:stamp,
@@ -399,7 +429,7 @@ test('Chat shows availability for model-suggested native connections',async({pag
   const apps=[{id:'gmail',available:false,blocked:'restricted'},{id:'slack',available:false,blocked:'configuration'},
     {id:'linear',available:true,connected:false}]
   await page.route('**/bot/apps',r=>r.fulfill({json:apps}))
-  await page.route('**/bot/'+bot,r=>r.fulfill({json:{
+  await page.route(recent,r=>r.fulfill({json:{
     profile:{id:bot,name:'Atlas',avatar:0,updated:stamp},more:false,routines:[],
     runs:apps.map(({id})=>({id,prompt:id,answer:'Select account',status:'done',created:stamp,updated:stamp,
       steps:[{name:'app_option',provider:id,title:id,native:true}],action:{},artifact:{},tokens:0}))

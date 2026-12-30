@@ -322,6 +322,19 @@ export default function BotHome({standalone=false}:{standalone?:boolean}={}) {
   return <Home key={token} token={token} tr={tr} standalone={standalone} />
 }
 
+function useRecentChat(token:string, id:string, api:Api, background=false) {
+  return useSWR<Timeline>(id ? ['bot',token,id] : null, () => api('/'+id+'?limit=8'),
+    background ? {revalidateIfStale:false, revalidateOnFocus:false, revalidateOnReconnect:false,
+      shouldRetryOnError:false} : {})
+}
+
+// Use the same SWR key as the visible chat so clicking mid-fetch joins the request.
+// Only the selected chat owns read receipts, polling and desktop task recovery.
+function WarmChat({token,id,api}:{token:string;id:string;api:Api}) {
+  useRecentChat(token,id,api,true)
+  return null
+}
+
 function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; standalone:boolean }) {
   const {prefs,update,dark}=usePreferences()
   const language=prefs.language==='system'?(navigator.language.startsWith('zh')?'zh':'en'):prefs.language
@@ -451,6 +464,9 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const [older, prepend] = useState<Run[]>([])
   const [earlierCalls,setEarlierCalls]=useState<VoiceCall[]>([])
   const [more, hasMore] = useState(true)
+  const [paging,setPaging]=useState(false)
+  const pageRequest=useRef(0)
+  const pageAnchor=useRef<{id:string; height:number; top:number}>()
   const composer = useRef<HTMLTextAreaElement>(null)
   const file = useRef<HTMLInputElement>(null)
   const sourceFile = useRef<HTMLInputElement>(null)
@@ -638,7 +654,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
   // Read the last chat in parallel with the roster. Still wait for the roster
   // to confirm the selection before showing it or enabling the composer.
   const timelineId = id || (!roster.data ? lastPersonalBot : '')
-  const timeline = useSWR<Timeline>(timelineId && !room ? ['bot', token, timelineId] : null, () => api('/' + timelineId))
+  const timeline = useRecentChat(token,room?'':timelineId,api)
   const directory = useSWR<Directory>(
     settings || (!localUI && (panel === 'settings' || panel === 'new')) || panel === 'work' || timeline.data?.profile.agent ? ['bot-directory', token] : null,
     () => api('/directory'),
@@ -706,6 +722,18 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
     if(origin&&r.steps.some(s=>s.name==='dsh_resume'&&s.previous===origin))resumed.add(prior.id)
   })
   const live = active(last?.status)
+  const [warm,setWarm]=useState<string[]>()
+  const candidates=bots.filter(x=>x.id!==id&&!x.hidden&&x.latest&&!active(x.status))
+    .slice(0,3).map(x=>x.id).join(',')
+  useEffect(()=>{
+    if(warm||!standalone||room||live||!b||!candidates)return
+    const connection=(navigator as Navigator & {connection?:{saveData?:boolean;effectiveType?:string}}).connection
+    if(connection?.saveData||connection?.effectiveType?.includes('2g'))return
+    const timer=setTimeout(()=>{
+      if(!document.hidden)setWarm(candidates.split(','))
+    },500)
+    return ()=>clearTimeout(timer)
+  },[candidates,warm,standalone,room,live,b])
   const steering=(live||last?.status==='sleeping'&&!!last.action.cloud)&&!controlling
   const peers=bots.filter(x=>x.id!==id&&!x.hidden&&!active(x.status)&&!['deferred','sleeping'].includes(x.status||''))
   const match=id===primary&&!room&&!live&&!controlling&&mode==='auto'&&execution==='auto'&&
@@ -793,6 +821,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
     setQuotes(old=>({...old,[id]:{id:detail.id,side:'answer',text:Array.from(detail.answer).slice(0,240).join('')}}))
   },[detail,focus,id])
   const summary = bots.find((item) => item.id === id)
+  const identity=b||summary
   const { mutate: updateRoster } = roster
   const { mutate: updateTimeline } = timeline
   const refresh = useCallback(async () => {
@@ -921,27 +950,23 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
   },[standalone,room,id,token,lastId,lastStatus,refresh,computer.place,leadRun])
   const sleeping=last?.steps.at(-1)?.name==='cloud_sleep'
   const awaitingReceipt=last?.updates?.at(-1)?.state==='received'
+  const rosterRevision=useRef('')
   useEffect(() => {
-    if (room) return
+    if (room || !b?.id) return
     if (summary?.unread && !document.hidden)
       void api(root + '/seen', 'POST')
         .then(() => updateRoster())
         .catch(fail)
-    if (summary?.latest && (summary.latest !== lastId || summary.status !== lastStatus)) void updateTimeline()
-  }, [
-    room,
-    summary?.latest,
-    summary?.updated,
-    summary?.status,
-    summary?.unread,
-    lastId,
-    lastStatus,
-    root,
-    api,
-    fail,
-    updateRoster,
-    updateTimeline,
-  ])
+  }, [room,b?.id,summary?.unread,summary?.latest,root,api,fail,updateRoster])
+  useEffect(()=>{
+    if(room||!summary?.latest)return
+    const revision=[id,summary.latest,summary.status,summary.updated].join(':')
+    if(rosterRevision.current===revision)return
+    rosterRevision.current=revision
+    // SWR already fetches on selection. Only invalidate for new roster events.
+    if(info&&!timeline.isValidating&&(summary.latest!==lastId||summary.status!==lastStatus))
+      void updateTimeline().catch(fail)
+  },[room,id,summary?.latest,summary?.status,summary?.updated,info,timeline.isValidating,lastId,lastStatus,updateTimeline,fail])
   useEffect(() => {
     if (!lastId || !live || (lastId===autoRun&&!last?.action.remote_state&&!awaitingReceipt) || lastStatus === 'approval') return
     let disposed = false
@@ -1031,7 +1056,49 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
       await updateTimeline(old=>old&&{...old,runs:old.runs.map(replace)},false)
     }catch(e){fail(e)}
   }
+  async function loadEarlier(){
+    if(paging||!info?.more||!more||!runs.length||!id)return
+    const request=++pageRequest.current
+    setPaging(true)
+    try {
+      const data=await api<Timeline>(root+'?before='+encodeURIComponent(runs[0].created))
+      if(request!==pageRequest.current||currentChat.current!==id||data.profile.id!==id)return
+      const el=scroll.current
+      if(el)pageAnchor.current={id,height:el.scrollHeight,top:el.scrollTop}
+      prepend(rows=>[...data.runs,...rows])
+      setEarlierCalls(prev=>[...(data.calls||[]),...prev])
+      hasMore(data.more)
+    }catch(e){
+      if(request===pageRequest.current&&currentChat.current===id)fail(e)
+    }finally{
+      if(request===pageRequest.current)setPaging(false)
+    }
+  }
+  useLayoutEffect(()=>{
+    const anchor=pageAnchor.current,el=scroll.current
+    if(!anchor)return
+    pageAnchor.current=undefined
+    if(el&&anchor.id===id&&!pin.current)el.scrollTop=anchor.top+el.scrollHeight-anchor.height
+  },[older,id,scroll,pin])
+  // Keep the boundary contiguous when a new turn pushes a loaded row off page one.
+  const previousPage=useRef<Timeline>()
+  useLayoutEffect(()=>{
+    const prev=previousPage.current
+    previousPage.current=info
+    if(!prev||!info||prev.profile.id!==info.profile.id)return
+    const boundary=prev.runs.findIndex(row=>row.id===info.runs[0]?.id)
+    if(boundary<0||(!info.more&&prev.more)){
+      pageRequest.current++
+      setPaging(false);prepend([]);setEarlierCalls([]);hasMore(true)
+    }else if(info.more&&boundary>0){
+      prepend(rows=>[...rows,...prev.runs.slice(0,boundary)])
+      const calls=(prev.calls||[]).filter(c=>c.ended<info.runs[0].created)
+      if(calls.length)setEarlierCalls(rows=>[...rows,...calls])
+    }
+  },[info])
   function choose(next = '') {
+    pageRequest.current++
+    setPaging(false)
     const target=bots.find(item=>item.id===next)
     if(target?.marked)void api('/'+next+'/sidebar','PUT',{marked:false}).then(()=>updateRoster()).catch(fail)
     setAnswerMenu(undefined)
@@ -1509,18 +1576,20 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
             } else collapse(!compact)
           })}</span>
           <span className={s.mobile}>{icon(tr('Bot 名册', 'Bots'), <Menu />, () => menu(true))}</span>
-          {b && (
-            <button className={s.identity} aria-label={tr('查看对话详情','View conversation details')}
+          {warm?.map(key=>key!==id&&bots.some(x=>x.id===key&&!x.hidden)&&
+            <WarmChat key={key} token={token} id={key} api={api}/>)}
+          {identity && (
+            <button disabled={!b} className={s.identity} aria-label={tr('查看对话详情','View conversation details')}
               aria-expanded={!!detailTab} title={tr('查看对话详情','View conversation details')} onClick={detailButton}>
               <Face
-                index={b.avatar}
+                index={identity.avatar}
                 size={28}
                 status={voice.phase !== 'idle' ? voice.phase : last?.status}
                 ambient
-                title={last?stateLabel(last,labels):b.name}
+                title={last?stateLabel(last,labels):identity.name}
               />
               <span>
-                <b>{b.name}</b>
+                <b>{identity.name}</b>
                 {live&&<small aria-live="polite">{browserState[last!.id]?.activity || stateLabel(last!,labels)}</small>}
               </span>
             </button>
@@ -1540,22 +1609,22 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
           ref={scroll}
           className={s.stream}
           data-bot-stream
-          onScroll={onScroll}
+          onScroll={()=>{
+            onScroll()
+            if(!pin.current&&scroll.current&&scroll.current.scrollTop<180)void loadEarlier()
+          }}
         >
           <div className={s.timeline}>
+          {summary&&!info&&(timeline.error?
+            <button className={s.history} onClick={()=>void updateTimeline().catch(fail)}>{retryLabel}</button>:
+            <div className={s.pendingChat} role="status" aria-label={tr('加载对话','Loading chat')}>
+              <LoaderCircle size={16} className={s.updating}/><span>{summary.preview}</span>
+            </div>)}
           {info?.more && more && (
             <button
               className={s.history}
-              onClick={async () => {
-                try {
-                  const data = await api<Timeline>(root + '?before=' + encodeURIComponent(runs[0].created))
-                  prepend([...data.runs, ...older])
-                  setEarlierCalls(prev=>[...(data.calls||[]),...prev])
-                  hasMore(data.more)
-                } catch (e) {
-                  fail(e)
-                }
-              }}
+              disabled={paging}
+              onClick={loadEarlier}
             >
               {tr('更早的消息', 'Earlier messages')}
             </button>
@@ -2599,6 +2668,9 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                     </div>
                   ) : null,
                 )}
+                {info?.more&&more&&<button className={s.history} disabled={paging} onClick={loadEarlier}>
+                  {tr('加载更早的记录','Load earlier activity')}
+                </button>}
               </>
             )}
             {panel === 'file' && detail?.artifact.name && (
