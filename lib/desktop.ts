@@ -232,6 +232,7 @@ export interface WttDesktopBridge {
   botAdapters?:()=>Promise<string[]>
   botRemote?:(bot:string,op:'setup'|'detect'|'status'|'probe')=>Promise<{id:string;host:string;username:string;port:number;adapters?:string[];monitor?:boolean;state?:'online'|'offline'|'authorization'|'runtime'}|null>
   recoverBotTask?:(bot:string,token:string,run:string)=>Promise<string|undefined>
+  standbyBotTask?:(bot:string,token:string,run:string,peers:string[])=>Promise<void>
   openBotWindow?:(id:string)=>Promise<void>
   selectBot?:(id:string)=>Promise<void>
   synthesizeSpeech?:(text:string,voice:string,rate:number)=>Promise<Uint8Array>

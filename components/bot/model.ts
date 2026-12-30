@@ -70,7 +70,7 @@ export type Run = {
     goal_calls?:{step_id:string|null;role:string;status:string}[]
     dispatch?:{place:string;agent:string}
     mission?:string
-    crew?:{id:string;name:string;place?:string;agent?:string}[]
+    crew?:{id:string;name:string;place?:string;agent?:string;online_desktop?:string}[]
     followup?:boolean
     tasks?:{member:number;task:string;after:number[];status:string;retried?:boolean;receipt_count?:number;receipt_only?:boolean;tokens?:number;spent?:number;child?:string;evidence?:string[];
       revised_inspection?:string;handoffs?:{from:number;child:string;reason:string;exit?:number}[]}[]
@@ -136,6 +136,8 @@ export const stages = (tr: Tr): Record<string, string> => ({
   team_background:tr('后台协作','Background team'),device_wait:tr('等待设备执行','Waiting for device'),
   team_replan:tr('重新规划','Replanning'),replanning:tr('正在寻找替补','Finding a replacement'),
   team_handoff:tr('已转交','Reassigned'),no_evidence:tr('缺少执行回执','Missing execution receipt'),
+  device_offline:tr('原设备未领取','Not collected by original device'),
+  team_decision:tr('已复核可用设备','Reviewed available devices'),
   team_checkpoint:tr('已保存执行回执','Execution receipt saved'),
   team_proof:tr('已核对执行回执','Execution receipts collected'),
   team_followup:tr('正在根据原始回执重新复核','Rechecking saved receipts'),

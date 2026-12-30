@@ -6,8 +6,9 @@ import {read,adapters,isAdapter} from './adapters'
 import type {Summary,Tr} from './model'
 import s from './bot.module.css'
 
-export function destination(d:{place?:string;agent?:string},tr:Tr){
+export function destination(d:{place?:string;agent?:string;online_desktop?:string},tr:Tr){
   if(!d.place)return ''
+  if(d.online_desktop)return (d.online_desktop==='darwin'?'Mac':d.online_desktop==='win32'?'Windows':'Linux')+' · WTT Bot'
   const place=d.place==='remote'?tr('远端','Remote'):d.place==='cloud'?tr('云端','Cloud'):tr('本机','Local')
   return place+' · '+(d.agent&&isAdapter(d.agent)?adapters[d.agent]:'WTT Bot')
 }

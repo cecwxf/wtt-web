@@ -95,7 +95,7 @@ import { RoomChat, type Room } from './room'
 import {destination,DispatchBar,useDispatch,shouldMatch} from './dispatch'
 import {Updates,useSteer} from './steering'
 import { NewBotDialog, ProfileForm, RoutineForm, WebhookDetails } from './forms'
-import {adapterKeys,adapters,ExecutionSettings,useComputer,isAdapter,RemoteDot} from './adapters'
+import {adapterKeys,adapters,ExecutionSettings,useComputer,isAdapter,RemoteDot,read as computerSettings} from './adapters'
 import { ActionMenu, ResizeRail } from './navigation'
 import s from './bot.module.css'
 
@@ -493,7 +493,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   )
   const roster = useSWR<Roster>(['bots', token], () => api(''), {
     refreshInterval: (data) => (data?.bots.some((b) => active(b.status)) ? 5000 : 30000),
-    refreshWhenHidden: prefs.taskAlerts && !!getDesktopBridge()?.notify,
+    refreshWhenHidden: !!getDesktopBridge()?.standbyBotTask || (prefs.taskAlerts && !!getDesktopBridge()?.notify),
     onSuccess:()=>warn(previous=>previous===offlineLabel?'':previous),
   })
   const bots = roster.data?.bots || []
@@ -875,6 +875,24 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
   const pendingLead=bots.find(b=>b.primary&&!b.hidden&&b.teamRunning&&b.latest)
   const leadRun=pendingLead?.latest
   const leadBot=pendingLead?.id
+  const standbyIds=bots.filter(b=>!b.hidden&&b.id!==leadBot).map(b=>b.id).sort().join(',')
+  useEffect(()=>{
+    const bridge=getDesktopBridge()
+    if(!standalone||!leadRun||!leadBot||!bridge?.standbyBotTask||!token||ask||!standbyIds)return
+    let stopped=false
+    let timer:ReturnType<typeof setTimeout>
+    const offer=async()=>{
+      const ids=standbyIds.split(',').filter(id=>{
+        const c=computerSettings('wtt.bot.computers.'+id)
+        return c.place==='local'&&c.agents.local==='bot'
+      })
+      try{await bridge.standbyBotTask?.(leadBot,token,leadRun,ids)}
+      catch{/* Another device may already have claimed the operation. */}
+      if(!stopped)timer=setTimeout(offer,8500)
+    }
+    timer=setTimeout(offer,1500)
+    return ()=>{stopped=true;clearTimeout(timer)}
+  },[standalone,leadRun,leadBot,token,ask,standbyIds])
   useEffect(()=>{
     const bridge=getBotBridge()
     if(!standalone||!leadRun||!leadBot||!bridge?.recoverBotTask||!token)return
