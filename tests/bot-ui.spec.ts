@@ -291,6 +291,31 @@ test('standalone window follows the Bot theme and can return to the OS theme',as
   await expect(page.locator('[data-dark=false]').first()).toBeVisible()
 })
 
+test('desktop errors do not change the selected tool permission',async({page})=>{
+  await prepare(page,false)
+  await page.addInitScript(()=>{
+    Object.assign(window,{wttBotWindow:{
+      botDevice:async()=>'desktop',botAdapters:async()=>[],botRemote:async()=>null,
+      sendBotFull:async()=>{},localDsh:true,platform:'linux',
+      onBotAccess:(cb:(data:unknown)=>void)=>{
+        const receive=(event:Event)=>cb((event as CustomEvent).detail)
+        window.addEventListener('test-access',receive)
+        return ()=>window.removeEventListener('test-access',receive)
+      },
+    }})
+  })
+  await page.goto('/bot')
+  const mode=page.locator('footer label[data-access] select')
+  await expect(mode).toHaveValue('allow')
+  const fail=()=>page.evaluate(bot=>window.dispatchEvent(new CustomEvent('test-access',{detail:{bot,error:true}})),bot)
+  await fail()
+  await expect(page.getByText('This task was interrupted. Check the result.')).toBeVisible()
+  await expect(mode).toHaveValue('allow')
+  await mode.selectOption('ask',{force:true})
+  await fail()
+  await expect(mode).toHaveValue('ask')
+})
+
 test('standalone composer separates destinations, agents and one-shot tools',async({page},info)=>{
   await page.setViewportSize({width:820,height:700})
   await prepare(page,true,'62180507-270e-4055-a19b-a33993d0628a')

@@ -907,7 +907,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
     })
   })
   const automatic=(r:Run)=>(r.id===autoRun||!!r.action.dispatch) && r.action.kind==='desktop_tool'
-  const accessError=tr('完全授权已停止，请检查任务结果。','Full access stopped. Check the task result.')
+  const accessError=tr('本次任务已中断，请检查执行结果。','This task was interrupted. Check the result.')
   const accessUpdate=useRef({refresh,accessError})
   useEffect(()=>{accessUpdate.current={refresh,accessError}},[refresh,accessError])
   useEffect(()=>{
@@ -916,7 +916,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
     const off=bridge.onBotAccess(state=>{
       if(state.bot!==id)return
       setAccess(state.run ? state : undefined)
-      if(state.ask || state.error)setAsk(true)
+      if(state.ask)setAsk(true)
       if(state.recovering)warn(tr('连接中断，正在检查任务断点。','Connection lost. Checking the last checkpoint.'))
       if(state.error)warn(accessUpdate.current.accessError)
       void accessUpdate.current.refresh().catch(()=>{})
