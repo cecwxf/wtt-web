@@ -398,8 +398,11 @@ for (const { width, height, dark } of [
     await expect(page.locator('[data-bot-input]')).toBeVisible()
     expect(await page.evaluate(async () => {
       const faces = await document.fonts.load('425 15px "Inter Variable"', 'Atlas')
+      const chinese = await document.fonts.load('425 15px "Noto Sans SC Variable"', '本机语音设置')
       const input = document.querySelector('[data-bot-input]')!
-      return faces.some(face => face.status === 'loaded') && getComputedStyle(input).fontFamily.includes('Inter Variable')
+      const family = getComputedStyle(input).fontFamily
+      return faces.some(face => face.status === 'loaded') && chinese.some(face => face.status === 'loaded')
+        && /Inter Variable.*Noto Sans SC Variable/.test(family)
     })).toBe(true)
     await expect(page.locator('html')).toHaveClass(dark ? /\bdark\b/ : /\blight\b/)
     const composer = page.locator('[data-bot-input]')

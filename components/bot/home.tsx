@@ -1,7 +1,5 @@
 'use client'
 
-import '@fontsource-variable/inter/wght.css'
-import '@fontsource-variable/inter/wght-italic.css'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { useSession } from 'next-auth/react'
 import { signOut } from '@/lib/sign-out'

@@ -1,3 +1,13 @@
+@import '@fontsource-variable/inter/wght.css';
+@import '@fontsource-variable/inter/wght-italic.css';
+@import '@fontsource-variable/noto-sans-sc/wght.css';
+
+.typography {
+  --bot-sans: 'Inter Variable', 'Noto Sans SC Variable', system-ui, sans-serif;
+  font: 425 15px/1.5 var(--bot-sans);
+  letter-spacing: 0;
+  -webkit-font-smoothing: antialiased;
+}
 .job, .jobMeta, .origin, .taskFilter, .handoff summary, .handoff label, .reviewInput {
   display: flex;
   align-items: center;
@@ -30,6 +40,7 @@
   .reviewInput textarea { font-size: 16px; }
 }
 .app {
+  composes: typography;
   --roster-width: 280px;
   --detail-width: 320px;
   --header-height: 44px;
@@ -57,17 +68,6 @@
   overflow: hidden;
   background: var(--bg);
   color: var(--ink);
-  font:
-    425 15px/1.5 'Inter Variable',
-    -apple-system,
-    BlinkMacSystemFont,
-    'Segoe UI',
-    'PingFang SC',
-    'Microsoft YaHei',
-    'Noto Sans CJK SC',
-    sans-serif;
-  letter-spacing: 0;
-  -webkit-font-smoothing: antialiased;
 }
 .app[data-dark=true] {
   --bg: #111;
@@ -105,8 +105,8 @@
 }
 .app :is(button,input,select,textarea) { font-family:inherit; }
 .app :is(nav,[role=log],section,aside) { scrollbar-gutter:stable; }
-.app :is(nav,[role=log],section,aside)::-webkit-scrollbar { width:8px;height:8px; }
-.app :is(nav,[role=log],section,aside)::-webkit-scrollbar-thumb {
+.app ::-webkit-scrollbar { width:8px;height:8px; }
+.app ::-webkit-scrollbar-thumb {
   background:color-mix(in srgb,var(--quiet) 42%,transparent);
   border:2px solid transparent;background-clip:padding-box;border-radius:6px;
 }
@@ -321,7 +321,6 @@
 .stream {
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
   flex: 1;
   min-height: 0;
 }
@@ -635,7 +634,7 @@
   right: -0.16em;
   background: #f6b633;
   color: #1d1612;
-  font: bold 0.36em/1.15 sans-serif;
+  font: bold 0.36em/1.15 var(--bot-sans);
   width: 1.15em;
   text-align: center;
   border-radius: 50%;
@@ -795,7 +794,7 @@
 }
 .markdown code,
 .markdown pre {
-  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-family: var(--font-geist-mono), 'Noto Sans SC Variable', ui-monospace, monospace;
   background: var(--bubble);
   border-radius: 6px;
   font-size: 13px;
