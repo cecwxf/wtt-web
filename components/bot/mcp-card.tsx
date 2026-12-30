@@ -113,7 +113,8 @@ export function McpCard({api,tr,path,token,compose,initiallyOpen=false}:{api:Api
           setTimeout(()=>URL.revokeObjectURL(a.href),30000)
         }}><Download size={16}/></button>}
       <button type="button" aria-label={tr('切换大小','Resize')} onClick={()=>expand(!large)}>{large?<Minimize2 size={16}/>:<Maximize2 size={16}/>}</button>
-      <iframe title={data.title} sandbox="allow-scripts" referrerPolicy="no-referrer" ref={ref} style={{height:large?'77vh':height}} srcDoc={doc}/>
+      <iframe title={data.title} sandbox="allow-scripts" referrerPolicy="no-referrer" ref={ref}
+        style={{height:large?'77vh':height,maxHeight:!large&&data.provider==='private-diagram'?'62dvh':undefined}} srcDoc={doc}/>
       {context&&<details><summary>{tr('应用数据','App data')}</summary><pre>{context}</pre>
         <button type="button" onClick={()=>compose(context)}>{tr('加入草稿','Add to draft')}</button></details>}
       {pending&&<div><b>{pending.name||(pending.method==='ui/open-link'?tr('外部链接','External link'):tr('应用消息','App message'))}</b><pre>{pending.value}</pre>
