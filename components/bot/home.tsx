@@ -1457,7 +1457,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
   return (
     <main
       className={s.app}
-      data-dark={dark} data-motion={prefs.motion}
+      data-dark={dark} data-motion={prefs.motion} data-custom-accent={!!accents[prefs.accent]}
       style={{ '--roster-width': rosterWidth + 'px', '--detail-width': detailWidth + 'px', '--paint':paint } as CSSProperties}
       data-folded={compact}
       data-panel={!!panel && panel!=='new'}
@@ -1738,7 +1738,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                   </button>}
                 </div>}
                 <Updates items={r.updates} tr={tr}/>
-                <div className={s.reply}>
+                <div className={s.reply} data-state={r.status}>
                   <button
                     className={s.avatar}
                     title={r.outcome?stateLabel(r,labels):stepLabel(r,r.steps.at(-1)?.name || r.status,labels)}

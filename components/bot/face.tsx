@@ -2,7 +2,7 @@ import type { CSSProperties, PointerEvent } from 'react'
 import type { Tr } from './model'
 import s from './bot.module.css'
 
-const colors = ['#bca8f2', '#eea078', '#84cdb8', '#eaa0b6', '#e7c36e', '#afaff0', '#80becd', '#b4ca83']
+const colors = ['#a375ff', '#ff943e', '#24ce99', '#ff5f82', '#ffbf20', '#8786ff', '#27bbeb', '#a8d744']
 const palette = [
   ['墨色','Ink','var(--ink)'],['棕色','Brown','#aa713e'],['红色','Red','#ff354c'],
   ['橙色','Orange','#ff7014'],['琥珀色','Amber','#ffa51b'],['黄色','Yellow','#ffd416'],

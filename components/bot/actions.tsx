@@ -62,7 +62,8 @@ export function Conversations({bots,tr,current,busy,pick,change,fail,filter}:Lis
   }
   function row(b:Summary){
     return <div key={b.id} className={s.botRow} onContextMenu={e=>show(e,b)}>
-      <button aria-current={b.id===current} disabled={busy} onClick={()=>pick(b.id)}>
+      <button aria-current={b.id===current} data-state={b.status==='approval'?'approval':active(b.status)?'live':b.status}
+        disabled={busy} onClick={()=>pick(b.id)}>
         <Face index={b.avatar} status={b.status} size={36} title={labels[b.status||'']}/>
         <span><b>{b.hidden && <EyeOff size={12}/>} {b.name} {b.primary&&<Star size={12} fill="currentColor" aria-label={tr('主 Bot','Primary Bot')}/>}</b>
         <small>{active(b.status)||b.status==='failed'?labels[b.status!]:/^Browser · \d+$/.test(b.preview||'')?

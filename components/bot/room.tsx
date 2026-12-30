@@ -167,7 +167,7 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access, upda
         {Array.from(new Map(t.replies.flatMap(r=>(r.updates||[]).map(u=>[u.id,u] as const))).values())
           .sort((a,b)=>(a.at||'').localeCompare(b.at||'')).map(u=><Updates key={u.id} items={[u]} tr={tr}
             to={t.replies.filter(r=>r.updates?.some(x=>x.id===u.id)).map(r=>r.name).join(', ')}/>)}
-        {t.replies.map(r => <div key={r.run} className={s.reply}>
+        {t.replies.map(r => <div key={r.run} className={s.reply} data-state={r.status}>
           <Face index={r.avatar} status={r.status} size={32} />
           <div className={s.body}>
             <b>{r.name}</b>{r.place&&<small> · {destination(r,tr)}</small>}

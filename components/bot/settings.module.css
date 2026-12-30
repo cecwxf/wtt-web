@@ -14,11 +14,12 @@
 .confirmation button{padding:7px 14px;border-radius:18px;background:var(--select);margin-right:8px}
 .confirmation button:last-child{background:var(--ink);color:var(--bg)}
 .layout { display:grid; grid-template-columns:216px minmax(0,1fr); grid-template-rows:minmax(0,1fr); height:100%; position:relative; }
-.layout nav {display:flex;flex-direction:column;gap:2px;padding:12px 12px 28px;border-right:1px solid var(--line);min-height:0;overflow-y:auto}
+.layout nav {display:flex;flex-direction:column;gap:2px;padding:12px 12px 28px;border-right:1px solid var(--line);min-height:0;overflow-y:auto;background:var(--side);color:var(--copy)}
 .layout nav button {flex-shrink:0}
 .layout nav button,.layout button.close {display:flex;align-items:center;gap:10px;padding:0 10px;height:36px;border-radius:8px;white-space:nowrap;}
 .layout nav button[aria-current],.layout nav button:hover,.layout button.close:hover {background:var(--select)}
-.layout nav button[aria-current]{font-weight:600}
+.layout nav button[aria-current=page]{font-weight:600;color:var(--ink)}
+.layout nav button[aria-current=page] svg {color:var(--link)}
 .layout nav button:last-child {margin-top:auto;border-radius:32px;justify-content:center;background:var(--hover);height:33px}
 .layout nav button:last-child:hover,.layout nav button:last-child[aria-current]{background:var(--select)}
 .layout button.close {position:absolute;top:10px;right:10px;width:32px;height:32px;justify-content:center;padding:0;color:var(--quiet)}
@@ -41,14 +42,14 @@
 .detail section button[role="switch"] {flex-shrink:0}
 .detail section button[role="switch"][aria-checked=true] {background:var(--select);border-color:var(--ink)}
 .detail section svg[aria-label$="二维码"] {height:auto;max-width:100%;background:white}
-.detail section :global(.text-indigo-600) {color:var(--paint)}
+.detail section :global(.text-indigo-600) {color:var(--link)}
 .detail section :is(input,select,textarea) {background:var(--bg);color:var(--ink);max-width:100%}
 .detail section :is(canvas,svg[role="img"]) {max-width:100%}
 .content section+section {margin-top:24px}
 .content h3 {font-size:13px;font-weight:500;color:var(--quiet);margin:0 16px 11px}
 .group {border-radius:24px;background:color-mix(in srgb,var(--ink) 6%,var(--bg));border:1px solid color-mix(in srgb,var(--ink) 12%,var(--bg));padding:0 16px;overflow:hidden}
 .group p {padding:14px 0;color:var(--quiet)}
-.group p[role=alert] {color:#dc5151}
+.group p[role=alert] {color:var(--error)}
 .teamNav{display:flex;flex-wrap:wrap;gap:4px;padding:16px 0}
 .teamInput{flex:1;min-width:120px;padding:8px;border:1px solid var(--line);border-radius:8px}
 .teamScreen{display:block;width:100%;aspect-ratio:1024/720;background-size:100% 100%;cursor:crosshair}
