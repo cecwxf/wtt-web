@@ -12,7 +12,7 @@ import { getDesktopBridge } from '@/lib/desktop'
 import s from './bot.module.css'
 
 type Phase = 'idle'|'starting'|'listening'|'recognizing'|'waiting'|'speaking'|'muted'
-type Props = {bot:string; token:string; tr:Tr; api:Api; input:RefObject<HTMLTextAreaElement>; value:string; microphone?:string
+type Props = {bot:string; token:string; chatCache:string; tr:Tr; api:Api; input:RefObject<HTMLTextAreaElement>; value:string; microphone?:string
   selection?:{name:string;upload_id:string}; consumed:(id:string)=>void; blocked:boolean; callBlocked:boolean
   setValue:(text:string)=>void; refresh:()=>Promise<void>; fail:(e:unknown)=>void; clearError:()=>void; runs:Run[]}
 
@@ -35,6 +35,9 @@ export function useBotVoice(props:Props) {
   const [runId,track]=useState('')
   const [options,change]=useState({rate:1,voice:'',lang:''})
   const callAccount=useRef<Pick<Props,'api'|'token'>>()
+  useEffect(()=>{
+    if(callAccount.current)callAccount.current={api:props.api,token:props.token}
+  },[props.api,props.token])
   const selection=useRef<Props['selection']>()
   const session=useRef({generation:0,phase:'idle' as Phase,call:false,muted:false,
     owner:'',callId:'',base:'',from:0,to:0,started:0,timer:0,spoken:false})
@@ -48,7 +51,7 @@ export function useBotVoice(props:Props) {
       const seconds=Math.max(1,Math.round((Date.now()-state.started)/1000))
       state.callId=''
       void account?.api('/'+owner+'/calls','POST',{id,seconds}).then(()=>Promise.all([
-        mutate(['bot',account.token,owner]),mutate(['bots',account.token]),
+        mutate(['bot',props.chatCache,owner]),mutate(['bots',props.chatCache]),
       ])).catch(latest.current.fail)
     }
     const before=state.phase
@@ -240,7 +243,7 @@ export function useBotVoice(props:Props) {
     }
     // A call survives chat navigation, but not logout or navigation away from Bot.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[props.token])
+  },[props.chatCache])
   useEffect(()=>{
     if(!state.call && state.owner!==bot)stop()
     // eslint-disable-next-line react-hooks/exhaustive-deps

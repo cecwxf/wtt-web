@@ -319,7 +319,7 @@ export default function BotHome({standalone=false}:{standalone?:boolean}={}) {
         )}
       </main>
     )
-  return <Home key={token} token={token} tr={tr} standalone={standalone} />
+  return <Home key={standalone&&session?.mobileWebSessionId&&session.userId||token} token={token} tr={tr} standalone={standalone} />
 }
 
 function useRecentChat(token:string, id:string, api:Api, background=false) {
@@ -350,6 +350,8 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const router = useRouter()
   const { data:session } = useSession()
   const accountId=session?.userId || session?.user?.id
+  // Keep SWR history within this mounted account through a silent token rotation.
+  const chatCache=useRef(token).current
   const mainChatKey=accountId && getDesktopBridge() ? 'wtt.bot.main.'+accountId : ''
   const [lastPersonalBot] = useState(() => {
     if (!standalone || !mainChatKey) return ''
@@ -477,13 +479,21 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const fail = useCallback((err: unknown) => warn(err instanceof Error ? err.message : retryLabel), [retryLabel])
   const api: Api = useCallback(
     async (path: string, method = 'GET', body?: unknown) => {
-      const res = await fetch(CLIENT_WTT_API_BASE + '/bot' + path, {
+      const request = (access:string) => fetch(CLIENT_WTT_API_BASE + '/bot' + path, {
         method,
         cache: 'no-store',
         keepalive:path.endsWith('/calls'),
-        headers: { Authorization: 'Bearer ' + token, ...(body instanceof FormData?{}:{'Content-Type':'application/json'}) },
+        headers: { Authorization: 'Bearer ' + access, ...(body instanceof FormData?{}:{'Content-Type':'application/json'}) },
         body: body instanceof FormData?body:JSON.stringify(body),
       })
+      let res=await request(token)
+      // Only WTT's pre-handler authentication failure is safe to replay. Never
+      // replay an ambiguous timeout or a connector's own authorization error.
+      if(res.status===401&&standalone&&session?.mobileWebSessionId&&accountId&&
+          (await res.clone().json().catch(()=>null))?.detail==='Invalid or expired token'){
+        const next=await getBotBridge()?.renewBotSession?.(accountId,session.mobileWebSessionId,true).catch(()=>undefined)
+        if(next?.userId===accountId&&next.accessToken&&next.accessToken!==token)res=await request(next.accessToken)
+      }
       if ([502,503,504].includes(res.status))
         throw Error(method==='GET'
           ? offlineLabel
@@ -505,9 +515,9 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
         )
       return json
     },
-    [token,tr,offlineLabel],
+    [token,tr,offlineLabel,standalone,session?.mobileWebSessionId,accountId],
   )
-  const roster = useSWR<Roster>(['bots', token], () => api(''), {
+  const roster = useSWR<Roster>(['bots', chatCache], () => api(''), {
     refreshInterval: (data) => (data?.bots.some((b) => active(b.status)) ? 5000 : 30000),
     refreshWhenHidden: !!getDesktopBridge()?.standbyBotTask || (prefs.taskAlerts && !!getDesktopBridge()?.notify),
     onSuccess:()=>warn(previous=>previous===offlineLabel?'':previous),
@@ -654,7 +664,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
   // Read the last chat in parallel with the roster. Still wait for the roster
   // to confirm the selection before showing it or enabling the composer.
   const timelineId = id || (!roster.data ? lastPersonalBot : '')
-  const timeline = useRecentChat(token,room?'':timelineId,api)
+  const timeline = useRecentChat(chatCache,room?'':timelineId,api)
   const directory = useSWR<Directory>(
     settings || (!localUI && (panel === 'settings' || panel === 'new')) || panel === 'work' || timeline.data?.profile.agent ? ['bot-directory', token] : null,
     () => api('/directory'),
@@ -828,7 +838,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
     await Promise.all([updateTimeline(), updateRoster()])
   }, [updateTimeline, updateRoster])
   const screenAttachment=refs.length===1&&attachment?.upload_id?{name:attachment.name,upload_id:attachment.upload_id}:undefined
-  const voice=useBotVoice({bot:!room && roster.data?.paid ? id || '' : '',token,tr,api,input:composer,value:draft,microphone:prefs.microphone,
+  const voice=useBotVoice({bot:!room && roster.data?.paid ? id || '' : '',token,chatCache,tr,api,input:composer,value:draft,microphone:prefs.microphone,
     blocked:busy||reading||controlling,
     callBlocked:!!live||!!quote||!!draft||!!refs.length||!!owner||!['auto','direct'].includes(execution),
     selection:screenAttachment,consumed:fileId=>setRefs(items=>items.filter(x=>x.upload_id!==fileId)),
@@ -1577,7 +1587,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
           })}</span>
           <span className={s.mobile}>{icon(tr('Bot 名册', 'Bots'), <Menu />, () => menu(true))}</span>
           {warm?.map(key=>key!==id&&bots.some(x=>x.id===key&&!x.hidden)&&
-            <WarmChat key={key} token={token} id={key} api={api}/>)}
+            <WarmChat key={key} token={chatCache} id={key} api={api}/>)}
           {identity && (
             <button disabled={!b} className={s.identity} aria-label={tr('查看对话详情','View conversation details')}
               aria-expanded={!!detailTab} title={tr('查看对话详情','View conversation details')} onClick={detailButton}>
@@ -2080,7 +2090,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                   maxLength={execution==='cloud'?1207:undefined}
                   placeholder={steering&&redirect?tr('补充要求，在原会话继续…','Redirect in this session…'):steering&&last?.action.interactive?tr('补充表单要求，先预览…','Preview form edits…'):steering&&reviewingResult?tr('补充要求，Bot 将在结果返回后处理…','Update how Bot handles the result…'):
                     controlling||steering?tr('补充当前任务…','Update current task…'):execution==='cloud'?tr('只读公开网页 · https://','Public pages only · https://'):b ? tr('发消息给 ', 'Message ') + b.name : tr('发消息给 WTT Bot','Message WTT Bot')}
-                  value={sending?.bot===id?'':draftText}
+                  value={sending&&sending.bot===id?'':draftText}
                   readOnly={voice.dictating}
                   disabled={!canType}
                   onChange={(e) => {write(prefix+e.target.value)}}
@@ -2258,7 +2268,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
         {panelTabs('computer')}
         <section className={s.live}>
           <LiveBrowser key={runtime+(key||'')} id={runtime} tr={tr} api={api}
-            refresh={async()=>{await Promise.all([mutate(['bot',token,runtime]),updateRoster()])}}
+            refresh={async()=>{await Promise.all([mutate(['bot',chatCache,runtime]),updateRoster()])}}
             busy={id===runtime && live} address={address} last={id===runtime?last:undefined}
             launch={launch} teaching={teaching&&runtime===id} onTaught={()=>{void skills.mutate();open('skills')}}
             onFailure={message=>{if(launch?.checkpoint)void api('/'+launch.bot+'/runs/'+launch.checkpoint+'/cancel','POST').catch(()=>{})

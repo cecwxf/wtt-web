@@ -207,6 +207,8 @@ export type DesktopSignInResult = { ok: boolean; userId?: string; errorCode?:
 };
 
 export interface WttDesktopBridge {
+  renewBotSession?:(user:string,session:string,rejected:boolean)=>Promise<import('next-auth').Session|undefined>
+  onBotSession?:(receive:(session:import('next-auth').Session)=>void)=>()=>void
   botVault?:(lang:string)=>Promise<void>
   botUpdate?:(op:'auto'|'check'|'install',token:string)=>Promise<string>
   botReady?:()=>void
@@ -329,7 +331,7 @@ declare global {
   interface Window {
     wttDesktop?: WttDesktopBridge;
     wttBotWindow?: {open:(id:string)=>Promise<void>; selectBot?:(id:string)=>Promise<void>} &
-      Partial<Pick<WttDesktopBridge,'botVault'|'botUpdate'|'botReady'|'onBotUpdate'|'botRegion'|'botPreferences'|'botRules'|'onBotPreferences'|'openBotWindow'|'synthesizeSpeech'|'botDevice'|'sshCommands'|'localDsh'|'revokeBotAccess'|
+      Partial<Pick<WttDesktopBridge,'renewBotSession'|'onBotSession'|'botVault'|'botUpdate'|'botReady'|'onBotUpdate'|'botRegion'|'botPreferences'|'botRules'|'onBotPreferences'|'openBotWindow'|'synthesizeSpeech'|'botDevice'|'sshCommands'|'localDsh'|'revokeBotAccess'|
         'botAdapters'|'botMcp'|'botRemote'|'sendBotFull'|'sendBotDispatch'|'primaryDispatch'|'recoverBotTask'|'onBotAccess'|'stopBotTool'|'reviewBotTool'|'liveBrowser'|'platform'|
         'dynamicTools'|'desktopReview'|'unifiedDsh'|'computer'|'resident'|'computerLoop'|'localVision'|'sceneVision'|'deepSeekVision'|'visualGestures'|'canvasBoard'|'diagramEditor'|'goalPlanner'|'visualWorkspace'>>
   }

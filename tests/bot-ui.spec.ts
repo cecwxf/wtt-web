@@ -124,6 +124,51 @@ for(const [label,filename,pattern] of [
   expect(sends).toBe(0)
 })
 
+test('Bot rotates an expired child in place, preserving drafts and retrying only authentication failures',async({page})=>{
+  await prepare(page,false)
+  const session={userId:'alice',user:{name:'Alice'},mobileWebSessionId:'first',accessToken:'first',
+    accessTokenExpiresAt:Date.now()+3600000,expires:'2099-01-01'}
+  await page.route('**/api/auth/session',r=>r.fulfill({json:session}))
+  await page.addInitScript(session=>{
+    let notify:((arg:unknown)=>void)|undefined
+    let renewals=0
+    const next={...session,mobileWebSessionId:'second',accessToken:'second',accessTokenExpiresAt:Date.now()+7200000}
+    Object.defineProperty(window,'wttDesktop',{value:{isDesktop:true,
+      onBotSession:(cb:typeof notify)=>{notify=cb;return()=>{notify=undefined}},
+      renewBotSession:async(user:string,id:string,rejected:boolean)=>{
+        if(user!=='alice'||id!=='first'||!rejected)throw Error('unexpected renewal')
+        document.body.dataset.renewals=String(++renewals)
+        notify?.(next)
+        return next
+      },
+    }})
+  },session)
+  let release!:()=>void
+  const gate=new Promise<void>(resolve=>{release=resolve})
+  const reads:string[]=[]
+  await page.route(recent,async r=>{
+    reads.push(r.request().headers().authorization)
+    if(reads.length>1)return r.fallback()
+    await gate
+    return r.fulfill({status:401,json:{detail:'Invalid or expired token'}})
+  })
+  let sends=0
+  await page.route('**/bot/'+bot+'/send',r=>{
+    sends++
+    return r.fulfill({status:401,json:{detail:'Connector needs authorization'}})
+  })
+  await page.goto('/bot')
+  const input=page.locator('[data-bot-input]:not([data-login-input])')
+  try{await input.fill('Keep draft through renewal')}finally{release()}
+  await expect(page.locator('[data-bot-stream]')).toContainText('The desktop build passed')
+  await expect(input).toHaveValue('Keep draft through renewal')
+  expect(reads).toEqual(['Bearer first','Bearer second'])
+  await page.locator('[data-bot-send]').click()
+  await expect(page.getByText('Connector needs authorization')).toBeVisible()
+  expect(sends).toBe(1)
+  await expect(page.locator('body')).toHaveAttribute('data-renewals','1')
+})
+
 test('switching Bots joins the pending preview without marking other chats read',async({page})=>{
   const nova='62180507-270e-4055-a19b-a33993d0628a'
   await page.setViewportSize({width:1250,height:840})
