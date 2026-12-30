@@ -909,7 +909,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
     let timer: ReturnType<typeof setTimeout>
     async function poll() {
       if (disposed) return
-      if (!document.hidden) {
+      if (!document.hidden || standalone) {
         try {
           const run = await api<Run>(root + '/runs/' + lastId)
           if (disposed) return
@@ -925,7 +925,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
           if (!disposed) fail(e)
         }
       }
-      if (!disposed) timer = setTimeout(poll, sleeping ? 30000 : document.hidden ? 5000 :
+      if (!disposed) timer = setTimeout(poll, sleeping ? 30000 : document.hidden ? 10000 :
         last?.action.remote_state==='streaming'?800:lastStatus === 'waiting' ? 2600 : 800)
     }
     timer = setTimeout(poll, 600)
@@ -933,7 +933,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
       disposed = true
       clearTimeout(timer)
     }
-  }, [root, lastId, lastStatus, live, api, fail, refresh, updateTimeline,sleeping,autoRun,last?.action.remote_state,awaitingReceipt])
+  }, [root, lastId, lastStatus, live, api, fail, refresh, updateTimeline,sleeping,autoRun,last?.action.remote_state,awaitingReceipt,standalone])
   function open(next: Panel, run?: Run) {
     if(next!=='apps'){setReconnect(undefined);setAppPicker(undefined)}
     teach(false);setProposal(undefined)
