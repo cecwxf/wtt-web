@@ -372,6 +372,38 @@ test('Named GitHub queries use direct account search; explicit sandbox stays loc
   }
 })
 
+test('app failure offers reconnect, not another approval; continue reuses only that app',async({page})=>{
+  await prepare(page,false)
+  const app='mcp-588888888888888888'
+  await page.route('**/bot/connectors',r=>r.fulfill({json:{
+    installed:[{id:app,title:'Cloudflare',connected:true}],directory:{},oauth:[]
+  }}))
+  await page.route('**/bot/'+bot,r=>r.fulfill({json:{
+    profile:{id:bot,name:'Atlas',avatar:0,updated:stamp},more:false,routines:[],
+    runs:[{id:'a',prompt:'@'+app+' billing',answer:'connector_billing',status:'failed',
+      steps:[{name:'connected_app'},{name:'connector_read'}],created:stamp,updated:stamp,
+      action:{kind:'connector',app,text:'raw code'},artifact:{},tokens:0}]
+  }}))
+  await page.route('**/bot/*/send',r=>r.fulfill({json:{}}))
+  await page.goto('/bot')
+  await expect(page.locator('article').getByText('Reconnect',{exact:true})).toBeVisible()
+  await expect(page.locator('article')).not.toContainText('raw code')
+  const input=page.locator('[data-bot-input]')
+  const chip=page.getByRole('button',{name:'Remove Cloudflare'})
+  await input.fill('继续')
+  await expect(chip).toBeVisible()
+  await input.fill('继续操作本机')
+  await expect(chip).toHaveCount(0)
+  await input.fill('继续')
+  const sent=page.waitForRequest(r=>r.url().endsWith('/send'))
+  await page.locator('[data-bot-send]').click()
+  expect((await sent).postDataJSON()).toMatchObject({prompt:'@'+app+' 继续',mode:'direct'})
+  await input.fill('继续')
+  await chip.click()
+  await expect(chip).toHaveCount(0)
+  await expect(input).toHaveValue('继续')
+})
+
 test('Chat resolves Microsoft Learn before the shorter Microsoft enterprise alias',async({page})=>{
   await prepare(page,false)
   await page.setViewportSize({width:940,height:720})

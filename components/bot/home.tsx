@@ -197,6 +197,14 @@ function MissionProgress({run,tr}:{run:Run;tr:Tr}){
 }
 
 function remoteTurn(run:Run){return run.steps.some(s=>s.remote_ssh)}
+function continuedApp(previous:Run|undefined,text:string){
+  if(!previous||!['done','failed'].includes(previous.status)||!previous.steps.some(s=>s.name==='connected_app'))return
+  if(!/^(?:请?继续(?:查询|查一下|查|上次的查询)?|再查一次|刚才的结果呢|continue|try again|check again)[。.!！?？]*$/i.test(text.trim()))return
+  const prompt=previous.prompt.trimStart()
+  const tag=APP_MENTION.exec(prompt)
+  if(!tag||APP_MENTION.test(prompt.slice(tag[0].length).trimStart()))return
+  return tag[1]
+}
 function stepLabel(run:Run,key:string,labels:Record<string,string>){
   const names:Record<string,string>={desktop:'ssh',desktop_running:'remote_running',desktop_result:'remote_result',local_agent:'remote_agent',desktop_tool:'remote_shell'}
   return labels[remoteTurn(run)?names[key]||key:key]||key
@@ -686,7 +694,12 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
   const portable=!localUI && mode==='auto' && !needsDevice && !refs.length && !quote && !longText && !draft.trimStart().startsWith('/') &&
     /^(?:请)?(?:用\s*(?:bash|shell|node|jq|awk)\b|运行脚本|执行脚本|运行命令|执行命令|(?:run|execute)\s+(?:a\s+)?(?:bash|shell|node|script)\b)/i.test(draft.trimStart()) &&
     !/(?:\/[\w.-]+\/|https?:|密码|密钥|\b(?:token|key|password|secret)\b)/i.test(draft)
-  const appTurn=APP_MENTION.test(draft.trimStart())
+  const [dismissedApp,setDismissedApp]=useState<string>()
+  const previous=info?.runs.at(-1)
+  const followApp=!room&&!quote&&!refs.length&&!notify&&!controlling&&!query&&['auto','direct'].includes(mode)&&previous?.id!==dismissedApp
+    ?continuedApp(previous,draft):undefined
+  const outgoing=followApp?'@'+followApp+' '+draft:draft
+  const appTurn=APP_MENTION.test(outgoing.trimStart())
   const configured=localUI&&mode==='auto'&&!appTurn
   const dispatch=useDispatch('team',id,members,token||'',tr,mode==='team'&&!room)
   const steer=useSteer(api)
@@ -795,7 +808,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
     window.addEventListener('online',check)
     return ()=>{disposed=true;clearTimeout(first);clearInterval(timer);clearTimeout(retry);window.removeEventListener('online',check)}
   },[standalone,token])
-  const selectedApps:string[]=[]
+  const selectedApps:string[]=followApp?[followApp]:[]
   let draftText=draft
   while(APP_MENTION.test(draftText)){
     const m=APP_MENTION.exec(draftText)!
@@ -1187,7 +1200,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
     const requestId=crypto.randomUUID()
     const echo=()=>{
       latest()
-      setSending({bot:id,request:requestId,prompt:draft,files:refs.map(f=>f.name)})
+      setSending({bot:id,request:requestId,prompt:outgoing,files:refs.map(f=>f.name)})
     }
     if(request){
       if(!request.connect)echo()
@@ -1284,10 +1297,10 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
         ...(cli?{local_adapter:cli}:{}),
         ...(ssh?{remote_id:computer.remote!.id}:{}),
         ...(desktop?{desktop,platform:getBotBridge()?.platform,ssh_commands:getBotBridge()?.sshCommands}:{}),
-        prompt: draft,
+        prompt: outgoing,
         reply_to:quote?.id,
         reply_side:quote?.side,
-        mode: configured&&execution==='auto'&&!goal&&!autoTeam&&!draft.trimStart().startsWith('/')?'direct':
+        mode: followApp||configured&&execution==='auto'&&!goal&&!autoTeam&&!draft.trimStart().startsWith('/')?'direct':
           portable && bridge?.localDsh && !desktop ? 'sandbox' : execution,
         ...(execution==='agent' && agent?.adapter==='codex' && !b.workspace && agentModel.trim()
           ? {agent_model:agentModel.trim()} : {}),
@@ -1813,7 +1826,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                       <button className={s.taskLink} onClick={() => workspace(r)}>
                         <Laptop size={15}/>{r.action.target?.name || r.action.team?.name} · {tr('打开任务', 'Open task')}<ChevronRight size={14}/>
                       </button>
-                    ) : r.action.kind && r.status !== 'cancelled' && (
+                    ) : r.action.kind && r.status !== 'cancelled' && (r.action.kind!=='connector'||r.status==='approval') && (
                       <div className={s.action}>
                         <b>
                           {stepLabel(r,r.action.kind,labels)} {r.action.target?.name} {r.action.target?.project}{' '}
@@ -2022,7 +2035,11 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
               </div>}
               {!!selectedApps.length&&<div className={s.refList}>{selectedApps.map((key,i)=>
                 <button type="button" key={key+i} disabled={busy} aria-label={tr('移除 ','Remove ')+appName(key)}
-                  onClick={()=>{write(selectedApps.filter((_,j)=>i!==j).map(x=>'@'+x+' ').join('')+draftText);composer.current?.focus()}}>
+                  onClick={()=>{
+                    if(followApp)setDismissedApp(previous?.id)
+                    else write(selectedApps.filter((_,j)=>i!==j).map(x=>'@'+x+' ').join('')+draftText)
+                    composer.current?.focus()
+                  }}>
                   <span>@{appName(key)}</span><X size={13}/></button>)}</div>}
               {mention!==undefined&&!controlling&&!busy&&<AppCatalog api={api} tr={tr} token={token} use={attachApp}
                 mention={mention} manage={()=>open('apps')}/>}
