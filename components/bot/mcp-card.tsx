@@ -18,6 +18,7 @@ function documentFor(card:Card){
 
 export function McpCard({api,tr,path,token,compose,initiallyOpen=false}:{api:Api;tr:Tr;path:string;token:string;compose:(text:string)=>void;initiallyOpen?:boolean}){
   const [visible,show]=useState(initiallyOpen)
+  useEffect(()=>{if(initiallyOpen)show(true)},[initiallyOpen])
   const {data,error,mutate}=useSWR<Card>(visible?['mcp-card',path,token]:null,()=>api(path),{
     revalidateOnFocus:false,revalidateOnReconnect:false,shouldRetryOnError:false})
   const ref=useRef<HTMLIFrameElement>(null)

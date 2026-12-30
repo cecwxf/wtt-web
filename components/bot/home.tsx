@@ -1139,8 +1139,8 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
     if (!draftText.trim() || live || busy || !b || (goal && (!group || attachment)) || (execution === 'agent' && attachment)) return
     if(execution==='cloud' && (attachment || !draft.includes('https://')))return warn(tr('请输入公开 HTTPS 网址，不要添加附件','Include a public HTTPS URL without attachments'))
     const requestId=crypto.randomUUID()
-    setCardTurn({request:requestId,after:0})
     if(launch?.bot===id) return
+    setCardTurn({request:requestId,after:0})
     latest()
     setSending({bot:id,request:requestId,prompt:draft,files:refs.map(f=>f.name)})
     await act(async () => {
@@ -1196,7 +1196,12 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
       }else if(sandbox&&cli){
         await api(root+'/cloud-agent','POST',{adapter:cli,prompt:draft,request_id:body.request_id})
       }else if(!appTurn && (!ask || bridge?.localDsh) && desktop && bridge?.sendBotFull && !draft.trimStart().startsWith('/')){
-        await bridge.sendBotFull(id,token,body)
+        // The native host issues its own request ID and returns the server run ID.
+        const runId=await bridge.sendBotFull(id,token,body)
+        if(runId&&currentChat.current===id){
+          setCardTurn({id:runId,after:0})
+          setSending(prev=>prev?.request===requestId?{...prev,request:runId}:prev)
+        }
       }else await api(root + '/send','POST',body)
       drafts.current.delete(id)
       if(currentChat.current!==id)return
@@ -1790,7 +1795,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                 </div>
               </article>
             ))}
-          {sending&&sending.bot===id&&!runs.some(r=>r.request_id===sending.request)&&
+          {sending&&sending.bot===id&&!runs.some(r=>r.request_id===sending.request||r.id===sending.request)&&
             <article data-state="sending" aria-busy="true">
               <div className={s.question}>{sending.files.map(name=><small key={name}>{name}</small>)}
                 {displayPrompt(sending.prompt)}<small role="status">{tr('发送中…','Sending…')}</small>
