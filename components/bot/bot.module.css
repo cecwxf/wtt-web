@@ -4,6 +4,7 @@
 
 .typography {
   --bot-sans: 'Inter Variable', 'Noto Sans SC Variable', system-ui, sans-serif;
+  --bot-mono: var(--font-geist-mono, ui-monospace), 'Noto Sans SC Variable', monospace;
   font: 425 15px/1.5 var(--bot-sans);
   letter-spacing: 0;
   -webkit-font-smoothing: antialiased;
@@ -104,6 +105,7 @@
   -webkit-tap-highlight-color: transparent;
 }
 .app :is(button,input,select,textarea) { font-family:inherit; }
+.app :is(pre,code,kbd,samp) { font-family:var(--bot-mono); }
 .app :is(nav,[role=log],section,aside) { scrollbar-gutter:stable; }
 .app ::-webkit-scrollbar { width:8px;height:8px; }
 .app ::-webkit-scrollbar-thumb {
@@ -799,7 +801,7 @@
 }
 .markdown code,
 .markdown pre {
-  font-family: var(--font-geist-mono), 'Noto Sans SC Variable', ui-monospace, monospace;
+  font-family: var(--bot-mono);
   background: var(--bubble);
   border-radius: 6px;
   font-size: 13px;
@@ -1144,7 +1146,7 @@
 .viewer::backdrop {background:#000a}
 .viewer>div {margin-bottom:9px}
 .viewer img,.viewer video {max-height:80dvh;max-width:100%;object-fit:contain}
-.viewer .documentPreview,.viewer .textPreview {display:block;width:min(76ch,83vw);max-height:76dvh;overflow:auto}
+.viewer .documentPreview,.viewer .textPreview {display:block;width:min(684px,83vw);max-height:76dvh;overflow:auto}
 .viewer .textPreview {white-space:pre-wrap;overflow-wrap:anywhere;margin:12px 0 0}
 .previewAttachment {display:flex;align-items:center;gap:8px;min-width:0;max-width:100%;padding:7px;
   background:var(--field);border:1px solid var(--line);border-radius:6px;text-align:left}

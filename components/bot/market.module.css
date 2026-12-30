@@ -29,7 +29,7 @@
 .detail label,.account{display:grid;gap:8px}
 .detail input,.detail select{padding:9px 12px;border:1px solid var(--line);background:var(--bg);border-radius:8px;width:100%;min-width:0}
 .detail button{justify-content:center;min-height:38px}
-.detail textarea{resize:vertical;min-height:75px;background:var(--bg);border:1px solid var(--line);padding:9px;border-radius:8px;color:var(--ink);font:13px/1.5 monospace}
+.detail textarea{resize:vertical;min-height:75px;background:var(--bg);border:1px solid var(--line);padding:9px;border-radius:8px;color:var(--ink);font:13px/1.5 var(--bot-mono)}
 .detail label.enabled{display:flex;align-items:center}
 .detail .enabled input{width:auto;accent-color:var(--ink)}
 .detail button[aria-pressed=true]{background:var(--hover)}
