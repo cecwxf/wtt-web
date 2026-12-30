@@ -14,6 +14,7 @@ export default function BotWelcome({tr,loading}:{tr:Tr;loading:boolean}){
   const [phase,setPhase]=useState<string>()
   const [saved,setSaved]=useState(false)
   const [reopen,setReopen]=useState(false)
+  const [restoreFailures,setRestoreFailures]=useState(0)
   const [error,setError]=useState<DesktopSignInResult['errorCode']>()
   const running=useRef(false)
   const cancelled=useRef(false)
@@ -28,7 +29,7 @@ export default function BotWelcome({tr,loading}:{tr:Tr;loading:boolean}){
       return
     }
     running.current=true
-    clearDraft?.('')
+    if(!restore){clearDraft?.('');setRestoreFailures(0)}
     cancelled.current=false
     setPending(true)
     setPhase(restore?'restoring':auth.reopen?'starting':'browser')
@@ -36,7 +37,8 @@ export default function BotWelcome({tr,loading}:{tr:Tr;loading:boolean}){
     try{
       const result=restore?await auth.restore():await auth.login('wtt')
       if(!result.ok&&!cancelled.current&&result.errorCode!=='cancelled'){
-        clearDraft?.('')
+        if(restore&&result.errorCode==='network')setRestoreFailures(n=>n+1)
+        else clearDraft?.('')
         setError(result.errorCode ?? 'failed')
         if(result.errorCode==='session_expired')setSaved(false)
         else void auth.status().then(state=>setSaved(state.hasSavedAccount)).catch(()=>{})
@@ -60,6 +62,13 @@ export default function BotWelcome({tr,loading}:{tr:Tr;loading:boolean}){
     }).catch(()=>{})
     return ()=>{active=false}
   },[loading,login])
+  useEffect(()=>{
+    if(loading||pending||!saved||!reopen||!restoreFailures||error!=='network')return
+    const retry=()=>{if(navigator.onLine&&!cancelled.current)void login(true)}
+    window.addEventListener('online',retry)
+    const timer=setTimeout(retry,Math.min(300000,5000*2**(restoreFailures-1)))
+    return ()=>{clearTimeout(timer);window.removeEventListener('online',retry)}
+  },[loading,pending,saved,reopen,restoreFailures,error,login])
   useEffect(()=>{
     const auth=getDesktopBridge()?.auth
     if(!pending||!auth?.reopen)return

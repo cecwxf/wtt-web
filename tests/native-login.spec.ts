@@ -22,6 +22,30 @@ test('Bot restores the saved desktop session without opening the browser', async
   await expect(page.getByRole('button', { name: /restoring your session|正在恢复会话/i })).toBeDisabled()
 })
 
+for (const errorCode of ['network','session_expired']) {
+  test('saved desktop session on reconnect: '+errorCode, async ({page})=>{
+    await page.route('**/api/auth/session',route=>route.fulfill({json:{}}))
+    await page.addInitScript(code=>{
+      let restores=0
+      Object.defineProperty(window,'wttDesktop',{value:{isDesktop:true,auth:{
+        status:async()=>({hasSavedAccount:true,pending:false}),
+        reopen:async()=>{},
+        login:async()=>{ document.body.dataset.browser='opened' },
+        restore:async()=>{
+          document.body.dataset.restores=String(++restores)
+          if(restores===1)return {ok:false,errorCode:code}
+          return new Promise(()=>{})
+        },
+      }}})
+    },errorCode)
+    await page.goto('/bot')
+    await expect(page.locator('main [role=alert]')).toBeVisible()
+    await page.evaluate(()=>{for(let i=0;i<2;i++)window.dispatchEvent(new Event('online'))})
+    await expect(page.locator('body')).toHaveAttribute('data-restores',errorCode==='network'?'2':'1')
+    await expect(page.locator('body')).not.toHaveAttribute('data-browser','opened')
+  })
+}
+
 test('Bot can reopen the browser without replacing an in-flight request', async ({ page }) => {
   await page.route('**/api/auth/session', route => route.fulfill({ json: {} }))
   await page.addInitScript(() => {
