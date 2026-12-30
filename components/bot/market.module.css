@@ -50,6 +50,8 @@
 .card iframe{width:100%;border:0;display:block;background:white}
 .card pre{max-height:140px;white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto}
 .card>div{padding:12px}
+.card>details{padding:8px 12px;font-size:13px}
+.card>details>summary{cursor:pointer}
 .detail p{color:#c34d42}
 .health{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding-block:4px}
 .health button{display:flex;align-items:center;gap:6px;background:var(--side);padding:7px 10px;border-radius:6px;font-size:13px}

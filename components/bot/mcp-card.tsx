@@ -23,6 +23,7 @@ export function McpCard({api,tr,path,token,compose,initiallyOpen=false}:{api:Api
   const ref=useRef<HTMLIFrameElement>(null)
   const [height,resize]=useState(360),[large,expand]=useState(false)
   const [pending,ask]=useState<Pending>(),[busy,wait]=useState(false)
+  const [context,setContext]=useState('')
   const doc=useMemo(()=>data?documentFor(data):'',[data])
   const [ready,start]=useState(false)
   const lock=useRef(false)
@@ -49,14 +50,20 @@ export function McpCard({api,tr,path,token,compose,initiallyOpen=false}:{api:Api
       }else if(method==='tools/list')respond({tools:data.tools})
       else if(method==='ping')respond({})
       else if(typeof id==='number'||typeof id==='string'){
-        if(lock.current)return reject()
+        if(lock.current&&method!=='ui/update-model-context')return reject()
         let name='',value=''
         if(method==='tools/call'&&data.tools.some(t=>t.name===params.name)){
           name=params.name
           try{value=JSON.stringify(params.arguments||{},null,2)}catch{return reject()}
         }else if(method==='ui/message'||method==='ui/update-model-context'){
           if(!Array.isArray(params.content))return reject()
-          value=params.content.filter((p:{type:string})=>p?.type==='text').map((p:{text:string})=>p.text).join('\n')
+          value=params.content.filter((p:{type:string;text?:unknown})=>p?.type==='text'&&typeof p.text==='string').map((p:{text:string})=>p.text).join('\n')
+          // Context updates are local snapshots, not a command to send a message.
+          if(method==='ui/update-model-context'){
+            if(value.length>32000)return reject()
+            setContext(value)
+            return respond({})
+          }
         }else if(method==='ui/open-link'){
           try{
             const url=new URL(params.url)
@@ -90,7 +97,7 @@ export function McpCard({api,tr,path,token,compose,initiallyOpen=false}:{api:Api
     finally{wait(false);ask(undefined);lock.current=false}
   }
   return <div className={s.card} data-large={large}>
-    <button type="button" disabled={busy} onClick={()=>{show(!visible);expand(false);start(false);ask(undefined);lock.current=false}}>
+    <button type="button" disabled={busy} onClick={()=>{show(!visible);expand(false);start(false);ask(undefined);setContext('');lock.current=false}}>
       <PanelsTopLeft size={16}/>{visible?tr('收起应用','Close app'):tr('打开交互卡片','Open interactive card')} {data?.title}
     </button>
     {visible&&error&&<button type="button" onClick={()=>mutate()}><RefreshCw size={14}/>{tr('无法加载，重试','Reload app')}</button>}
@@ -98,7 +105,9 @@ export function McpCard({api,tr,path,token,compose,initiallyOpen=false}:{api:Api
     {visible&&data&&<>
       <button type="button" aria-label={tr('切换大小','Resize')} onClick={()=>expand(!large)}>{large?<Minimize2 size={16}/>:<Maximize2 size={16}/>}</button>
       <iframe title={data.title} sandbox="allow-scripts" referrerPolicy="no-referrer" ref={ref} style={{height:large?'77vh':height}} srcDoc={doc}/>
-      {pending&&<div><b>{pending.name||pending.method}</b><pre>{pending.value}</pre>
+      {context&&<details><summary>{tr('应用数据','App data')}</summary><pre>{context}</pre>
+        <button type="button" onClick={()=>compose(context)}>{tr('加入草稿','Add to draft')}</button></details>}
+      {pending&&<div><b>{pending.name||(pending.method==='ui/open-link'?tr('外部链接','External link'):tr('应用消息','App message'))}</b><pre>{pending.value}</pre>
         <button type="button" disabled={busy} onClick={()=>decide(false)}>{tr('拒绝','Decline')}</button>
         <button type="button" disabled={busy} onClick={()=>decide(true)}>{pending.name?tr('批准调用','Approve call'):pending.method==='ui/open-link'?tr('打开链接','Open link'):tr('加入草稿','Add to draft')}</button></div>}
     </>}

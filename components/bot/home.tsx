@@ -1139,6 +1139,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
     if (!draftText.trim() || live || busy || !b || (goal && (!group || attachment)) || (execution === 'agent' && attachment)) return
     if(execution==='cloud' && (attachment || !draft.includes('https://')))return warn(tr('请输入公开 HTTPS 网址，不要添加附件','Include a public HTTPS URL without attachments'))
     const requestId=crypto.randomUUID()
+    setCardTurn({request:requestId,after:0})
     if(launch?.bot===id) return
     latest()
     setSending({bot:id,request:requestId,prompt:draft,files:refs.map(f=>f.name)})
@@ -1211,7 +1212,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
     setSending(undefined)
     composer.current?.focus()
   }
-  const [cardTurn,setCardTurn]=useState<{id:string;after:number}>()
+  const [cardTurn,setCardTurn]=useState<{id?:string;request?:string;after:number}>()
   useEffect(()=>setCardTurn(undefined),[id])
   function decision(run: Run, op: string) {
     if(op==='approve'&&run.action.kind==='desktop_tool'){
@@ -1662,7 +1663,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                         </>}
                       </div>)}
                     {r.steps.map((step,index)=>step.card&&<McpCard key={step.card} api={api} token={token} tr={tr}
-                      initiallyOpen={cardTurn?.id===r.id&&index>=cardTurn.after}
+                      initiallyOpen={!!cardTurn&&(cardTurn.id===r.id||!!cardTurn.request&&cardTurn.request===r.request_id)&&index>=cardTurn.after}
                       path={root+'/cards/'+step.card} compose={value=>{write(draft?draft+'\n'+value:value);composer.current?.focus()}}/>)}
                     {resumed.has(r.id) ? <small>{labels.dsh_checkpoint}</small> : r.status === 'failed' ? (
                       <div className={s.row}>
