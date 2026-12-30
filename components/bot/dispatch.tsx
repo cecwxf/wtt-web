@@ -45,7 +45,7 @@ export function useDispatch(kind:'room'|'team'|'primary',target:string,ids:strin
     if(prompt.length>8000||prompt.trimStart().startsWith('/'))
       throw Error(tr('请发送 8000 字以内的纯文本任务','Send plain text up to 8,000 characters'))
     try{
-      await bridge.sendBotDispatch(target,token,{prompt,request_id,kind,destinations:entries})
+      return await bridge.sendBotDispatch(target,token,{prompt,request_id,kind,destinations:entries})
     }catch(error){
       if(error instanceof Error&&/Desktop task unavailable: 409\b/.test(error.message))
         throw Error(tr('暂时无法匹配协作 Bot 或电脑。请检查任务状态和可用成员，草稿已保留。',

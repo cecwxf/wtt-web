@@ -1183,8 +1183,10 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
         attachment:localFiles[0],files:localFiles.slice(1),sources:refs.flatMap(x=>x.source?[x.source]:[]),
         group: goal ? group : '',
       }
+      // Dispatch can also become a local run with a native request ID.
+      let runId:string|undefined
       if(pool.on&&pool.entries.length){
-        await pool.send(draft,body.request_id)
+        runId=await pool.send(draft,body.request_id)
       }else if(match&&!bridge?.localDsh){
         const {members}=await api<{members:string[]}>(root+'/match-workers','POST',{
           prompt:draft,candidates:peers.map(x=>x.id)})
@@ -1192,19 +1194,18 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
           mode:'team',members,coordinated:true,
           backups:Object.fromEntries(peers.filter(p=>!members.includes(p.id)).map(p=>[p.id,members]))}:body)
       }else if(execution==='team'&&dispatch.on){
-        await dispatch.send(draft,body.request_id)
+        runId=await dispatch.send(draft,body.request_id)
       }else if(sandbox&&cli){
         await api(root+'/cloud-agent','POST',{adapter:cli,prompt:draft,request_id:body.request_id})
       }else if(!appTurn && (!ask || bridge?.localDsh) && desktop && bridge?.sendBotFull && !draft.trimStart().startsWith('/')){
-        // The native host issues its own request ID and returns the server run ID.
-        const runId=await bridge.sendBotFull(id,token,body)
-        if(runId&&currentChat.current===id){
-          setCardTurn({id:runId,after:0})
-          setSending(prev=>prev?.request===requestId?{...prev,request:runId}:prev)
-        }
+        runId=await bridge.sendBotFull(id,token,body)
       }else await api(root + '/send','POST',body)
       drafts.current.delete(id)
       if(currentChat.current!==id)return
+      if(runId){
+        setCardTurn({id:runId,after:0})
+        setSending(prev=>prev?.request===requestId?{...prev,request:runId!}:prev)
+      }
       clearQuote()
       if(localUI&&currentChat.current===id)setMode('auto')
       setAgentModel('')
