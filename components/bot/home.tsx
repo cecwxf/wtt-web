@@ -347,6 +347,14 @@ function WarmChat({token,id,api}:{token:string;id:string;api:Api}) {
 
 function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; standalone:boolean }) {
   const {prefs,update,dark}=usePreferences()
+  useEffect(()=>{
+    if(!standalone)return
+    // Pass the preference, not the resolved color, so system changes still work.
+    const sync=()=>{void getBotBridge()?.botPreferences?.('theme',prefs.theme).catch(()=>{})}
+    sync()
+    window.addEventListener('focus',sync)
+    return ()=>window.removeEventListener('focus',sync)
+  },[standalone,prefs.theme])
   const language=prefs.language==='system'?(navigator.language.startsWith('zh')?'zh':'en'):prefs.language
   const tr:Tr=useCallback((zh,en)=>language==='wtt'?inherited(zh,en):language==='en'?en:zh,[language,inherited])
   const [preferences,display]=useState<Section>()

@@ -202,6 +202,30 @@ test('switching Bots joins the pending preview without marking other chats read'
   expect(second).toBe(1)
 })
 
+test('standalone window follows the Bot theme and can return to the OS theme',async({page})=>{
+  await prepare(page,false)
+  await page.addInitScript(()=>{
+    localStorage.setItem('wtt.bot.preferences.v1',JSON.stringify({theme:'dark'}))
+    Object.assign(window,{wttBotWindow:{
+      botPreferences:async(key:string,value:string)=>{
+        if(key==='theme')document.body.dataset.windowTheme=value
+        return {}
+      },
+    }})
+  })
+  await page.emulateMedia({colorScheme:'light'})
+  await page.goto('/bot')
+  await expect(page.locator('body')).toHaveAttribute('data-window-theme','dark')
+  await expect(page.locator('[data-dark=true]').first()).toBeVisible()
+  await page.evaluate(()=>{
+    const key='wtt.bot.preferences.v1'
+    localStorage.setItem(key,JSON.stringify({theme:'system'}))
+    window.dispatchEvent(new StorageEvent('storage',{key}))
+  })
+  await expect(page.locator('body')).toHaveAttribute('data-window-theme','system')
+  await expect(page.locator('[data-dark=false]').first()).toBeVisible()
+})
+
 test('standalone composer separates destinations, agents and one-shot tools',async({page},info)=>{
   await page.setViewportSize({width:820,height:700})
   await prepare(page,true,'62180507-270e-4055-a19b-a33993d0628a')
