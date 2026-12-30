@@ -62,6 +62,10 @@ test('room composer grows without losing scroll position or keyboard access', as
   await expect(page.locator('dialog[open]')).toHaveCSS('animation-name','none')
   await page.keyboard.press('Escape')
   await expect(page.locator('dialog[open]')).toHaveCount(0)
+  await page.getByRole('button',{name:'Search',exact:true}).click()
+  await page.getByRole('searchbox').fill('Tasks')
+  await page.getByRole('option',{name:/Tasks.*Shortcut/}).click()
+  await expect(page.locator('aside[aria-label="Tasks"]')).toBeVisible()
 })
 
 test('chat stays pinned across reflow unless the reader scrolled up', async ({page})=>{

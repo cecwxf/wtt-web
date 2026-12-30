@@ -1482,6 +1482,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
           {label:browseTeams,open:()=>visitTeam()},
           ...(sharedBots.data||[]).map(x=>({label:x.name+' · '+audienceName(x,tr),open:()=>visitTeam(x.id)})),
           {label:headings.apps,open:()=>open('apps')},
+          {label:headings.tasks,open:()=>open('tasks')},
           {label:headings.routines,open:()=>open('routines')},
           {label:headings.settings,open:()=>open('settings')},
           {label:headings.new,open:()=>open('new')},
