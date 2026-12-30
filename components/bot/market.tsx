@@ -38,7 +38,8 @@ export function Marketplace({api,tr,token,pick,insert,template,mention,close,chi
     failed:tr('授权失败，请重试','Authorization failed. Try again.'),
     discovery_failed:tr('未能加载工具，请重新授权','Could not load tools. Reconnect to try again.')}
   const {data,error:unavailable,mutate}=useSWR<ConnectorDirectory>(['bot-connectors',token],()=>api('/connectors'),{
-    refreshInterval:rows=>link||!compact&&rows?.installed?.some(x=>x.authStatus==='waiting'||x.authStatus==='start')?4000:0,shouldRetryOnError:false})
+    refreshInterval:rows=>link||!compact&&rows?.installed?.some(x=>x.authStatus==='waiting'||x.authStatus==='start')
+      ?4000:!compact&&detail&&detail!=='custom'&&detail!=='local'&&!busy?15000:0,shouldRetryOnError:false})
   const skills=useSWR<{id:string;prompt:string}[]>(compact?null:['bot-skills',token],()=>api('/skills'))
   const directory=data?.directory||{},installed=data?.installed||[]
   const app=directory[detail],custom=detail==='custom'

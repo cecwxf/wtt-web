@@ -2,7 +2,7 @@
 
 import {useEffect,useRef,useState} from 'react'
 import {Captions,LoaderCircle,Pause,Play,Volume2} from 'lucide-react'
-import {getDesktopBridge} from '@/lib/desktop'
+import {getBotBridge,getDesktopBridge} from '@/lib/desktop'
 import {cleanSpeechText} from '@/lib/speech/runtime'
 import Markdown from './markdown'
 import type {Tr} from './model'
@@ -17,12 +17,14 @@ export function VoiceMemo({bot,token,text,tr,blocked=false}:{bot:string;token:st
   const [error,fail]=useState(false)
   const playback=useRef<HTMLAudioElement>()
   const utterance=useRef<SpeechSynthesisUtterance>()
+  const restartClause=useRef<()=>void>()
   const request=useRef<AbortController>()
   const url=useRef('')
   const startTimeout=useRef<number>()
   function stop(reset=true){
     request.current?.abort()
     request.current=undefined
+    restartClause.current=undefined
     window.clearTimeout(startTimeout.current)
     if(utterance.current){
       utterance.current.onend=null;utterance.current.onerror=null
@@ -56,12 +58,17 @@ export function VoiceMemo({bot,token,text,tr,blocked=false}:{bot:string;token:st
     if(state==='loading'||blocked)return
     if(state==='playing'){
       playback.current?.pause()
-      if(utterance.current)window.speechSynthesis.pause()
+      if(utterance.current&&restartClause.current){
+        // Speech Dispatcher may emit end or canceled instead of pause.
+        utterance.current=undefined
+        window.speechSynthesis.cancel()
+      }else if(utterance.current)window.speechSynthesis.pause()
       set('paused');return
     }
     if(state==='paused'){
       window.dispatchEvent(new CustomEvent(startEvent,{detail:playback}))
       try{
+        if(restartClause.current){set('loading');restartClause.current();return}
         if(playback.current)await playback.current.play()
         else if(utterance.current)window.speechSynthesis.resume()
         set('playing')
@@ -94,14 +101,23 @@ export function VoiceMemo({bot,token,text,tr,blocked=false}:{bot:string;token:st
       const synthesize=getDesktopBridge()?.synthesizeSpeech||window.wttBotWindow?.synthesizeSpeech
       if(chosen||lang==='zh-CN'||!synthesize){
         if(!window.speechSynthesis)throw Error()
-        const u=utterance.current=new SpeechSynthesisUtterance(words)
-        u.lang=lang
-        u.voice=chosen||null
-        startTimeout.current=window.setTimeout(()=>{stop();fail(true)},8000)
-        u.onstart=()=>{window.clearTimeout(startTimeout.current);if(utterance.current===u)set('playing')}
-        u.onend=()=>{if(utterance.current===u)stop()}
-        u.onerror=()=>{if(utterance.current===u){stop();fail(true)}}
-        window.speechSynthesis.speak(u)
+        const chunked=getBotBridge()?.platform==='linux'
+        const parts=chunked?words.match(new RegExp('.{1,48}(?:[，。；！？,;!?]|\\s|$)|.{1,48}','gu'))||[words]:[words]
+        const speak=(index:number)=>{
+          if(req.signal.aborted)return
+          if(index>=parts.length){stop();return}
+          const u=utterance.current=new SpeechSynthesisUtterance(parts[index])
+          u.lang=lang
+          u.voice=chosen||null
+          if(chunked)restartClause.current=()=>speak(index)
+          const failed=()=>{if(utterance.current===u){stop();fail(true)}}
+          startTimeout.current=window.setTimeout(failed,8000)
+          u.onstart=()=>{if(utterance.current===u){window.clearTimeout(startTimeout.current);set('playing')}}
+          u.onend=()=>{if(utterance.current===u){window.clearTimeout(startTimeout.current);speak(index+1)}}
+          u.onerror=failed
+          try{window.speechSynthesis.speak(u)}catch{failed()}
+        }
+        speak(0)
       }else{
         const chars=Array.from(words)
         const next=async(offset:number)=>{

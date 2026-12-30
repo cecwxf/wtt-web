@@ -1390,6 +1390,18 @@ label.mode:focus-within { outline: 2px solid var(--accent); }
   font-size: 13px;
   font-weight: 500;
 }
+.form select,.form input:not([type=checkbox],[type=range]){height:38px;min-width:0;line-height:18px}
+.form select{
+  appearance:none;
+  background-image:linear-gradient(45deg,transparent 50%,var(--quiet) 50%),linear-gradient(135deg,var(--quiet) 50%,transparent 50%);
+  background-repeat:no-repeat;
+  background-size:5px 5px;
+  background-position:right 15px center,right 10px center;
+}
+.form .voiceSelect select{background-image:none}
+.form textarea{line-height:21px}
+.form textarea[rows="5"]{height:125px}
+.form .primary{min-height:38px;line-height:20px}
 .form input:not([type='checkbox']),
 .form textarea,
 .form select {
@@ -1397,13 +1409,14 @@ label.mode:focus-within { outline: 2px solid var(--accent); }
   width: 100%;
   border: 1px solid var(--line);
   border-radius: 8px;
-  background: var(--side);
+  background-color: var(--side);
   padding: 9px;
   margin: 6px 0 0;
   font-weight: 400;
   font-size: 14px;
   resize: vertical;
 }
+.form select{padding-inline-end:30px;resize:none}
 .form .row {
   justify-content: space-between;
 }
