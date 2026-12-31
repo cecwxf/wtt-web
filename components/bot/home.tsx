@@ -2291,7 +2291,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                   <span>@{appName(key)}</span><X size={13}/></button>)}</div>}
               {mention!==undefined&&!controlling&&!busy&&<AppCatalog api={api} tr={tr} token={token} use={attachApp}
                 mention={mention} manage={()=>open('apps')}/>}
-              {!!refs.length&&<div className={s.refList} onClickCapture={e=>{
+              {!!refs.length&&<div data-bot-attachments className={s.refList} onClickCapture={e=>{
                 if(bar&&e.target instanceof Element&&e.target.closest('button[data-window-card]')){aim(false);reveal()}
               }}>{refs.map((item,index)=>
                 <DraftAttachment key={item.upload_id||item.name} item={item} tr={tr} disabled={reading||busy}
