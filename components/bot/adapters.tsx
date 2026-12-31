@@ -12,16 +12,16 @@ export function isAdapter(value:string): value is Adapter {
   return Object.hasOwn(adapters,value)
 }
 
-const places=['local','cloud','remote'] as const
+const places=['local','auto','cloud','remote'] as const
 type Place=typeof places[number]
 type Agent=Adapter|'bot'
-type Selection={place:Place;agents:Record<Place,Agent>}
+type Selection={place:Place;agents:Record<Exclude<Place,'auto'>,Agent>}
 export function read(key:string):Selection{
   const def:Selection={place:'local',agents:{local:'bot',cloud:'bot',remote:'bot'}}
   try{
     const val=JSON.parse(localStorage.getItem(key)||'null')
     if(places.includes(val?.place))def.place=val.place
-    for(const p of places)if(isAdapter(val?.agents?.[p]))def.agents[p]=val.agents[p]
+    for(const p of places)if(p!=='auto'&&isAdapter(val?.agents?.[p]))def.agents[p]=val.agents[p]
   }catch{}
   return def
 }
@@ -30,7 +30,7 @@ export function useComputer(id:string,api:Api,enabled:boolean,tr:Tr){
   const [stored,set]=useState(()=>({key,value:read(key)}))
   const config=key===stored.key?stored.value:read(key)
   const place=config.place
-  const agent=config.agents[place]
+  const agent=place==='auto'?'bot':config.agents[place]
   useEffect(()=>{
     const sync=(e:StorageEvent)=>{if(e.key===key)set({key,value:read(key)})}
     window.addEventListener('storage',sync)
@@ -115,10 +115,10 @@ export function useComputer(id:string,api:Api,enabled:boolean,tr:Tr){
     offline:tr('远端离线，正在重连','Offline, reconnecting'),runtime:tr('远端运行环境不可用','Runtime unavailable'),
     authorization:tr('请检查 SSH 密钥和主机指纹','Check SSH key and host identity'),
   })[connection]
-  const detected=place==='local'?local:other
+  const detected=place==='local'||place==='auto'?local:other
   const available=detected.error?[]:detected.data||[]
   const missing=agent!=='bot'&&!available.includes(agent)
-  const names={local:tr('本机','Local'),cloud:tr('云端','Cloud'),remote:tr('远端','Remote')}
+  const names={local:tr('本机','Local'),auto:tr('自动','Auto'),cloud:tr('云端','Cloud'),remote:tr('远端','Remote')}
   return {place,agent,available,remote,local,names,missing,connection,connectionText,sshReady:!!bridge?.botRemote,
     busy:detected.isValidating||ssh.isValidating,opening,setupError,
     failed:!!(detected.error||ssh.error||setupError),
@@ -151,15 +151,15 @@ export function ExecutionSettings({tr,c,change,pick,files=false}:{tr:Tr;c:Return
   const refresh=tr('重新检测','Check again')
   return <div className={s.settings}>
     <div className={s.tabs}>{places.map((p,i)=>{
-      const Icon=[Laptop,Cloud,Server][i]
+      const Icon=[Laptop,Sparkles,Cloud,Server][i]
       return <button type="button" key={p} aria-pressed={c.place===p}
-        onClick={()=>{c.choose(p);change()}}><Icon size={15}/>{c.names[p]}</button>
+        onClick={()=>{c.choose(p);change();if(p==='auto')pick?.()}}><Icon size={15}/>{c.names[p]}</button>
     })}</div>
     {c.place==='remote'&&<button className={s.ssh} type="button" disabled={!c.sshReady||c.opening} onClick={()=>void c.setup()}>
       <RemoteDot c={c}/>
       {c.opening?tr('正在配置 SSH…','Configuring SSH…'):c.remote?c.remote.username+'@'+c.remote.host+':'+c.remote.port:c.sshReady?tr('配置 SSH 连接','Configure SSH'):tr('请先升级桌面版','Update the desktop app')}</button>}
     {c.place==='remote'&&c.setupError&&<small role="alert">{tr('未能打开 SSH 配置，请回到当前 Bot 窗口重试。','Could not open SSH settings. Focus this Bot window and try again.')}</small>}
-    {pick?<div className={s.agents}>
+    {c.place==='auto'?null:pick?<div className={s.agents}>
       <div>{tr('执行 Agent','Run with')}
         <button type="button" disabled={c.busy} aria-label={refresh} title={refresh} onClick={()=>void c.refresh()}><RotateCw size={14}/></button>
       </div>

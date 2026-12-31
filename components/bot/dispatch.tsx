@@ -9,6 +9,7 @@ import s from './bot.module.css'
 
 export function destination(d:{place?:string;agent?:string;online_desktop?:string},tr:Tr){
   if(!d.place)return ''
+  if(d.place==='auto')return tr('自动 · WTT Bot','Auto · WTT Bot')
   if(d.online_desktop)return (d.online_desktop==='darwin'?'Mac':d.online_desktop==='win32'?'Windows':'Linux')+' · WTT Bot'
   const place=d.place==='remote'?tr('远端','Remote'):d.place==='cloud'?tr('云端','Cloud'):tr('本机','Local')
   return place+' · '+(d.agent&&isAdapter(d.agent)?adapters[d.agent]:'WTT Bot')
@@ -31,7 +32,8 @@ export function useDispatch(kind:'room'|'team'|'primary',target:string,ids:strin
   },[on])
   const routes=on?ids.map(bot=>{
     const {place,agents}=read('wtt.bot.computers.'+bot)
-    return {bot,place,agent:agents[place]}
+    // A participant needs a concrete device, never the lead's routing policy.
+    return place==='auto'?{bot,place:'local',agent:'bot'}:{bot,place,agent:agents[place]}
   }):[]
   const remote=routes.filter(r=>r.place==='remote').map(r=>r.bot)
   const account=useBotRequest()

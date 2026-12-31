@@ -1,5 +1,6 @@
 .settings {display:grid;gap:12px;min-width:0;padding:12px 0;font-size:14px}
-.tabs {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;padding:3px;background:color-mix(in srgb,currentColor 6%,transparent);border-radius:8px}
+.tabs {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;padding:3px;background:color-mix(in srgb,currentColor 6%,transparent);border-radius:8px;container-type:inline-size;min-width:min(255px,100%)}
+@container (max-width: 305px) { .tabs button svg { display:none } }
 .settings button {display:flex;align-items:center;justify-content:center;gap:6px;color:inherit;cursor:pointer;background:transparent;border:none;min-height:34px;padding:4px 8px;border-radius:6px;font-size:13px}
 .settings button:disabled {cursor:default;opacity:.6}
 .tabs button[aria-pressed=true] {background:var(--background,Canvas);color:var(--foreground,CanvasText);box-shadow:0 1px 4px #0002}

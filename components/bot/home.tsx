@@ -591,9 +591,14 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
       try{
         const device=await bridge?.botDevice?.()
         if(stopped)return
-        if(device){await api('/devices/register','POST',{device,platform:bridge?.platform});return}
+        if(device){
+          const review=!!bridge?.reviewBotTool&&!!bridge?.localDsh
+          await api('/devices/register','POST',{device,platform:bridge?.platform,...(review?{review:true}:{})})
+          if(!stopped&&review)timer=setTimeout(()=>void register(),45000)
+          return
+        }
       }catch{/* Account binding can finish after the page becomes interactive. */}
-      if(!stopped&&attempt<6)timer=setTimeout(()=>void register(attempt+1),Math.min(8000,600*2**attempt))
+      if(!stopped)timer=setTimeout(()=>void register(Math.min(6,attempt+1)),attempt<6?Math.min(8000,600*2**attempt):45000)
     }
     const online=()=>void register()
     online()
@@ -769,7 +774,7 @@ const sharedBots=useSWR<Shared[]>(['shared',request],()=>api('/shared'),{refresh
   },[candidates,warm,standalone,room,live,b])
   const steering=(live||last?.status==='sleeping'&&!!last.action.cloud)&&!controlling
   const peers=bots.filter(x=>x.id!==id&&!x.hidden&&!active(x.status)&&!['deferred','sleeping'].includes(x.status||''))
-  const match=id===primary&&!room&&!live&&!controlling&&mode==='auto'&&execution==='auto'&&
+  const match=(!localUI||computer.place==='auto')&&id===primary&&!room&&!live&&!controlling&&mode==='auto'&&execution==='auto'&&
     !goal&&!appTurn&&!quote&&!refs.length&&!notify&&!!peers.length&&shouldMatch(draft)
   const pool=useDispatch('primary',id,peers.map(x=>x.id),token||'',tr,match&&localUI&&!!getBotBridge()?.primaryDispatch)
   const adapterStep=last?.steps.find(s=>['local_agent','cloud_agent'].includes(s.name)&&s.adapter)
@@ -984,7 +989,7 @@ const sharedBots=useSWR<Shared[]>(['shared',request],()=>api('/shared'),{refresh
   const recoveryTargets=bots.filter(b=>!b.hidden&&b.latest&&b.latest!==leadRun&&
     (active(b.status)||b.status==='failed'&&b.preview==='interrupted'))
     .map(b=>[b.id,b.latest,b.status].join(':')).sort().join(',')
-  const foreground=!room&&id&&computer.place==='local'&&lastId&&lastId!==leadRun&&
+  const foreground=!room&&id&&['local','auto'].includes(computer.place)&&lastId&&lastId!==leadRun&&
     (active(lastStatus)||last?.answer==='interrupted')?[id,lastId,lastStatus].join(':'):''
   useEffect(()=>{
     const bridge=getBotBridge()
@@ -994,7 +999,7 @@ const sharedBots=useSWR<Shared[]>(['shared',request],()=>api('/shared'),{refresh
     for(const entry of [foreground,...entries]){
       if(!entry)continue
       const [bot,run]=entry.split(':')
-      if(computerSettings('wtt.bot.computers.'+bot).place!=='local')continue
+      if(!['local','auto'].includes(computerSettings('wtt.bot.computers.'+bot).place))continue
       targets.set(bot,run)
     }
     if(!targets.size)return
@@ -1380,7 +1385,7 @@ const sharedBots=useSWR<Shared[]>(['shared',request],()=>api('/shared'),{refresh
         prompt: draft,
         reply_to:quote?.id,
         reply_side:quote?.side,
-        mode: configured&&execution==='auto'&&!goal&&!draft.trimStart().startsWith('/')?'direct':execution,
+        mode: configured&&computer.place!=='auto'&&execution==='auto'&&!goal&&!draft.trimStart().startsWith('/')?'direct':execution,
         ...(execution==='agent' && agent?.adapter==='codex' && !b.workspace && agentModel.trim()
           ? {agent_model:agentModel.trim()} : {}),
         members:execution==='team'?members:[],
