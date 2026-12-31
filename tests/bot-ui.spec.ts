@@ -130,10 +130,17 @@ test('a page pick stays local until Send and passes the link, not pixels',async(
   await expect(page.locator('dialog[open]')).toContainText('https://example.org/docs')
   await page.keyboard.press('Escape')
   expect(sends).toEqual([])
+  await page.locator('[data-bot-input]').evaluate(el=>{
+    const data=new DataTransfer()
+    data.setData('text/uri-list','https://example.org/info?token=private&page=5')
+    el.dispatchEvent(new DragEvent('drop',{dataTransfer:data,bubbles:true,cancelable:true}))
+  })
+  await expect(page.getByRole('button',{name:'Preview Link · example.org'})).toBeVisible()
   await page.locator('[data-bot-input]').fill('What is selected?')
   await page.locator('[data-bot-send]').click()
   await expect.poll(()=>sends.length).toBe(1)
   expect(sends[0]).toMatchObject({prompt:'What is selected?',attachment:{content:'Browser\nQA\nhttps://example.org/docs\nTest 8731'}})
+  expect(sends[0]).toMatchObject({files:[{content:'Link\nhttps://example.org/info?page=5'}]})
   expect(uploads).toEqual([])
 })
 

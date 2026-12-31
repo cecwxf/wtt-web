@@ -796,6 +796,28 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const pointFiles=useRef<File[]>()
   const currentChat=useRef('')
   currentChat.current=room?'':id||''
+  function addReference(context:{app:string;title?:string;url?:string;text?:string;icon?:string},autoVoice=false){
+    const {app,title,url,text,icon}=context
+    const content=[app,title,url,text].filter(Boolean).join('\n')
+    const name='Reference-'+Date.now()+'.txt'
+    const preview=new File([content],name,{type:'text/plain'})
+    if(!append([{name,content,preview,context:{app,title,url,icon}}]))return
+    if(autoVoice&&prefs.pointVoice&&!refs.length&&!draft&&!quote&&!live)pointFiles.current=[preview]
+    composer.current?.focus()
+  }
+  function dropReference(data:DataTransfer){
+    const link=data.getData('text/uri-list').split(/\r?\n/).find(s=>s&&!s.startsWith('#'))
+    if(!link||link.length>4096)return
+    try{
+      const url=new URL(link)
+      if(!/^https?:$/.test(url.protocol)||url.username||url.password)return
+      for(const key of Array.from(url.searchParams.keys())){
+        if(/token|auth|secret|key|pass|session|sig|credential|code|ticket|jwt|state/i.test(key))url.searchParams.delete(key)
+      }
+      url.hash=''
+      addReference({app:tr('链接','Link'),url:url.href})
+    }catch{return}
+  }
   async function point(global=false,quick?:AbortSignal){
     if(!canSelect)return warn(tr('请先打开空闲的 Bot 私聊','Open an idle Bot chat first'))
     setSelecting(true)
@@ -807,14 +829,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
       if(quick?.aborted||currentChat.current!==id)return
       if(pick?.context===null)return warn(tr('无法读取引用，可拖动截图','No reference available. Drag to capture instead.'))
       if(pick?.context){
-        const {app,title,url,text,icon}=pick.context
-        const content=[app,title,url,text].filter(Boolean).join('\n')
-        const name='Reference-'+Date.now()+'.txt'
-        const preview=new File([content],name,{type:'text/plain'})
-        if(!append([{name,content,preview,context:{app,title,url,icon}}]))return
-        if(prefs.pointVoice&&!refs.length&&!draft&&!quote&&!live)pointFiles.current=[preview]
-        composer.current?.focus()
-        return
+        return addReference(pick.context,true)
       }
       const images=quick?(pet?.referenceHere?pick?.images:await pet?.pointHere?.(lang)):bridge?.botRegions?await bridge.botRegions(lang,global,20-refs.length):
         [await bridge?.botRegion?.(lang,global)]
@@ -1745,9 +1760,18 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
         access={{ask,change:changeAccess}}
         back={() => { setRoom(''); open('groups'); void rooms.mutate() }} /> :
       <section className={s.chat} data-dropping={uploads.dragging}
-        onDragOver={e=>{if(e.dataTransfer.types.includes('Files')){e.preventDefault();uploads.drag(true)}}}
+        onDragOver={e=>{
+          if(e.dataTransfer.types.includes('Files')){e.preventDefault();uploads.drag(true)}
+          else if(e.dataTransfer.types.includes('text/uri-list'))e.preventDefault()
+        }}
         onDragLeave={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node|null))uploads.drag(false)}}
-        onDrop={e=>{if(e.dataTransfer.types.includes('Files')){e.preventDefault();void uploads.add(Array.from(e.dataTransfer.files))}}}>
+        onDrop={e=>{
+          if(e.dataTransfer.types.includes('Files')){e.preventDefault();void uploads.add(Array.from(e.dataTransfer.files))}
+          else if(e.dataTransfer.types.includes('text/uri-list')){
+            e.preventDefault()
+            if(!busy&&!reading&&!sending&&!voice.active&&!controlling)dropReference(e.dataTransfer)
+          }
+        }}>
         {companion?<CompanionBar {...companion} id={id} bots={bots} canPick={canSelect} pointing={pointing}
           point={()=>pointing?aim(false):void point()}
           locked={reading||busy||selecting&&!pointing||!!refs.length||!!owner||voice.active} choose={choose}
