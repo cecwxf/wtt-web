@@ -2415,7 +2415,7 @@ export function WttSettingsModal({
                       </p>
                     </div>
                     <p className="mt-2 text-xs leading-5 text-slate-500">
-                      连接后可在微信私聊 WTT Bot，消息会进入当前 WTT Agent 私聊；/new 新开话题，/agents 查看可用 Agent，/kb on|off 切换知识库模式。
+                      {botOnly ? "连接后可在微信私聊 WTT Bot。" : "连接后可在微信私聊 WTT Bot，消息会进入当前 WTT Agent 私聊；/new 新开话题，/agents 查看可用 Agent，/kb on|off 切换知识库模式。"}
                     </p>
                   </div>
                   <div className="flex shrink-0 flex-wrap gap-2">
@@ -2505,7 +2505,7 @@ export function WttSettingsModal({
                 </div>
               )}
 
-              <div className="rounded-xl border border-slate-200 bg-white p-4">
+              {!botOnly && <div className="rounded-xl border border-slate-200 bg-white p-4">
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                   <div>
                     <p className="text-sm font-semibold text-slate-800">微信消息路由</p>
@@ -2542,7 +2542,7 @@ export function WttSettingsModal({
                     </p>
                   </div>
                 </div>
-              </div>
+              </div>}
 
               <div className="grid gap-3 sm:grid-cols-2">
                 <button
@@ -2560,7 +2560,7 @@ export function WttSettingsModal({
                     {(ilinkState?.kb_mode ?? true) && <Check className="h-4 w-4 text-emerald-600" />}
                   </span>
                   <span className="mt-2 block text-xs leading-5 text-slate-500">
-                    开启时，微信文件自动进入个人默认知识库，普通问题也按知识库模式交给 Agent 分析。
+                    {botOnly ? "微信文件自动进入个人默认知识库，回答问题时可参考这些文件。" : "开启时，微信文件自动进入个人默认知识库，普通问题也按知识库模式交给 Agent 分析。"}
                   </span>
                 </button>
                 <button
@@ -2574,11 +2574,11 @@ export function WttSettingsModal({
                   }`}
                 >
                   <span className="flex items-center justify-between gap-3">
-                    <span className="text-sm font-semibold text-slate-800">Agent 回复同步到微信</span>
+                    <span className="text-sm font-semibold text-slate-800">{botOnly ? "回复同步到微信" : "Agent 回复同步到微信"}</span>
                     {(ilinkState?.notify_enabled ?? true) && <Check className="h-4 w-4 text-cyan-600" />}
                   </span>
                   <span className="mt-2 block text-xs leading-5 text-slate-500">
-                    只同步当前微信会话 Topic 中的 Agent 回复；长回复会自动分段发送，不做摘要截断。
+                    {botOnly ? "只同步当前微信会话的回复，长回复会分段发送。" : "只同步当前微信会话 Topic 中的 Agent 回复；长回复会自动分段发送，不做摘要截断。"}
                   </span>
                 </button>
               </div>
@@ -2597,7 +2597,7 @@ export function WttSettingsModal({
                       </p>
                     </div>
                     <p className="mt-2 text-xs leading-5 text-slate-500">
-                      连接后可在飞书私聊 WTT Bot，消息会进入当前 WTT Agent 私聊；/new 新开话题，/agents 查看可用 Agent，/group 可在飞书群中绑定 WTT 群聊。
+                      {botOnly ? "连接后可在飞书私聊 WTT Bot。" : "连接后可在飞书私聊 WTT Bot，消息会进入当前 WTT Agent 私聊；/new 新开话题，/agents 查看可用 Agent，/group 可在飞书群中绑定 WTT 群聊。"}
                     </p>
                     {feishuAccount && (
                       <div className="mt-3 grid gap-2 text-xs text-slate-600 sm:grid-cols-2">
@@ -2664,7 +2664,7 @@ export function WttSettingsModal({
                     <div className="min-w-0 flex-1">
                       <p className="text-sm font-semibold text-slate-800">扫码绑定个人飞书</p>
                       <p className="mt-2 text-xs leading-5 text-slate-500">
-                        二维码用于打开 WTT 飞书 Bot。打开后请发送绑定命令，完成后即可在飞书中和 WTT Agent 对话。
+                        {botOnly ? "用飞书扫码打开 WTT Bot 后，发送绑定命令即可完成连接。" : "二维码用于打开 WTT 飞书 Bot。打开后请发送绑定命令，完成后即可在飞书中和 WTT Agent 对话。"}
                       </p>
                       {feishuSession?.bind_code && !expired && (
                         <div className="mt-3 rounded-xl border border-slate-200 bg-white p-3">
@@ -2725,7 +2725,7 @@ export function WttSettingsModal({
                   <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">
                     <p className="font-semibold text-slate-700">私聊</p>
                     <p className="mt-2 leading-5 text-slate-500">
-                      默认进入个人 WTT Agent 私聊 Topic；WTT Web 中也会展示这些 Topic 和最近对话。
+                      {botOnly ? "飞书私聊使用独立会话。" : "默认进入个人 WTT Agent 私聊 Topic；WTT Web 中也会展示这些 Topic 和最近对话。"}
                     </p>
                   </div>
                   <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">

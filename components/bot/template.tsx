@@ -87,7 +87,7 @@ function Editor({initial, tr, incoming, published, api, bot, finish, current, ed
   return <fieldset className={s.form} disabled={busy}>
     <div className={s.detailProfile}><Face index={initial.avatar} size={38}/><strong>DeepSeek · {initial.model}</strong></div>
     <label>{tr('名字','Name')}<input maxLength={60} value={name} readOnly={readonly} onChange={e=>rename(e.target.value)}/></label>
-    <label>{tr('职责','Role')}<textarea rows={5} maxLength={2000} value={role} readOnly={readonly} onChange={e=>describe(e.target.value)}/></label>
+    <label>{tr('Bot 指令','Bot instructions')}<textarea rows={5} maxLength={2000} value={role} readOnly={readonly} onChange={e=>describe(e.target.value)}/></label>
     {!!initial.routines.length && <><small>{tr('例行任务 · 导入后暂停','Routines · imported paused')}</small>
       {options(initial.routines.map(r=>[r.time,r.zone,r.repeat,r.prompt].join(' · ')),'r')}</>}
     {!!initial.skills.length && <><small>{tr('账号常用指令 · 最多 10 条','Account skills · up to 10')}</small>{options(initial.skills,'s')}</>}

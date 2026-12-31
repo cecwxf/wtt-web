@@ -17,7 +17,8 @@ import {AppCatalog} from './apps'
 import {McpCard} from './mcp-card'
 import {Marketplace} from './market'
 import {TeamBrowser,TeamReview,type BrowserState,type Operation} from './team-work'
-import type {Api,Profile,Summary,Tr} from './model'
+import type {Api,Profile,Summary,Tr,Agent} from './model'
+import {executionLabel} from './adapters'
 import {audienceName,type Audience} from './model'
 import {accents,sendsMessage,type Preferences} from './preferences'
 import {ActionMenu} from './navigation'
@@ -29,6 +30,7 @@ const Terminal=dynamic(()=>import('@/components/ui/agent-terminal-modal').then(m
 export type Section='general'|'account'|'usage'|'bot'|'devices'|'permissions'|'vault'|'invite'|'shared'
 type Panel='settings'|'new'|'apps'|'memories'|'routines'|'skills'|'template'|'computer'|'hosts'|'tasks'
 type Props={
+  standalone?:boolean
   visitTeam:(key?:string)=>void; teamDisabled:boolean; inviteTopic:string
   start:Section; tr:Tr; prefs:Preferences; update:(v:Partial<Preferences>)=>void
   api:Api; token:string; user:string; email?:string|null; paid:boolean; bots:Summary[]; bot?:Profile
@@ -102,18 +104,28 @@ function Connections({api,tr,token,panel,account}:Props){
 }
 
 type Target={id:string;name:string}
-function Invitations({tr,api,token,bot,panel,inviteTopic}:Props){
+function Invitations({tr,api,token,bot,panel,inviteTopic,standalone}:Props){
+  function identities(items:Agent[]):[string,string][]{
+    const seen=new Map<string,number>()
+    return items.map(a=>{
+      if(!standalone)return [a.id,a.name]
+      const label=executionLabel(a,tr)
+      const count=(seen.get(label)||0)+1
+      seen.set(label,count)
+      return [a.id,count===1?label:label+' · '+count]
+    })
+  }
   const [sent,show]=useState<{team:string;code:string;expires:string;pendingId?:string}>()
   const {data,error,mutate}=useSWR<{teams:Target[];pending:(Target&{expires:string})[]}>(['bot-invites',token],()=>api('/invitations'),
     {refreshInterval:sent?30000:0,refreshWhenHidden:false})
-  const directory=useSWR(['bot-invite-agents',token],()=>api<{agents:Target[]}>('/directory'))
+  const directory=useSWR(['bot-invite-agents',token],()=>api<{agents:Agent[]}>('/directory'))
   const [creating,showCreate]=useState(false)
   const [name,rename]=useState('')
   const [creator,setCreator]=useState('')
   const [revoking,confirmRevoke]=useState('')
   const [team,choose]=useState(inviteTopic)
   const [code,enter]=useState('')
-  const [preview,view]=useState<{name:string;agents:Target[]}>()
+  const [preview,view]=useState<{name:string;agents:Agent[]}>()
   const [agent,select]=useState('')
   const [busy,wait]=useState(false)
   const [msg,tell]=useState('')
@@ -148,7 +160,7 @@ function Invitations({tr,api,token,bot,panel,inviteTopic}:Props){
     if(busy)return
     wait(true);tell('');copy(false)
     try{
-      const result=await api<{name:string;agents:Target[];code:string;id:string;expires:string}>('/invitations','POST',
+      const result=await api<{name:string;agents:Agent[];code:string;id:string;expires:string}>('/invitations','POST',
         action==='preview'||action==='join'?{action,agent,code:code.trim()}:{action,id})
       if(action==='preview'){view(result);select(result.agents[0]?.id||'')}
       else if(action==='join'){
@@ -169,7 +181,7 @@ function Invitations({tr,api,token,bot,panel,inviteTopic}:Props){
       const message=e instanceof Error?e.message:''
       if(/Invalid, expired or own|Team no longer/.test(message)){
         view(undefined);tell(tr('邀请码无效、已过期或由自己创建','Invalid, expired or self-issued invitation'))
-      }else tell(message==='Already a member'?tr('所选 Agent 已在团队中','This agent is already a member'):message||tr('请重试','Try again'))
+      }else tell(message==='Already a member'?tr('已经加入该团队','Already a member'):message||tr('请重试','Try again'))
     }
     finally{wait(false)}
   }
@@ -177,12 +189,12 @@ function Invitations({tr,api,token,bot,panel,inviteTopic}:Props){
     <Group name={tr('邀请加入我的团队','Invite to my team')}>
       {creating?<><Row label={tr('团队名称','Team name')}><input className={s.code} disabled={busy}
         aria-label={tr('团队名称','Team name')} value={name} maxLength={100} onChange={e=>rename(e.target.value)}/></Row>
-        {owner&&<Choice label={tr('创建者','Creator')} disabled={busy} value={owner.id} items={agents.map(a=>[a.id,a.name])} change={setCreator}/>}
+        {owner&&<Choice label={tr('创建者','Creator')} disabled={busy} value={owner.id} items={identities(agents)} change={setCreator}/>}
         <div className={s.actions}><button disabled={busy} onClick={()=>showCreate(false)}>{tr('取消','Cancel')}</button>
           <button disabled={busy||!name.trim()||!owner} onClick={()=>void create()}>{tr('创建私有团队','Create private team')}</button></div></>:
-        directory.error?<LinkRow label={tr('重新获取 Agent','Reload agents')} go={()=>void directory.mutate()}/>:
+        directory.error?<LinkRow label={tr('重新加载','Reload')} go={()=>void directory.mutate()}/>:
         owner?<LinkRow label={tr('新建私有团队','New private team')} go={()=>{if(!busy){showCreate(true);tell('')}}}/>:
-        directory.data&&<p>{tr('此账号没有可用的 Agent','No available agent on this account')}</p>}
+        directory.data&&<p>{tr('暂无可用于建队的电脑','No computer available to create a team')}</p>}
       {error?<LinkRow label={tr('加载失败，重试','Retry')} go={()=>void mutate()}/>:!data?<p>{tr('加载中…','Loading…')}</p>:
         target?<><Choice label={tr('团队或群聊','Team or group')} disabled={busy} value={target.id} items={data.teams.map(t=>[t.id,t.name])}
           change={v=>{choose(v);show(undefined);copy(false)}}/>
@@ -204,8 +216,8 @@ function Invitations({tr,api,token,bot,panel,inviteTopic}:Props){
         onChange={e=>{view(undefined);enter(e.target.value);tell('')}}/></Row>
       {!preview&&code.trim()&&<LinkRow label={tr('查看邀请','Preview invitation')} go={()=>void act('preview')}/>}
       {preview&&<><Row label={tr('团队','Team')}>{preview.name}</Row>
-        {preview.agents.length?<><Choice label={tr('加入的 Agent','Join with')} value={agent} change={select} items={preview.agents.map(a=>[a.id,a.name])}/>
-          <LinkRow label={tr('确认加入','Confirm membership')} go={()=>void act('join')}/></>:<p>{tr('账号下没有可用 Agent','No available agent')}</p>}</>}
+        {preview.agents.length?<><Choice label={tr('加入方式','Join with')} value={agent} change={select} items={identities(preview.agents)}/>
+          <LinkRow label={tr('确认加入','Confirm membership')} go={()=>void act('join')}/></>:<p>{tr('暂无可用电脑','No computer available')}</p>}</>}
     </Group>
     {(busy||msg)&&<p role="status">{busy?tr('处理中…','Working…'):msg}</p>}
     {bot&&<Group><LinkRow label={tr('分享 Bot 模板','Share Bot template')} detail={bot.name} go={()=>panel('template')}/></Group>}

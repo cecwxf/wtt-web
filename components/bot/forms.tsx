@@ -80,7 +80,7 @@ export function ProfileForm({
       <details className={s.moreSettings} open={!!draft.id}>
       <summary>{tr('高级设置','Advanced settings')}</summary>
       <label>
-        {tr('职责', 'Role')}
+        {tr('Bot 指令', 'Bot instructions')}
         <textarea
           rows={3}
           maxLength={2000}

@@ -576,6 +576,19 @@ test('desktop errors do not change the selected tool permission',async({page})=>
   await expect(mode).toHaveValue('ask')
 })
 
+test('standalone task history labels the execution computer, not its legacy role',async({page})=>{
+  await prepare(page,false)
+  await page.route(recent,route=>route.fulfill({json:{
+    profile:{id:bot,name:'Atlas',avatar:0,model:'flash',updated:stamp},more:false,routines:[],
+    runs:[{id:'legacy',status:'done',created:stamp,updated:stamp,steps:[],prompt:'Check system',answer:'Done',
+      action:{kind:'delegate',topic:'t',target:{id:'agent-hidden',name:'研发',host:'Mac',adapter:'claude-code'}},
+      artifact:{},tokens:10}],
+  }}))
+  await page.goto('/bot')
+  await expect(page.getByRole('button',{name:/Mac · Claude Code · Open task/})).toBeVisible()
+  await expect(page.locator('body')).not.toContainText(/研发|agent-hidden/)
+})
+
 test('standalone composer separates destinations, agents and one-shot tools',async({page},info)=>{
   await page.setViewportSize({width:820,height:700})
   await prepare(page,true,'62180507-270e-4055-a19b-a33993d0628a')

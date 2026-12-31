@@ -12,6 +12,12 @@ export function isAdapter(value:string): value is Adapter {
   return Object.hasOwn(adapters,value)
 }
 
+export function executionLabel(target:{host?:string;adapter?:string},tr:Tr){
+  const key=target.adapter==='claude-code'?'claude':target.adapter
+  const executor=key==='bot'?'WTT Bot':key&&isAdapter(key)?adapters[key]:''
+  return [target.host,executor].filter(Boolean).join(' · ')||tr('已关联电脑','Linked computer')
+}
+
 const places=['local','auto','cloud','remote'] as const
 type Place=typeof places[number]
 type Agent=Adapter|'bot'
@@ -160,7 +166,7 @@ export function ExecutionSettings({tr,c,change,pick,files=false}:{tr:Tr;c:Return
       {c.opening?tr('正在配置 SSH…','Configuring SSH…'):c.remote?c.remote.username+'@'+c.remote.host+':'+c.remote.port:c.sshReady?tr('配置 SSH 连接','Configure SSH'):tr('请先升级桌面版','Update the desktop app')}</button>}
     {c.place==='remote'&&c.setupError&&<small role="alert">{tr('未能打开 SSH 配置，请回到当前 Bot 窗口重试。','Could not open SSH settings. Focus this Bot window and try again.')}</small>}
     {c.place==='auto'?null:pick?<div className={s.agents}>
-      <div>{tr('执行 Agent','Run with')}
+      <div>{tr('执行器','Run with')}
         <button type="button" disabled={c.busy} aria-label={refresh} title={refresh} onClick={()=>void c.refresh()}><RotateCw size={14}/></button>
       </div>
       {(['bot',...adapterKeys.filter(k=>c.available.includes(k))] as Agent[]).map(k=>
@@ -171,7 +177,7 @@ export function ExecutionSettings({tr,c,change,pick,files=false}:{tr:Tr;c:Return
           {c.agent===k&&<Check size={15}/>}
         </button>)}
     </div>:<div className={s.row}>
-      <label>{tr('执行 Agent','Run with')}
+      <label>{tr('执行器','Run with')}
         <select value={c.missing?'':c.agent} onChange={e=>{c.select(e.target.value as Agent);change()}}>
           {c.missing&&<option disabled value="">{c.busy?tr('检测中…','Checking…'):tr('请重新选择','Select again')}</option>}
           <option value="bot">WTT Bot</option>
