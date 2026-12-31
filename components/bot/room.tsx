@@ -19,7 +19,7 @@ import s from './bot.module.css'
 
 export type Room = { id: string; name: string; members: string[]; updated: string; reviews?: number }
 type Reply = {
-  location?:{host?:string};action?:{kind?:string;call?:string}
+  location?:{host?:string;automatic?:boolean;place?:string};action?:{kind?:string;call?:string}
   workers?:string[];phase?:string
   tasks?:{member:number;task:string;status:string;after:number[]}[]
   bot: string; name: string; avatar: number; run: string; status: string; answer: string; place?:string;agent?:string;deliveries?:Run['attachments'];shared?:boolean;team?:string;goal_calls?:Run['action']['goal_calls'] }
@@ -147,7 +147,14 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access, upda
     lock(true)
     fail('')
     try {
-      if(dispatch.on&&personalOnly&&!coordinate)await dispatch.send(message,request.current.id)
+      if(dispatch.autoOnly){
+        // Auto does not grant this computer a native execution lease.
+        const bridge=getBotBridge()
+        const desktop=await bridge?.botDevice?.()
+        if(!desktop||!bridge?.platform)throw Error(tr('本机尚未就绪','Computer not ready'))
+        await api(url+'/send','POST',{desktop,platform:bridge.platform,request_id:request.current.id,
+          prompt:message,targets:recipients,destinations:dispatch.entries})
+      }else if(dispatch.on&&personalOnly&&!coordinate)await dispatch.send(message,request.current.id)
       else await api(url + '/send', 'POST', { coordinate, prompt: message, targets: recipients, request_id: request.current.id,goal_topic:goal?topic:'' })
       request.current.key = ''
       latest()
@@ -193,7 +200,8 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access, upda
         {t.replies.map(r => <div key={r.run} className={s.reply} data-state={r.status}>
           <Face index={r.avatar} status={r.status} size={32} />
           <div className={s.body}>
-            <b>{r.name}</b>{r.place&&<small> · {r.location?.host ? r.location.host+' · WTT Bot' : destination(r,tr)}</small>}
+            <b>{r.name}</b>{(r.place||r.location?.place)&&<small> · {r.location?.automatic&&r.place&&r.place!=='auto'&&tr('自动 · ','Auto · ')}
+              {r.location?.host ? r.location.host+' · WTT Bot' : destination({...r,place:r.place||r.location?.place},tr)}</small>}
             {!current&&r.status==='done'&&r.answer&&members.some(m=>m.id===r.bot)&&<>
               <button type="button" className={s.icon} title={tr('回复','Reply')} onClick={()=>{appendQuote('Reply to '+r.name+': '+r.answer.slice(0,1800));select([r.bot]);broadcast(false);input.current?.focus()}}><ReplyIcon size={14}/></button>
               <button type="button" className={s.icon} title={tr('交接给其他 Bot','Hand off')} onClick={()=>{appendQuote('Reply to '+r.name+': '+r.answer.slice(0,1800));select([]);broadcast(false);input.current?.focus()}}><Forward size={14}/></button>

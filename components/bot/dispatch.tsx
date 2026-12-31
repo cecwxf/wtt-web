@@ -1,5 +1,5 @@
 import {useEffect,useState} from 'react'
-import {Cloud,Laptop,Server} from 'lucide-react'
+import {Cloud,Laptop,Server,Sparkles} from 'lucide-react'
 import useSWR from 'swr'
 import {getBotBridge} from '@/lib/desktop'
 import {read,adapters,isAdapter} from './adapters'
@@ -32,8 +32,9 @@ export function useDispatch(kind:'room'|'team'|'primary',target:string,ids:strin
   },[on])
   const routes=on?ids.map(bot=>{
     const {place,agents}=read('wtt.bot.computers.'+bot)
-    // A participant needs a concrete device, never the lead's routing policy.
-    return place==='auto'?{bot,place:'local',agent:'bot'}:{bot,place,agent:agents[place]}
+    // Room turns have independent model calls. Team worker leases still
+    // require a concrete destination, not a second coordinator.
+    return place==='auto'?{bot,place:kind==='room'?'auto':'local',agent:'bot'}:{bot,place,agent:agents[place]}
   }):[]
   const remote=routes.filter(r=>r.place==='remote').map(r=>r.bot)
   const account=useBotRequest()
@@ -42,7 +43,9 @@ export function useDispatch(kind:'room'|'team'|'primary',target:string,ids:strin
   ),{shouldRetryOnError:false})
   const entries=routes.map(d=>({...d,remoteId:d.place==='remote'?ssh.data?.[d.bot]?.id:undefined}))
     .filter(d=>kind!=='primary'||d.place!=='remote'||d.remoteId)
-  const missing=kind!=='primary'&&entries.some(d=>d.place==='remote'&&!d.remoteId)
+  const autoOnly=kind==='room'&&entries.length>0&&entries.every(d=>d.place==='auto')
+  const upgrade=!autoOnly&&entries.some(d=>d.place==='auto')&&!getBotBridge()?.roomAutoDispatch
+  const missing=upgrade||kind!=='primary'&&entries.some(d=>d.place==='remote'&&!d.remoteId)
   async function send(prompt:string,request_id:string){
     const bridge=getBotBridge()
     if(!on||!bridge?.sendBotDispatch||!entries.length||missing)
@@ -58,7 +61,7 @@ export function useDispatch(kind:'room'|'team'|'primary',target:string,ids:strin
       throw error
     }
   }
-  return {on,entries,kind,target,send,missing,ssh}
+  return {on,entries,kind,target,send,missing,ssh,upgrade,autoOnly}
 }
 
 export function DispatchBar({state,bots,tr,disabled,access}:{
@@ -68,14 +71,15 @@ export function DispatchBar({state,bots,tr,disabled,access}:{
   if(!state.on||!state.entries.length)return null
   return <div className={s.members} data-dispatch-kind={state.kind} data-dispatch-target={state.target}>
     {state.kind==='primary'&&<small>{tr('自动匹配','Auto-match')}</small>}
-    {access&&<label data-access={access.ask?'ask':'allow'}>
+    {state.upgrade&&<small role="alert">{tr('请升级桌面版以同时使用自动和指定电脑','Update the desktop app to mix Auto and pinned computers')}</small>}
+    {access&&!state.autoOnly&&<label data-access={access.ask?'ask':'allow'}>
       <select disabled={disabled} aria-label={tr('本机权限','Local permissions')} value={access.ask?'ask':'allow'}
         onChange={e=>access.change(e.target.value==='ask')}>
         <option value="allow">{tr('允许','Allow')}</option><option value="ask">{tr('需要授权','Ask each time')}</option>
       </select>
     </label>}
     {state.entries.map(d=>{
-      const Icon=d.place==='remote'?Server:d.place==='cloud'?Cloud:Laptop
+      const Icon=d.place==='auto'?Sparkles:d.place==='remote'?Server:d.place==='cloud'?Cloud:Laptop
       const host=d.remoteId?state.ssh.data?.[d.bot]:null
       return <span key={d.bot} className={s.dispatch} data-dispatch-bot={d.bot}
         data-place={d.place} data-agent={d.agent} data-remote-id={d.remoteId}>

@@ -123,6 +123,51 @@ test('group addresses Bots by name, not by legacy role keywords', async ({page})
   await expect(page.locator('body')).not.toContainText('研发')
 })
 
+for (const mixed of [false,true]) test('room preserves Auto without a local grant, mixed='+mixed,async({page})=>{
+  const room='00000000-0000-4000-8000-000000000125'
+  const other='00000000-0000-4000-8000-000000000126'
+  await prepare(page,false,other)
+  await page.addInitScript(({bot,mixed})=>{
+    localStorage.setItem('wtt.bot.computers.'+bot,JSON.stringify({place:'auto'}))
+    Object.assign(window,{wttBotWindow:{
+      botDevice:async()=>'desktop',botAdapters:async()=>[],botRemote:async()=>null,
+      localDsh:true,platform:'darwin',roomAutoDispatch:mixed,
+      sendBotDispatch:async(_target:string,_token:string,body:unknown)=>{
+        document.body.dataset.dispatched=JSON.stringify(body)
+        return 'task'
+      }
+    }})
+  },{bot,mixed})
+  await page.route('**/bot/rooms/'+room,route=>route.fulfill({json:{
+    id:room,name:'Review',members:[bot,other],more:false,turns:[{id:'t',prompt:'Check',created:stamp,replies:[
+      {bot,name:'Atlas',avatar:0,run:'qa',status:'done',answer:'Done',place:'local',agent:'bot',
+        location:{automatic:true,place:'local',host:'Studio Mac'}}
+    ]}]
+  }}))
+  const calls:any[]=[]
+  await page.route('**/bot/rooms/'+room+'/send',route=>{
+    calls.push(route.request().postDataJSON())
+    return route.fulfill({json:{id:'task'}})
+  })
+  await page.setViewportSize({width:1100,height:750})
+  await page.goto('/bot?bot_room='+room)
+  await expect(page.locator('[data-bot-stream]')).toContainText('Auto · Studio Mac · WTT Bot')
+  const composer=page.locator('[data-bot-composer]')
+  if(mixed)await composer.getByRole('button',{name:'@All'}).click()
+  else await composer.getByRole('button',{name:'Atlas'}).click()
+  await expect(composer.getByText('Atlas · Auto · WTT Bot')).toBeVisible()
+  const input=page.getByPlaceholder('Message Review')
+  await input.fill('What is the time?')
+  await composer.getByRole('button',{name:'Send',exact:true}).click()
+  await expect(input).toHaveValue('')
+  const submission=await page.locator('body').getAttribute('data-dispatched')
+  expect(calls).toHaveLength(mixed?0:1)
+  expect(!!submission).toBe(mixed)
+  const body=mixed?JSON.parse(submission!):calls[0]
+  expect(body.destinations).toEqual([{bot,place:'auto',agent:'bot'},
+    ...(mixed?[{bot:other,place:'local',agent:'bot'}]:[])])
+})
+
 test('room composer grows without losing scroll position or keyboard access', async ({page})=>{
   await prepare(page,false)
   const room='00000000-0000-4000-8000-000000000123'
