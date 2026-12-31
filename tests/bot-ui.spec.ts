@@ -291,6 +291,36 @@ test('standalone window follows the Bot theme and can return to the OS theme',as
   await expect(page.locator('[data-dark=false]').first()).toBeVisible()
 })
 
+test('a device claim is not a human approval when Chat is already allowed',async({page})=>{
+  await prepare(page,false)
+  await page.addInitScript(()=>{
+    Object.assign(window,{wttBotWindow:{
+      botDevice:async()=>'desktop',botAdapters:async()=>[],botRemote:async()=>null,
+      sendBotFull:async()=>{},localDsh:true,platform:'win32',
+      onBotAccess:(cb:(data:unknown)=>void)=>{
+        const receive=(event:Event)=>cb((event as CustomEvent).detail)
+        window.addEventListener('test-access',receive)
+        return ()=>window.removeEventListener('test-access',receive)
+      },
+    }})
+  })
+  await page.route(recent,r=>r.fulfill({json:{
+    profile:{id:bot,name:'Atlas',avatar:0,model:'flash',updated:stamp},more:false,routines:[],
+    runs:[{id:'run',status:'approval',created:stamp,updated:stamp,steps:[{name:'desktop_tool'}],
+      prompt:'Check samples',answer:'',action:{kind:'desktop_tool',text:'Check samples'},artifact:{},tokens:0}],
+  }}))
+  await page.goto('/bot')
+  const turn=page.locator('#bot-turn-run')
+  await expect(turn.getByText('Review on desktop')).toBeVisible()
+  const claim=(ask:boolean)=>page.evaluate(({bot,ask})=>window.dispatchEvent(
+    new CustomEvent('test-access',{detail:{bot,ask,run:'run'}})),{bot,ask})
+  await claim(false)
+  await expect(turn.getByRole('button',{name:'Waiting for device'})).toBeVisible()
+  await expect(turn.getByText(/Needs your OK|Review on desktop/)).toHaveCount(0)
+  await claim(true)
+  await expect(turn.getByRole('button',{name:'Needs your OK'})).toBeVisible()
+})
+
 test('desktop errors do not change the selected tool permission',async({page})=>{
   await prepare(page,false)
   await page.addInitScript(()=>{

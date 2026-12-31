@@ -907,6 +907,9 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
     })
   })
   const automatic=(r:Run)=>(r.id===autoRun||!!r.action.dispatch) && r.action.kind==='desktop_tool'
+  // The server's approval phase also covers the short wait for a native claim.
+  const devicePending=(r:Run)=>r.status==='approval'&&automatic(r)&&!ask
+  const activityLabel=(r:Run)=>devicePending(r)?labels.device_wait:stateLabel(r,labels)
   const accessError=tr('本次任务已中断，请检查执行结果。','This task was interrupted. Check the result.')
   const accessUpdate=useRef({refresh,accessError})
   useEffect(()=>{accessUpdate.current={refresh,accessError}},[refresh,accessError])
@@ -1805,7 +1808,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                   </button>}
                 </div>}
                 <Updates items={r.updates} tr={tr}/>
-                <div className={s.reply} data-state={r.status}>
+                <div className={s.reply} data-state={devicePending(r)?'waiting':r.status}>
                   <button
                     className={s.avatar}
                     title={r.outcome?stateLabel(r,labels):stepLabel(r,r.steps.at(-1)?.name || r.status,labels)}
@@ -1826,9 +1829,9 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                       <button className={s.activity} data-active={active(r.status)}
                         disabled={panel==='live' && active(r.status) && r.steps[0]?.name==='browser_agent'}
                         onClick={() => open('steps', r)}>
-                        {active(r.status) && r.status !== 'approval' && <span className={s.pulse} aria-hidden><i/><i/><i/></span>}
+                        {(r.status !== 'approval'||devicePending(r)) && <span className={s.pulse} aria-hidden><i/><i/><i/></span>}
                         {automatic(r)&&!r.action.remote_state
-                          ? r.status==='approval' ? tr('等待电脑授权','Waiting for device approval')
+                          ? r.status==='approval' ? activityLabel(r)
                             : remoteTurn(r)?labels.remote_running:tr('本机执行中','Running locally')
                           : active(r.status) && browserState[r.id]?.activity || stateLabel(r,labels)}
                         <ChevronRight size={13} />
@@ -1963,7 +1966,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                             </button>
                           </div>
                         ) : (
-                          <small>{r.outcome||remoteTurn(r)?stateLabel(r,labels):labels[r.steps.at(-1)?.name || r.status]}</small>
+                          <small>{r.outcome||remoteTurn(r)||devicePending(r)?activityLabel(r):labels[r.steps.at(-1)?.name || r.status]}</small>
                         )}
                       </div>
                     )}
@@ -2566,7 +2569,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
             )}
             {panel === 'steps' && detail && (
               <>
-                <div className={s.summary}><strong>{detail.prompt}</strong><small>{stateLabel(detail,labels)} · {detail.tokens+(detail.action.tasks||[]).reduce((sum,t)=>sum+(t.tokens||0)+(t.spent||0),0)} tokens</small>
+                <div className={s.summary}><strong>{detail.prompt}</strong><small>{activityLabel(detail)} · {detail.tokens+(detail.action.tasks||[]).reduce((sum,t)=>sum+(t.tokens||0)+(t.spent||0),0)} tokens</small>
                 {detail.action.github&&<a className={s.sourceLink} href={detail.action.github.url} target="_blank" rel="noreferrer">
                   <ExternalLink size={14}/> {detail.action.github.repository} · {labels[detail.action.github.kind]}</a>}
                 {detail.action.github&&detail.status==='done'&&detail.answer&&<button className={s.taskLink} onClick={()=>{
