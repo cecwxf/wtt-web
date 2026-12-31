@@ -35,6 +35,76 @@ async function prepare(page: Page, dark: boolean, extraBot?: string) {
   })
 }
 
+for(const [platform,dark] of [['darwin',false],['win32',true],['linux',false]] as const)
+test('companion keeps drafts and sends both picks to the chosen Bot: '+platform,async({page})=>{
+  const second='55df4751-0588-40cc-bd8f-5482bfae3620'
+  await prepare(page,dark,second)
+  await page.emulateMedia({colorScheme:dark?'dark':'light'})
+  await page.setViewportSize({width:78,height:78})
+  await page.addInitScript(platform=>{
+    let update:(shown:boolean,point:boolean)=>void
+    Object.assign(window,{wttBotWindow:{platform,companion:{
+      onView:(cb:typeof update)=>{update=cb;return ()=>{}},
+      action:async(op:string)=>{
+        if(['ready','chat','point','fold'].includes(op))update(op==='chat'||op==='point',op==='point')
+      },
+    },botRegion:async()=>undefined,botRegions:async()=>['red','blue'].map(color=>{
+      const c=document.createElement('canvas')
+      c.width=96;c.height=64
+      const ctx=c.getContext('2d')!
+      ctx.fillStyle=color;ctx.fillRect(0,0,96,64)
+      return c.toDataURL()
+    })}})
+  },platform)
+  const uploads:string[]=[],sends:unknown[]=[]
+  await page.route('**/bot/'+second+'/uploads**',async r=>{
+    const req=r.request(),url=new URL(req.url())
+    if(url.pathname.endsWith('/uploads')){
+      uploads.push(req.postDataJSON().name)
+      return r.fulfill({json:{kind:'image',id:'pick'+uploads.length,chunk:10240}})
+    }
+    return r.fulfill({json:req.method()==='PUT'?{offset:req.postDataBuffer()!.length}:{visual:true,readable:true}})
+  })
+  await page.route('**/bot/'+second+'/send',r=>{sends.push(r.request().postDataJSON());return r.fulfill({json:{id:'reply'}})})
+  await page.goto('/bot')
+  const face=page.locator('[data-companion=face] > button')
+  await expect(face).toHaveAccessibleName(/Atlas/)
+  await page.screenshot({path:'test-results/face-'+platform+'.png',omitBackground:true})
+  const expand=async()=>{
+    await face.click()
+    await page.setViewportSize({width:428,height:590})
+    await expect(page.locator('main[data-companion=chat]')).toBeVisible()
+  }
+  await expand()
+  await expect(page.locator('main[data-companion=chat]')).toHaveAttribute('data-dark',String(dark))
+  const input=page.locator('[data-bot-input]')
+  await input.fill('Atlas private draft')
+  await page.getByRole('button',{name:'Collapse',exact:true}).click()
+  await page.setViewportSize({width:78,height:78})
+  await expand()
+  await expect(input).toHaveValue('Atlas private draft')
+  await page.getByRole('button',{name:'Switch Bot'}).click()
+  await page.getByRole('button',{name:'Nova',exact:true}).click()
+  await expect(input).toHaveValue('')
+  await page.getByRole('button',{name:'Point and Chat',exact:true}).click()
+  await expect(page.getByRole('button',{name:/Preview Selection/})).toHaveCount(2)
+  await page.getByRole('button',{name:'Preview Selection 1'}).click()
+  await expect(page.locator('dialog[open]')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('button',{name:'Start voice chat',exact:true})).toBeEnabled()
+  await input.fill('Compare the two regions')
+  await page.screenshot({path:'test-results/companion-'+platform+'.png',omitBackground:true})
+  await page.locator('[data-bot-send]').click()
+  await expect.poll(()=>sends.length).toBe(1)
+  expect(sends[0]).toMatchObject({prompt:'Compare the two regions',attachment:{upload_id:'pick1'},files:[{upload_id:'pick2'}]})
+  await expect(input).toHaveValue('')
+  await page.getByRole('button',{name:'Switch Bot'}).click()
+  await page.getByRole('button',{name:'Atlas',exact:true}).click()
+  await expect(input).toHaveValue('Atlas private draft')
+  expect(uploads.length).toBe(2)
+  expect(sends.length).toBe(1)
+})
+
 test('workshop creates, updates and withdraws one preview for the active Bot', async ({page})=>{
   await prepare(page,false)
   const url='https://preview-'+'a'.repeat(32)+'.ai-puppet.com/'

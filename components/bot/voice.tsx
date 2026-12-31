@@ -14,7 +14,7 @@ import s from './bot.module.css'
 
 type Phase = 'idle'|'starting'|'listening'|'recognizing'|'waiting'|'speaking'|'muted'
 type Props = {bot:string; chatCache:string; tr:Tr; api:Api; input:RefObject<HTMLTextAreaElement>; value:string; microphone?:string
-  selection?:{name:string;upload_id:string}; consumed:(id:string)=>void; blocked:boolean; callBlocked:boolean
+  selection?:{name:string;upload_id:string}[]; consumed:(id:string)=>void; blocked:boolean; callBlocked:boolean
   setValue:(text:string)=>void; refresh:()=>Promise<void>; fail:(e:unknown)=>void; clearError:()=>void; runs:Run[]}
 
 export function useBotVoice(props:Props) {
@@ -176,16 +176,17 @@ export function useBotVoice(props:Props) {
     move('waiting')
     record(old=>[...old,text])
     try{
-      const attachment=selection.current
-      if(attachment&&(latest.current.bot!==owner||latest.current.selection?.upload_id!==attachment.upload_id)){
+      const files=selection.current
+      if(files&&(latest.current.bot!==owner||files.length!==latest.current.selection?.length||
+          files.some((f,i)=>latest.current.selection?.[i]?.upload_id!==f.upload_id))){
         stop();return
       }
       const task=await account.api<Run>('/'+owner+'/send','POST',{
-        attachment,
+        attachment:files?.[0],files:files?.slice(1),
         prompt:text,mode:'direct',request_id:crypto.randomUUID(),
         voice_call:state.callId || undefined,
       })
-      if(attachment)latest.current.consumed(attachment.upload_id)
+      if(latest.current.bot===owner)files?.forEach(f=>latest.current.consumed(f.upload_id))
       if(state.generation!==generation)return
       selection.current=undefined
       track(task.id)
@@ -315,7 +316,7 @@ export function useBotVoice(props:Props) {
       aria-label={tr('开始语音输入','Start voice input')} disabled={!bot||props.blocked||activeVoice} onClick={()=>start(false)}><Mic size={18}/></button>
     <button type="button" className={s.icon} onMouseDown={e=>e.preventDefault()}
       data-composer-control="call" title={tr('发起语音聊天','Start voice chat')}
-      aria-label={tr('发起语音聊天','Start voice chat')} disabled={!bot||props.blocked||props.callBlocked||activeVoice} onClick={()=>start(true)}><AudioLines size={18}/></button>
+      aria-label={tr('发起语音聊天','Start voice chat')} disabled={!bot||props.blocked||props.callBlocked||activeVoice} onClick={()=>start(true,props.selection)}><AudioLines size={18}/></button>
   </>
   const bar=activeVoice && <div className={s.voiceBar} data-phase={phase}>
     {transcript && <div className={s.transcript} role="log" aria-label={tr('通话记录','Show transcript')}>
@@ -362,6 +363,6 @@ export function useBotVoice(props:Props) {
   </div>
   return {controls,canQuickCall,bar,call:call&&!detached,owner:call?state.owner:'',phase,banner,dictating,active:activeVoice,stop,
     closePanel:()=>{if(!activeVoice||!(settings||transcript))return false;configure(false);read(false);return true},
-    quickCall:(screen?:Props['selection'])=>start(true,screen),
+    quickCall:(screen?:Props['selection'])=>start(true,screen??props.selection),
     dictate:()=>{if(!activeVoice)start(false);else if(dictating&&phase==='listening')void capture.current?.finish()}}
 }

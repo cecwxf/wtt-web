@@ -166,7 +166,7 @@ export function Thumb({item}:{item:Reference}){
   return src?<img className={s.thumb} src={src} alt=""/>:<Icon size={15}/>
 }
 
-export function DraftAttachment({item,tr,remove,disabled,fail}:{item:Reference;tr:Tr;remove:()=>void;disabled:boolean;fail:(e:unknown)=>void}){
+export function DraftAttachment({item,tr,remove,disabled,fail,displayName=item.name}:{item:Reference;tr:Tr;remove:()=>void;disabled:boolean;fail:(e:unknown)=>void;displayName?:string}){
   const [preview,show]=useState<Preview>()
   const [opening,start]=useState(false)
   const file=item.preview, mime=previewType(item.name)
@@ -180,13 +180,13 @@ export function DraftAttachment({item,tr,remove,disabled,fail}:{item:Reference;t
     }).catch(error=>{if(live){start(false);fail(error)}})
     return ()=>{live=false;URL.revokeObjectURL(url)}
   },[opening,file,mime,item.name,fail])
-  const title=tr('预览 ','Preview ')+item.name
-  const label=<><Thumb item={item}/><span>{item.name}</span>
+  const title=tr('预览 ','Preview ')+displayName
+  const label=<><Thumb item={item}/><span>{displayName}</span>
     {item.readable===false?(item.visual?tr(' · 首帧',' · Frame'):tr(' · 仅原件',' · Original only')):
       item.partial&&(['video','audio'].includes(item.kind||'')?tr(' · 前 30 秒',' · First 30s'):tr(' · 节选',' · Excerpt'))}</>
   return <div className={s.draftFile}>
     {file&&mime?<button type="button" aria-label={title} title={title} onClick={()=>start(true)}>{label}</button>:<div>{label}</div>}
-    <button type="button" aria-label={tr('移除 ','Remove ')+item.name} title={tr('移除 ','Remove ')+item.name}
+    <button type="button" aria-label={tr('移除 ','Remove ')+displayName} title={tr('移除 ','Remove ')+displayName}
       disabled={disabled} onClick={remove}><X size={14}/></button>
     {preview&&<PreviewDialog item={preview} tr={tr} close={()=>{show(undefined);start(false)}}/>}
   </div>

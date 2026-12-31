@@ -1162,6 +1162,9 @@ function General({tr,prefs:p,update,token}:Props){
       <Choice label={tr('麦克风','Microphone')} value={p.microphone} change={microphone=>update({microphone})} items={choices}/>
     </Group>
     {device?.point!==undefined&&<Group name={tr('划选屏幕提问','Point and Chat')}>
+      {device.companion!==undefined&&!window.wttBotWindow?.companion&&
+        <Toggle label={tr('桌面宠物','Desktop companion')} value={device.companion}
+          change={value=>void native('companion',value)}/>}
       <Toggle label={tr('键盘快捷键','Keyboard shortcut')} value={device.point}
         change={v=>void native('point',v)}/>
       {device.pointKey&&<Row label={tr('快捷键组合','Key combination')}>

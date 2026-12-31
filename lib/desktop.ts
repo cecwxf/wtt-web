@@ -199,7 +199,11 @@ export interface DesktopRuntimeState {
 }
 
 export type NativeControl={pid:number;id:number;name:string;kind:string;label:string;checked?:boolean;value:string}
-export type BotDeviceSettings = {version:string;tray:boolean;login?:boolean;acceleration:boolean;restart:boolean;shortcut:string;point?:boolean;pointKey?:string;updates?:boolean;pending?:string;awayUpdates?:boolean;updateState?:'checking'|'downloading'|'failed'|'blocked'|'current'|'rollback'|'invalid'|'ready'}
+export type BotDeviceSettings = {version:string;tray:boolean;login?:boolean;acceleration:boolean;restart:boolean;shortcut:string;companion?:boolean;point?:boolean;pointKey?:string;updates?:boolean;pending?:string;awayUpdates?:boolean;updateState?:'checking'|'downloading'|'failed'|'blocked'|'current'|'rollback'|'invalid'|'ready'}
+export type CompanionBridge = {
+  action:(action:'ready'|'chat'|'point'|'fold'|'main'|'menu'|'start'|'move'|'end')=>Promise<void>
+  onView:(cb:(expanded:boolean,pick:boolean)=>void)=>()=>void
+}
 export type DesktopSignInPhase = 'idle' | 'starting' | 'browser' | 'connecting' | 'restoring';
 export type DesktopSignInResult = { ok: boolean; userId?: string; errorCode?:
   'credential_storage_unavailable' | 'credential_storage_recovery_required' |
@@ -214,6 +218,7 @@ export interface WttDesktopBridge {
   botReady?:()=>void
   onBotUpdate?:(cb:(event:'probe'|'refresh'|'check')=>boolean)=>()=>void
   botRegion?:(lang:string,global?:boolean)=>Promise<string|undefined>
+  botRegions?:(lang:string,global:boolean,remaining:number)=>Promise<string[]|undefined>
   botPreferences?:(key?:string,value?:boolean|string)=>Promise<BotDeviceSettings>
   botRules?:(bot:string,group?:string,rule?:string)=>Promise<Record<string,string>>
   onBotPreferences?:(cb:(page:string)=>void)=>()=>void
@@ -332,8 +337,8 @@ export interface WttDesktopBridge {
 declare global {
   interface Window {
     wttDesktop?: WttDesktopBridge;
-    wttBotWindow?: {open:(id:string)=>Promise<void>; selectBot?:(id:string)=>Promise<void>} &
-      Partial<Pick<WttDesktopBridge,'renewBotSession'|'onBotSession'|'botVault'|'botUpdate'|'botReady'|'onBotUpdate'|'botRegion'|'botPreferences'|'botRules'|'onBotPreferences'|'openBotWindow'|'synthesizeSpeech'|'botDevice'|'sshCommands'|'localDsh'|'revokeBotAccess'|
+    wttBotWindow?: {open:(id:string)=>Promise<void>; selectBot?:(id:string)=>Promise<void>;companion?:CompanionBridge} &
+      Partial<Pick<WttDesktopBridge,'renewBotSession'|'onBotSession'|'botVault'|'botUpdate'|'botReady'|'onBotUpdate'|'botRegion'|'botRegions'|'botPreferences'|'botRules'|'onBotPreferences'|'openBotWindow'|'synthesizeSpeech'|'botDevice'|'sshCommands'|'localDsh'|'revokeBotAccess'|
         'botAdapters'|'botMcp'|'botRemote'|'sendBotFull'|'sendBotDispatch'|'primaryDispatch'|'roomAutoDispatch'|'recoverBotTask'|'onBotAccess'|'stopBotTool'|'wakeBotJob'|'reviewBotTool'|'liveBrowser'|'platform'|
         'dynamicTools'|'desktopReview'|'unifiedDsh'|'computer'|'resident'|'computerLoop'|'localVision'|'sceneVision'|'deepSeekVision'|'visualGestures'|'canvasBoard'|'diagramEditor'|'goalPlanner'|'visualWorkspace'>>
   }

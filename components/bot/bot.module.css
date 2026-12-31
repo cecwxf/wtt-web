@@ -700,6 +700,39 @@
   font-size:14px;
 }
 .app .chat > header { border-bottom-color:transparent; }
+html:has(.app[data-companion]),body:has(.app[data-companion]) { background:transparent !important; }
+.app[data-companion] .roster {display:none}
+.app[data-companion=face] { background:transparent;display:grid;place-items:center; }
+.app[data-companion=face] > :not(.petFace) { display:none }
+.app .petFace {
+  position:relative;display:grid;place-items:center;width:100%;height:100%;padding:0;
+  background:transparent;touch-action:none;user-select:none;cursor:grab;
+  filter:drop-shadow(0 3px 3px #0003);
+}
+.app .petFace:active {cursor:grabbing}
+.app .petFace:hover .face {scale:1.06}
+.petCheck {
+  display:grid;place-items:center;position:absolute;right:7px;bottom:7px;
+  width:19px;height:19px;border:2px solid var(--bg);border-radius:50%;background:#098554;color:white;
+}
+.app[data-companion=chat] {border:1px solid var(--line);border-radius:16px}
+.petBar {
+  display:flex;gap:4px;align-items:center;min-height:46px;flex:none;padding:6px 10px;
+  border-bottom:1px solid var(--line);user-select:none;
+}
+.petDrag {-webkit-app-region:drag;align-self:stretch;flex:1;min-width:25px;line-height:32px;color:var(--quiet);font-size:12px}
+.petBar b,.petDrag {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.petBar .actionMenu {max-width:38%;min-width:0}
+.app .petBar .actionMenu > button {min-width:0;width:auto;padding:4px 6px;gap:5px;font-size:14px}
+.petBar .actionMenu .menuContent {left:0;right:auto;max-height:55vh;overflow:auto}
+.petBar .actionMenu svg {flex:none}
+.petBar .menuContent button {overflow-wrap:anywhere}
+.app[data-companion=chat] .stream {padding-inline:12px}
+@media (prefers-reduced-motion:no-preference) {
+  .app[data-companion=chat][data-motion=true] .petBar {animation:petOpen .18s var(--ease)}
+  .app[data-motion=true] .petCheck {animation:acknowledge .45s var(--ease)}
+}
+@keyframes petOpen {from{opacity:0;transform:translateY(6px)}}
 .app .identity > span:nth-child(2) b { font-weight:calc(570 + var(--weight-adjust)); }
 .app .identity:has(> .face) {
   flex:0 1 auto;

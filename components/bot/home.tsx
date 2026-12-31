@@ -85,6 +85,7 @@ import {
 } from 'lucide-react'
 import { resolveWttUploadUrl } from '@/lib/api/base-url'
 import { BotTransport, requestBotJson, useBotRequest } from './transport'
+import { CompanionBar, CompanionFace, useCompanion } from './companion'
 import { useI18n } from '@/lib/i18n-provider'
 import { withoutChatPassword } from './private-login'
 import { active, Api, audienceName, clock, Directory, Profile, Run, stages, Summary, Timeline, Tr, VoiceCall } from './model'
@@ -351,6 +352,8 @@ function WarmChat({token,id,api}:{token:string;id:string;api:Api}) {
 }
 
 function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; standalone:boolean }) {
+  const {pet,expanded:chatShown,picking,pick}=useCompanion()
+  const screenPicks=useRef(new WeakSet<File>())
   const {prefs,update,dark}=usePreferences()
   useEffect(()=>{
     if(!standalone)return
@@ -588,7 +591,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const localUI=standalone && !!getBotBridge()?.botDevice
   useEffect(()=>{
     const bridge=getBotBridge()
-    if(!localUI||!token||!bridge?.botDevice)return
+    if(!localUI||!token||!bridge?.botDevice||pet)return
     let stopped=false, timer:ReturnType<typeof setTimeout>|undefined
     async function register(attempt=0){
       clearTimeout(timer)
@@ -609,7 +612,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     online()
     window.addEventListener('online',online)
     return ()=>{stopped=true;clearTimeout(timer);window.removeEventListener('online',online)}
-  },[token,localUI,api])
+  },[token,localUI,api,pet])
   const computer=useComputer(id,api,localUI,tr)
   const detected=computer.local
   const available=computer.available
@@ -790,19 +793,28 @@ const sharedBots=useSWR<Shared[]>(['shared',request],()=>api('/shared'),{refresh
   const reading=uploads.reading
   const [selecting,setSelecting]=useState(false)
   const canSelect=standalone&&!!getBotBridge()?.botRegion&&!!b&&!room&&!busy&&!controlling&&!goal&&!reading&&!selecting&&!['agent','cloud','team'].includes(execution)
-  const pointFile=useRef<File>()
+  const pointFiles=useRef<File[]>()
   const currentChat=useRef('')
   currentChat.current=room?'':id||''
   async function point(global=false){
     if(!canSelect)return warn(tr('请先打开空闲的 Bot 私聊','Open an idle Bot chat first'))
     setSelecting(true)
     try{
-      const data=await getBotBridge()?.botRegion?.(tr('zh','en'),global)
-      if(!data||currentChat.current!==id)return
-      const bytes=Uint8Array.from(atob(data.split(',')[1]),c=>c.charCodeAt(0))
-      const file=new File([bytes],'Screen-'+Date.now()+'.png',{type:'image/png'})
-      if(prefs.pointVoice&&!refs.length&&!draft&&!quote&&!live)pointFile.current=file
-      await uploads.add([file])
+      if(refs.length>=20)return warn(tr('每条消息最多 20 个附件','Maximum 20 files per message'))
+      const bridge=getBotBridge()
+      const lang=tr('zh','en')
+      const images=bridge?.botRegions?await bridge.botRegions(lang,global,20-refs.length):
+        [await bridge?.botRegion?.(lang,global)]
+      if(!images?.length||currentChat.current!==id)return
+      const stamp=Date.now()
+      const files=images.flatMap((data,index)=>{
+        if(!data)return []
+        const bytes=Uint8Array.from(atob(data.split(',')[1]),c=>c.charCodeAt(0))
+        return [new File([bytes],'Screen-'+stamp+'-'+(index+1)+'.png',{type:'image/png'})]
+      })
+      files.forEach(file=>screenPicks.current.add(file))
+      if(files.length&&prefs.pointVoice&&!refs.length&&!draft&&!quote&&!live)pointFiles.current=files
+      await uploads.add(files)
       if(currentChat.current===id)composer.current?.focus()
     }catch{
       warn(getBotBridge()?.platform==='win32'
@@ -870,17 +882,21 @@ const sharedBots=useSWR<Shared[]>(['shared',request],()=>api('/shared'),{refresh
   const refresh = useCallback(async () => {
     await Promise.all([updateTimeline(), updateRoster()])
   }, [updateTimeline, updateRoster])
-  const screenAttachment=refs.length===1&&attachment?.upload_id?{name:attachment.name,upload_id:attachment.upload_id}:undefined
+  const screenAttachment=refs.length&&refs.every(f=>f.upload_id&&f.kind==='image'&&f.preview&&screenPicks.current.has(f.preview))
+    ?refs.map(f=>({name:f.name,upload_id:f.upload_id!})):undefined
   const voice=useBotVoice({bot:!room && roster.data?.paid ? id || '' : '',chatCache,tr,api,input:composer,value:draft,microphone:prefs.microphone,
     blocked:busy||reading||controlling,
-    callBlocked:!!live||!!quote||!!draft||!!refs.length||!!owner||!['auto','direct'].includes(execution),
+    callBlocked:!!live||!!quote||!!draft||!!refs.length&&!screenAttachment||!!owner||!['auto','direct'].includes(execution),
     selection:screenAttachment,consumed:fileId=>setRefs(items=>items.filter(x=>x.upload_id!==fileId)),
     setValue:text=>{write(text)},refresh,fail,clearError:()=>warn(''),runs})
   useEffect(()=>{
-    if(selecting||reading||!pointFile.current)return
-    const file=pointFile.current
-    pointFile.current=undefined
-    if(attachment?.preview===file&&screenAttachment&&prefs.pointVoice&&
+    if(pet&&!chatShown&&voice.active)voice.stop()
+  },[pet,chatShown,voice.active,voice.stop])
+  useEffect(()=>{
+    if(selecting||reading||!pointFiles.current)return
+    const files=pointFiles.current
+    pointFiles.current=undefined
+    if(files.length===refs.length&&files.every((file,i)=>refs[i].preview===file)&&screenAttachment&&prefs.pointVoice&&
        !busy&&!draft&&!quote&&!live&&!room&&!voice.active&&document.hasFocus())voice.quickCall(screenAttachment)
   })
   useEffect(()=>{
@@ -923,6 +939,19 @@ const sharedBots=useSWR<Shared[]>(['shared',request],()=>api('/shared'),{refresh
   // The server's approval phase also covers the short wait for a native claim.
   const devicePending=(r:Run)=>r.status==='approval'&&automatic(r)&&(!ask||r.id!==autoRun)
   const activityLabel=(r:Run)=>devicePending(r)?labels.device_wait:stateLabel(r,labels)
+  useEffect(()=>{
+    if(!pet||!chatShown)return
+    const frame=requestAnimationFrame(()=>{
+      composer.current?.focus({preventScroll:true})
+      if(scroll.current)scroll.current.scrollTop=scroll.current.scrollHeight
+    })
+    return ()=>cancelAnimationFrame(frame)
+  },[pet,chatShown,id,scroll])
+  useEffect(()=>{
+    if(!picking||!chatShown||!b||selecting)return
+    pick(false)
+    void point(true)
+  })
   const accessError=tr('本次任务已中断，请检查执行结果。','This task was interrupted. Check the result.')
   const accessUpdate=useRef({refresh,accessError})
   useEffect(()=>{accessUpdate.current={refresh,accessError}},[refresh,accessError])
@@ -1061,11 +1090,11 @@ const sharedBots=useSWR<Shared[]>(['shared',request],()=>api('/shared'),{refresh
   const rosterRevision=useRef('')
   useEffect(() => {
     if (room || !b?.id) return
-    if (summary?.unread && !document.hidden)
+    if (summary?.unread && !document.hidden && chatShown)
       void api(root + '/seen', 'POST')
         .then(() => updateRoster())
         .catch(fail)
-  }, [room,b?.id,summary?.unread,summary?.latest,root,api,fail,updateRoster])
+  }, [room,b?.id,summary?.unread,summary?.latest,root,api,fail,updateRoster,chatShown])
   useEffect(()=>{
     if(room||!summary?.latest)return
     const revision=[id,summary.latest,summary.status,summary.updated].join(':')
@@ -1555,9 +1584,13 @@ const sharedBots=useSWR<Shared[]>(['shared',request],()=>api('/shared'),{refresh
     if(standalone&&auth?.reopen)await auth.syncAccount()
     await signOut({callbackUrl:standalone?'/bot':location.pathname.startsWith('/mobile')?'/mobile/login':'/login'})
   })().catch(()=>warn(tr('退出未完成，请重试。','Could not sign out. Try again.')))
+  const companion=pet&&{pet,tr,name:identity?.name||'WTT Bot',avatar:identity?.avatar??0,
+    phase:voice.phase!=='idle'?voice.phase:last&&devicePending(last)?'waiting':last?.status||summary?.status,
+    activity:last&&live?activityLabel(last):'',motion:prefs.motion}
   return (
     <main
       className={s.app}
+      data-companion={pet?(chatShown?'chat':'face'):undefined}
       data-desktop-os={standalone?getBotBridge()?.platform:undefined}
       data-dark={dark} data-motion={prefs.motion} data-custom-accent={!!accents[prefs.accent]}
       style={{ '--roster-width': rosterWidth + 'px', '--detail-width': detailWidth + 'px', '--paint':paint } as CSSProperties}
@@ -1569,6 +1602,7 @@ const sharedBots=useSWR<Shared[]>(['shared',request],()=>api('/shared'),{refresh
           if(searching){setSearching(false);return}
           if(voice.closePanel())return
           if(voice.active){ voice.stop(); return }
+          if(pet&&!panel&&!preferences){void pet.action('fold');return}
           open(null)
           menu(false)
         }
@@ -1596,6 +1630,7 @@ const sharedBots=useSWR<Shared[]>(['shared',request],()=>api('/shared'),{refresh
         }
       }}
     >
+      {companion&&!chatShown&&<CompanionFace {...companion}/>}
       {voice.banner(bots.find(x=>x.id===voice.owner)?.name||'Bot',()=>choose(voice.owner))}
       {searching&&<BotSearch tr={tr} api={api} bots={bots} pick={choose} close={()=>setSearching(false)}
         rooms={(rooms.data||[]).map(g=>({...g,open:()=>visitRoom(g.id)}))}
@@ -1680,7 +1715,9 @@ const sharedBots=useSWR<Shared[]>(['shared',request],()=>api('/shared'),{refresh
         onDragOver={e=>{if(e.dataTransfer.types.includes('Files')){e.preventDefault();uploads.drag(true)}}}
         onDragLeave={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node|null))uploads.drag(false)}}
         onDrop={e=>{if(e.dataTransfer.types.includes('Files')){e.preventDefault();void uploads.add(Array.from(e.dataTransfer.files))}}}>
-        <header>
+        {companion?<CompanionBar {...companion} id={id} bots={bots} canPick={canSelect} point={()=>void point()}
+          locked={reading||busy||selecting||!!refs.length||!!owner||voice.active} choose={choose}
+          fold={()=>void companion.pet.action('fold')}/>:<header>
           <span className={s.fold}>{icon(tr('切换侧栏', 'Toggle sidebar'), <PanelLeft />, () => {
             if (panel && (matchMedia('(max-width: 1160px)').matches ||
                 ((panel === 'live' || panel === 'interactive') && matchMedia('(max-width: 1240px)').matches))) {
@@ -1717,7 +1754,7 @@ const sharedBots=useSWR<Shared[]>(['shared',request],()=>api('/shared'),{refresh
               <Copy size={15}/>{tr('复制私有链接','Copy private link')}
             </button></>}
           </ActionMenu>}
-        </header>
+        </header>}
         <div
           ref={scroll}
           className={s.stream}
@@ -2146,8 +2183,9 @@ const sharedBots=useSWR<Shared[]>(['shared',request],()=>api('/shared'),{refresh
                   <span>@{appName(key)}</span><X size={13}/></button>)}</div>}
               {mention!==undefined&&!controlling&&!busy&&<AppCatalog api={api} tr={tr} token={token} use={attachApp}
                 mention={mention} manage={()=>open('apps')}/>}
-              {!!refs.length&&<div className={s.refList}>{refs.map(item=>
+              {!!refs.length&&<div className={s.refList}>{refs.map((item,index)=>
                 <DraftAttachment key={item.upload_id||item.name} item={item} tr={tr} disabled={reading||busy}
+                  displayName={item.preview&&screenPicks.current.has(item.preview)?tr('选区 ','Selection ')+(index+1):undefined}
                   fail={fail} remove={()=>uploads.remove(item)}/>)}</div>}
               {quote&&<div className={s.quoteLine}>
                 <button type="button" className={s.quote} onClick={()=>original(quote.id)}>
