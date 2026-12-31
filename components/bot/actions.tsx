@@ -1,6 +1,6 @@
 import {useEffect,useLayoutEffect,useRef,useState,type ReactNode,type MouseEvent} from 'react'
 import {Check, ChevronDown, Copy, Ellipsis, Eye, EyeOff, FolderInput, FolderPlus, Hash, Mail, MailOpen, Pencil, Pin, PinOff, Reply, SmilePlus, SquareArrowOutUpRight, Trash2} from 'lucide-react'
-import {active,clock,stages,type Summary,type Run,type Tr,type Api} from './model'
+import {active,clock,devicePhase,stages,type Summary,type Run,type Tr,type Api} from './model'
 import Face from './face'
 import {getDesktopBridge} from '@/lib/desktop'
 import {Search,Settings,Users,MessageSquare,X,Star,FileText} from 'lucide-react'
@@ -61,9 +61,9 @@ export function Conversations({bots,tr,current,busy,pick,change,fail,filter,aski
     setMenu(undefined)
   }
   function row(b:Summary){
-    const devicePending=b.deviceClaim&&b.status==='approval'&&(!askingRun||askingRun!==b.latest)
-    const status=devicePending?'waiting':b.status
-    const label=devicePending?labels.device_wait:b.deviceClaim&&status==='waiting'?labels.desktop_running:labels[status||'']
+    const phase=devicePhase(b.status,b.deviceClaim,!!askingRun&&askingRun===b.latest)
+    const status=phase==='device_wait'?'waiting':b.status
+    const label=labels[phase||'']
     return <div key={b.id} className={s.botRow} onContextMenu={e=>show(e,b)}>
       <button aria-current={b.id===current} data-state={status==='approval'?'approval':active(status)?'live':status}
         disabled={busy} onClick={()=>pick(b.id)}>

@@ -119,6 +119,11 @@ export const audienceName=(x:{scope?:string;team:string},tr:Tr)=>x.scope==='publ
   x.scope==='private'?tr('仅自己','Only me'):x.team||tr('指定用户','Selected users')
 export const active = (status?: string) =>
   ['queued', 'thinking', 'waiting', 'approval'].includes(status || '')
+export function devicePhase(status?:string, claim?:boolean, asking=false) {
+  if (claim && status==='approval' && !asking) return 'device_wait'
+  if (claim && status==='waiting') return 'desktop_running'
+  return status
+}
 export const stages = (tr: Tr): Record<string, string> => ({
   mission_research:tr('收集资料','Research'),mission_ready:tr('资料已核对','Research complete'),
   mission_audit:tr('目标核对','Mission check'),file_audit:tr('文件回读','File check'),

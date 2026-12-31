@@ -2456,6 +2456,7 @@ const sharedBots=useSWR<Shared[]>(['shared',request],()=>api('/shared'),{refresh
               }}
               initial={runs.find(r=>r.action.interactive&&active(r.status))?.id}/>}
             {panel==='tasks' && <TaskBoard token={token} bots={bots} api={api} tr={tr} fail={fail} refresh={refresh}
+              askingRun={ask?autoRun:undefined}
               visit={job=>{
                 if(job.id===slots[job.bot_id]?.flight?.task.id){choose(job.bot_id);open('live')}
                 else if(active(job.status)&&['cloud_live','cloud_form','cloud_applied'].includes(job.stage||'')){

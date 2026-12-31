@@ -504,6 +504,23 @@ test('a second window observes native DSH execution without requesting a second 
   await expect(page.getByText(/Needs your OK|Review on desktop/)).toHaveCount(0)
 })
 
+test('Tasks distinguishes device claims from human approvals for the same Bot',async({page})=>{
+  await prepare(page,false)
+  await page.setViewportSize({width:1100,height:760})
+  const job={bot_id:bot,status:'approval',created:stamp,updated:stamp,tokens:0}
+  await page.route('**/bot/tasks',r=>r.fulfill({json:[
+    {...job,id:'one',deviceClaim:true,prompt:'Collect samples'},
+    {...job,id:'two',deviceClaim:true,status:'waiting',prompt:'Process samples'},
+    {...job,id:'three',prompt:'Review connector'},
+  ]}))
+  await page.goto('/bot')
+  await page.getByRole('button',{name:'View conversation details'}).click()
+  await page.getByRole('button',{name:'Tasks',exact:true}).click()
+  await expect(page.getByRole('button',{name:/Waiting for device.*Collect samples/})).toBeVisible()
+  await expect(page.getByRole('button',{name:/Running on desktop.*Process samples/})).toBeVisible()
+  await expect(page.getByRole('button',{name:/Needs your OK.*Review connector/})).toBeVisible()
+})
+
 test('Chat wakes a native wait only after an accepted update; delivery is not a permission prompt',async({page})=>{
   await prepare(page,false)
   await page.addInitScript(()=>{

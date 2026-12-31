@@ -1,17 +1,17 @@
 import {useRef,useState} from 'react'
 import useSWR from 'swr'
 import {ArrowRight, ArrowUp, Check, CirclePause, Clock3, FileText, Inbox, RefreshCw, Square, Users} from 'lucide-react'
-import {active,clock,stages,type Api,type Run,type Summary,type Tr} from './model'
+import {active,clock,devicePhase,stages,type Api,type Run,type Summary,type Tr} from './model'
 import s from './bot.module.css'
 
 type Job = Pick<Run,'id'|'status'|'prompt'|'tokens'|'created'|'updated'> & {
-  cloud?:boolean
+  cloud?:boolean; deviceClaim?:boolean
   bot_id:string; stage?:string; file?:string; progress?:string; source?:string; steps?:number
 }
 const pending=(job:Job)=>active(job.status)||['deferred','sleeping'].includes(job.status)
 type Common={api:Api; bots:Summary[]; tr:Tr; fail:(e:unknown)=>void}
-export function TaskBoard({api,bots,tr,fail,token,visit,refresh}:Common & {
- token:string;visit:(job:Job)=>void;refresh:()=>Promise<void>
+export function TaskBoard({api,bots,tr,fail,token,visit,refresh,askingRun}:Common & {
+ token:string;visit:(job:Job)=>void;refresh:()=>Promise<void>;askingRun?:string
 }){
   const previous=useRef('')
   const {data,mutate,error}=useSWR<Job[]>(['bot-tasks',token],()=>api<Job[]>('/tasks'),{
@@ -43,7 +43,8 @@ export function TaskBoard({api,bots,tr,fail,token,visit,refresh}:Common & {
     {error?<p role="alert">{error.message}</p>:!data?<div className={s.loading}/>:!rows.length?<div className={s.center}><Inbox size={22}/>{tr('暂无任务','No tasks')}</div>:null}
     {rows.map(job=>{
       const live=pending(job)
-      const phase=live && job.progress && job.progress!=='running'?job.progress:job.status
+      const phase=live && job.progress && job.progress!=='running'?job.progress:
+        devicePhase(job.status,job.deviceClaim,job.id===askingRun) || job.status
       const stop=tr('停止任务','Stop task')
       return <div className={s.job} key={job.id}>
         <button className={s.jobLink} onClick={()=>visit(job)}>
