@@ -804,13 +804,17 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const pointFiles=useRef<(File|Reference['context'])[]>()
   const currentChat=useRef('')
   currentChat.current=room?'':id||''
-  function addReference(context:{app:string;title?:string;url?:string;text?:string;icon?:string},autoVoice=false){
+  function windowItem(context:NonNullable<Reference['context']>&{icon?:string}){
     const {icon,...window}=context
     const base=[window.app,window.title||window.url&&new URL(window.url).hostname].filter(Boolean).join(' · ').slice(0,150).trim()
     let name=base
     for(let n=2;refs.some(f=>f.name===name);n++)name=base+' ('+n+')'
-    if(!append([{name,content:'',context:window,icon}]))return
-    if(autoVoice&&prefs.pointVoice&&!refs.length&&!draft&&!quote&&!live)pointFiles.current=[window]
+    return {name,content:'',context:window,icon}
+  }
+  function addReference(context:Parameters<typeof windowItem>[0],autoVoice=false){
+    const item=windowItem(context)
+    if(!append([item]))return
+    if(autoVoice&&prefs.pointVoice&&!refs.length&&!draft&&!quote&&!live)pointFiles.current=[item.context]
     composer.current?.focus()
   }
   function dropReference(data:DataTransfer){
@@ -837,9 +841,10 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
       if(quick?.aborted||currentChat.current!==id)return
       if(pick?.captureFailed)return warn(tr('无法截取选区，请检查录屏权限或缩小选区','Check screen capture permissions or select a smaller area.'))
       if(pick?.context===null)return warn(tr('无法读取引用，可拖入链接或拖动截图','No reference available. Drop a link or drag to capture.'))
-      if(pick?.context){
+      if(pick?.context&&!pick.images?.length){
         return addReference(pick.context,true)
       }
+      const source=pick?.context?windowItem(pick.context):undefined
       const images=quick?(pet?.referenceHere?pick?.images:await pet?.pointHere?.(lang)):bridge?.botRegions?await bridge.botRegions(lang,global,20-refs.length):
         [await bridge?.botRegion?.(lang,global)]
       if(!images?.length||quick?.aborted||currentChat.current!==id)return
@@ -850,8 +855,9 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
         return [new File([bytes],'Screen-'+stamp+'-'+(index+1)+'.png',{type:'image/png'})]
       })
       files.forEach(file=>screenPicks.current.add(file))
-      if(files.length&&prefs.pointVoice&&!refs.length&&!draft&&!quote&&!live)pointFiles.current=files
-      await uploads.add(files)
+      if(files.length+refs.length+Number(!!source)>20)return warn(tr('每条消息最多 20 个附件','Maximum 20 files per message'))
+      if(files.length&&prefs.pointVoice&&!refs.length&&!draft&&!quote&&!live)pointFiles.current=source?[source.context,...files]:files
+      await uploads.add(files,source)
       if(currentChat.current===id)composer.current?.focus()
     }catch{
       if(quick?.aborted)return
@@ -996,7 +1002,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const readyToPoint=!!b&&!room&&!busy&&!live&&!controlling&&!goal&&!reading&&!voice.active&&
     refs.length<20&&!cli&&!ssh&&!['agent','cloud','team'].includes(execution)
   useEffect(()=>{
-    if(!pointing||!pet?.pointHere||!chatShown||!b)return
+    if(!pointing||!(pet?.referenceHere||pet?.pointHere)||!chatShown||!b)return
     if(!readyToPoint){aim(false);return}
     const controller=new AbortController()
     // A cached chat can render before Electron has released the previous overlay.

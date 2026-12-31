@@ -203,7 +203,7 @@ export type BotDeviceSettings = {version:string;tray:boolean;login?:boolean;acce
 export type CompanionBridge = {
   quickBar?:boolean
   pointHere?:(lang:string)=>Promise<string[]|undefined>
-  referenceHere?:(lang:string)=>Promise<{images?:string[];captureFailed?:boolean;context?:{app:string;title?:string;url?:string;text?:string;icon?:string}|null}|undefined>
+  referenceHere?:(lang:string)=>Promise<{images?:string[];captureFailed?:boolean;context?:(import('../components/bot/model').WindowReference&{icon?:string})|null}|undefined>
   cancelPoint?:()=>Promise<void>
   action:(action:'ready'|'chat'|'bar'|'expand'|'point'|'fold'|'main'|'menu'|'start'|'move'|'end')=>Promise<void>
   onView:(cb:(expanded:boolean,pick:boolean,bar?:boolean)=>void)=>()=>void

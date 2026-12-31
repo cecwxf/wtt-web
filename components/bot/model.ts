@@ -28,7 +28,8 @@ export type Schedule = {
   filter_field?: string; filter_value?: string
 }
 export type Routine = Schedule & { id: string; due: string | null; paused: boolean; error: string; key_active?: boolean; email_address?: string; notify?:'feishu'|'' }
-export type WindowReference={app:string;title?:string;url?:string;text?:string}
+export type WindowReference={app:string;title?:string;url?:string;text?:string;selected?:boolean
+  element?:{role:string;label?:string;link?:string;ancestors?:string[]}}
 export type Run = {
   outcome?:string
   updates?:import('./steering').Update[]

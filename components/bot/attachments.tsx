@@ -76,12 +76,12 @@ export function useUploads(root:string,api:Api,tr:Tr,refs:Reference[],
     setRefs([])
     return ()=>{active.current?.abort();active.current=null}
   },[root,setRefs])
-  async function add(files:File[]){
+  async function add(files:File[],source?:Reference){
     drag(false)
     if(!files.length)return
     if(!enabled||active.current)return warn(tr('请在普通对话中等待上传完成','Use a private chat and finish the current upload first'))
     const ctrl=active.current=new AbortController()
-    const next=refs.slice(),errors:string[]=[]
+    const next=source?[...refs,source]:refs.slice(),errors:string[]=[]
     warn('')
     try{
       for(const file of files){
@@ -172,6 +172,9 @@ export function WindowCard({item,icon,tr,remove,disabled}:{item:WindowReference;
   const domain=item.url?new URL(item.url).hostname:''
   const title=item.title||domain||item.app
   const label=[item.app,domain||item.title].filter(Boolean).join(' · ')
+  const target=item.element
+  const roles:Record<string,string>={link:'链接',button:'按钮',cell:'单元格',row:'行',table:'表格',heading:'标题',checkbox:'复选框',tab:'标签页',image:'图片',text:'文本'}
+  const localRole=(role:string)=>tr(roles[role]||role,role)
   const badge=icon?<img src={icon} alt="" width={23} height={23}/>:domain?<Link2 size={18}/>:<AppWindow size={18}/>
   return <div className={s.windowCard}>
     <button type="button" data-window-card data-window-url={item.url} aria-label={tr('预览 ','Preview ')+label}
@@ -186,8 +189,14 @@ export function WindowCard({item,icon,tr,remove,disabled}:{item:WindowReference;
         <header>{badge}<span>{item.app}</span><button type="button" onClick={()=>dialog.current?.close()} aria-label={tr('关闭','Close')}><X size={16}/></button></header>
         <strong>{title}</strong>
         {item.url&&<a href={item.url} target="_blank" rel="noreferrer">{item.url}</a>}
+        {target&&<div>
+          <small>{[...(target.ancestors||[]).map(v=>v.replace(/^[a-z]+/,localRole)),localRole(target.role)].join(' › ')}</small>
+          {target.label&&<div>{target.label}</div>}
+          {target.link&&<a href={target.link} target="_blank" rel="noreferrer">{target.link}</a>}
+        </div>}
+        {item.selected&&<small>{tr('选中文字','Selected text')}</small>}
         {item.text&&<blockquote>{item.text}</blockquote>}
-        {!item.url&&!item.text&&<p>{tr('仅获取到窗口标题。可拖动框选内容。','Only the window title is available. Drag to select content.')}</p>}
+        {!item.url&&!item.text&&!target&&<p>{tr('仅获取到窗口标题。可拖动框选内容。','Only the window title is available. Drag to select content.')}</p>}
       </section>
     </dialog>
   </div>

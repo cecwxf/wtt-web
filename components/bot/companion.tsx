@@ -18,7 +18,7 @@ export function useCompanion(){
       compact(!!open&&!!small)
       expand(open)
       pick(open&&choose)
-      aim(!!pet.pointHere&&open&&!choose)
+      aim(!!(pet.referenceHere||pet.pointHere)&&open&&!choose)
     })
     void pet.action('ready')
     return off

@@ -208,6 +208,33 @@ test('Tab picks a Bot for an application window without mixing drafts',async({pa
   expect(sends[0]).toContain('/'+nova+'/send')
 })
 
+test('a visual pick keeps both the offline application and the selected image',async({page})=>{
+  await prepare(page,false)
+  await page.addInitScript(()=>{
+    let update:(shown:boolean,pick:boolean)=>void
+    Object.assign(window,{wttBotWindow:{platform:'win32',companion:{
+      onView:(cb:typeof update)=>{update=cb;return ()=>{}},
+      action:async(op:string)=>update(op==='chat',false),
+      referenceHere:async()=>({context:{app:'Offline editor',title:'Notes',element:{role:'button',label:'Calculate'}},
+        images:[document.createElement('canvas').toDataURL()]})
+    },botRegion:async()=>undefined}})
+  })
+  await page.route('**/bot/'+bot+'/uploads**',r=>{
+    const req=r.request()
+    return r.fulfill({json:req.url().endsWith('/uploads')?{kind:'image',id:'visual',chunk:10240}:
+      req.method()==='PUT'?{offset:req.postDataBuffer()!.length}:{visual:true,readable:true}})
+  })
+  const sends:unknown[]=[]
+  await page.route('**/bot/'+bot+'/send',r=>{sends.push(r.request().postDataJSON());return r.fulfill({json:{id:'reply'}})})
+  await page.goto('/bot')
+  await page.locator('[data-companion=face] > button').click()
+  await expect(page.getByRole('button',{name:/Preview Offline editor/})).toBeVisible()
+  await expect(page.getByRole('button',{name:/Preview Selection/})).toBeVisible()
+  await page.locator('[data-bot-send]').click()
+  await expect.poll(()=>sends.length).toBe(1)
+  expect(sends[0]).toMatchObject({attachment:{window:{app:'Offline editor',element:{role:'button',label:'Calculate'}}},files:[{upload_id:'visual'}]})
+})
+
 test('a page pick stays local until Send and passes the link, not pixels',async({page})=>{
   await prepare(page,false)
   await page.addInitScript(()=>{
@@ -216,7 +243,8 @@ test('a page pick stays local until Send and passes the link, not pixels',async(
       onView:(cb:typeof update)=>{update=cb;return ()=>{}},
       action:async(op:string)=>update(op==='chat',false),
       pointHere:async()=>{throw Error('unexpected screenshot')},
-      referenceHere:async()=>({context:{app:'Browser',title:'QA',url:'https://example.org/docs',text:'Test 8731'}})
+      referenceHere:async()=>({context:{app:'Browser',title:'QA',url:'https://example.org/docs',text:'Test 8731',
+        element:{role:'link',label:'Detail',link:'https://example.net/detail',ancestors:['table','row: 3']}}})
     },botRegion:async()=>undefined}})
   })
   const uploads:string[]=[],sends:unknown[]=[]
@@ -226,6 +254,8 @@ test('a page pick stays local until Send and passes the link, not pixels',async(
   await page.locator('[data-companion=face] > button').click()
   await page.getByRole('button',{name:/Preview Browser/}).click()
   await expect(page.locator('dialog[open]')).toContainText('https://example.org/docs')
+  await expect(page.locator('dialog[open]')).toContainText('table › row: 3 › link')
+  await expect(page.locator('dialog[open] a').last()).toHaveAttribute('href','https://example.net/detail')
   await page.keyboard.press('Escape')
   expect(sends).toEqual([])
   await page.getByRole('button',{name:'Point and Chat',exact:true}).click()
@@ -251,6 +281,7 @@ test('a page pick stays local until Send and passes the link, not pixels',async(
   else await page.locator('[data-bot-input]').press('Enter')
   await expect.poll(()=>sends.length).toBe(2)
   expect(sends[1]).toMatchObject({prompt:'Summarize the attached content.',attachment:{window:{url:'https://example.org/docs'}}})
+  expect(sends[1]).toMatchObject({attachment:{window:{element:{role:'link',link:'https://example.net/detail'}}}})
   expect(uploads).toEqual([])
 })
 
