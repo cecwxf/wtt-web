@@ -1341,6 +1341,21 @@ html:has(.app[data-companion]),body:has(.app[data-companion]) { background:trans
 .draftFile>div,.refList .draftFile>button{padding:4px 7px;height:32px;gap:6px;border:none}
 .draftFile>button:last-of-type{flex:none;width:32px;justify-content:center}
 .draftFile>button svg,.draftFile>div svg{flex:none}
+.app .windowCard{display:flex;align-items:center;max-width:min(100%,290px);min-width:0;background:var(--side);color:var(--ink);padding:0;border:1px solid var(--line);border-radius:8px}
+.windowCard>button{display:flex;align-items:center;gap:9px;padding:7px 9px;min-width:0;text-align:left;border-radius:7px}
+.windowCard>button:hover,.windowDetail button:hover{background:var(--hover)}
+.windowCard>button>span{display:grid;min-width:0;gap:2px}
+.windowCard>button>img,.windowCard>button>svg{flex:none}
+.app .windowCard b,.app .windowCard small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:500 13px/17px var(--bot-sans);color:var(--ink);margin:0}
+.app .windowCard small{font-size:11px;line-height:14px;color:var(--quiet)}
+.windowCard>button:nth-child(2){flex:none;padding:8px;color:var(--quiet)}
+.windowDetail{width:min(380px,92vw);max-height:85dvh;margin:auto;padding:0;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;overflow:auto;white-space:normal;text-align:left}
+.windowDetail::backdrop{background:#0006}
+.windowDetail section{padding:16px;display:grid;gap:12px;font-size:14px;overflow-wrap:anywhere}
+.windowDetail header{display:flex;gap:8px;align-items:center;color:var(--quiet)}
+.windowDetail header button{margin-left:auto;padding:6px;border-radius:50%}
+.windowDetail a{color:var(--accent);word-break:break-all}
+.windowDetail blockquote{white-space:pre-wrap;border-left:2px solid var(--line);padding-left:10px;margin:0}
 .crewProgress{width:100%;padding:8px;color:var(--quiet);white-space:nowrap}
 .crewProgress svg:first-child{color:var(--accent)}
 .crewProgress progress{flex:1;height:5px;min-width:32px;width:auto}

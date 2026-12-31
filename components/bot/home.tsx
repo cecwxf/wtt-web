@@ -5,7 +5,7 @@ import { useSession } from 'next-auth/react'
 import { signOut } from '@/lib/sign-out'
 import type { SettingsPage } from '@/components/ui/wtt-settings-modal'
 import { TemplatePanel } from './template'
-import { DraftAttachment, Originals, UploadLibrary, useUploads, type Reference } from './attachments'
+import { DraftAttachment, Originals, UploadLibrary, WindowCard, useUploads, type Reference } from './attachments'
 import Markdown from './markdown'
 import {APP_MENTION,AppCatalog} from './apps'
 import {Marketplace,type ConnectorDirectory} from './market'
@@ -461,7 +461,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const [error, warn] = useState('')
   const [dismissedProblem,dismissProblem] = useState<unknown>()
   const [busy, lock] = useState(false)
-  const [sending,setSending]=useState<{bot:string;request:string;prompt:string;files:string[]}>()
+  const [sending,setSending]=useState<{bot:string;request:string;prompt:string;files:Reference[]}>()
   const [reconnect,setReconnect]=useState<string>()
   const [reviewId,reviewing]=useState('')
   const [access,setAccess]=useState<{bot:string;run:string}>()
@@ -478,7 +478,8 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const goal = /^\/goal( |$)/.test(draft.trimStart())
   const longText=draft.length>12000
   const attachment=refs[0]
-  const localFiles=refs.filter(x=>!x.source).map(({name,content,upload_id})=>upload_id?{name,upload_id}:{name,content})
+  const localFiles=refs.filter(x=>!x.source).map(({name,content,upload_id,context})=>
+    context?{name,window:context}:upload_id?{name,upload_id}:{name,content})
   const singleLocal=refs.length===localFiles.length && refs.length<=1
   function append(items:typeof refs){
     const next=[...refs,...items]
@@ -790,19 +791,25 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const liveCli=!!adapterStep&&(redirect||['codex','claude','pi'].includes(adapterStep.adapter||''))
   const reviewingResult=!liveCli&&(last?.action.selected_cli||last?.action.cloud_cli||last?.action.consult)
   const uploads=useUploads(root,api,tr,refs,setRefs,warn,!!b&&!room&&!busy&&!controlling&&!goal&&!['agent','cloud'].includes(execution))
+  const switchedWindows=useRef<{root:string;refs:Reference[]}>()
+  useEffect(()=>{
+    const transfer=switchedWindows.current
+    switchedWindows.current=undefined
+    if(transfer?.root===root)setRefs(transfer.refs)
+  },[root])
   const reading=uploads.reading
   const [selecting,setSelecting]=useState(false)
   const canSelect=standalone&&!!getBotBridge()?.botRegion&&!!b&&!room&&!busy&&!controlling&&!goal&&!reading&&!selecting&&!['agent','cloud','team'].includes(execution)
-  const pointFiles=useRef<File[]>()
+  const pointFiles=useRef<(File|Reference['context'])[]>()
   const currentChat=useRef('')
   currentChat.current=room?'':id||''
   function addReference(context:{app:string;title?:string;url?:string;text?:string;icon?:string},autoVoice=false){
-    const {app,title,url,text,icon}=context
-    const content=[app,title,url,text].filter(Boolean).join('\n')
-    const name='Reference-'+Date.now()+'.txt'
-    const preview=new File([content],name,{type:'text/plain'})
-    if(!append([{name,content,preview,context:{app,title,url,icon}}]))return
-    if(autoVoice&&prefs.pointVoice&&!refs.length&&!draft&&!quote&&!live)pointFiles.current=[preview]
+    const {icon,...window}=context
+    const base=[window.app,window.title||window.url&&new URL(window.url).hostname].filter(Boolean).join(' · ').slice(0,150).trim()
+    let name=base
+    for(let n=2;refs.some(f=>f.name===name);n++)name=base+' ('+n+')'
+    if(!append([{name,content:'',context:window,icon}]))return
+    if(autoVoice&&prefs.pointVoice&&!refs.length&&!draft&&!quote&&!live)pointFiles.current=[window]
     composer.current?.focus()
   }
   function dropReference(data:DataTransfer){
@@ -827,7 +834,8 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
       const lang=tr('zh','en')
       const pick=quick&&pet?.referenceHere?await pet.referenceHere(lang):undefined
       if(quick?.aborted||currentChat.current!==id)return
-      if(pick?.context===null)return warn(tr('无法读取引用，可拖动截图','No reference available. Drag to capture instead.'))
+      if(pick?.captureFailed)return warn(tr('无法截取选区，请检查录屏权限或缩小选区','Check screen capture permissions or select a smaller area.'))
+      if(pick?.context===null)return warn(tr('无法读取引用，可拖入链接或拖动截图','No reference available. Drop a link or drag to capture.'))
       if(pick?.context){
         return addReference(pick.context,true)
       }
@@ -916,7 +924,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const voice=useBotVoice({bot:!room && roster.data?.paid ? id || '' : '',chatCache,tr,api,input:composer,value:draft,microphone:prefs.microphone,
     blocked:busy||reading||controlling,
     callBlocked:!!live||!!quote||!!draft||!!refs.length&&!screenAttachment||!!owner||!['auto','direct'].includes(execution),
-    selection:screenAttachment,consumed:file=>setRefs(items=>items.filter(x=>x.name!==file.name||x.upload_id!==file.upload_id||!file.upload_id&&x.content!==file.content)),
+    selection:screenAttachment,consumed:file=>setRefs(items=>items.filter(x=>x.name!==file.name||x.upload_id!==file.upload_id||x.context!==file.window)),
     setValue:text=>{write(text)},refresh,fail,clearError:()=>warn(''),runs})
   useEffect(()=>{
     if(pet&&!chatShown&&voice.active)voice.stop()
@@ -925,7 +933,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     if(selecting||reading||!pointFiles.current)return
     const files=pointFiles.current
     pointFiles.current=undefined
-    if(files.length===refs.length&&files.every((file,i)=>refs[i].preview===file)&&screenAttachment&&prefs.pointVoice&&
+    if(files.length===refs.length&&files.every((file,i)=>file&&(refs[i].context||refs[i].preview)===file)&&screenAttachment&&prefs.pointVoice&&
        !busy&&!draft&&!quote&&!live&&!room&&!voice.active&&document.hasFocus())voice.quickCall(screenAttachment)
   })
   useEffect(()=>{
@@ -1278,8 +1286,10 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
       if(calls.length)setEarlierCalls(rows=>[...rows,...calls])
     }
   },[info])
-  function choose(next = '') {
-    aim(false)
+  function choose(next = '',switchTarget=false) {
+    if(!switchTarget)aim(false)
+    switchedWindows.current=switchTarget&&refs.length&&refs.every(f=>f.context)
+      ?{root:'/'+next,refs}:undefined
     pageRequest.current++
     setPaging(false)
     const target=bots.find(item=>item.id===next)
@@ -1295,7 +1305,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     write(drafts.current.get(next) || '')
     latest()
     team('')
-    setRefs([])
+    if(!switchTarget)setRefs([])
     prepend([])
     setEarlierCalls([])
     hasMore(true)
@@ -1435,7 +1445,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     if(launch?.bot===id) return
     setCardTurn({request:requestId,after:0})
     latest()
-    setSending({bot:id,request:requestId,prompt:draft,files:refs.map(f=>f.name)})
+    setSending({bot:id,request:requestId,prompt:draft,files:refs})
     await act(async () => {
       const bridge=getBotBridge()
       const local=!appTurn&&(!quote || (quote.side==='prompt'?bridge?.selectBot:bridge?.openBotWindow))&&!goal&&['auto','direct'].includes(execution)
@@ -1643,6 +1653,17 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
       style={{ '--roster-width': rosterWidth + 'px', '--detail-width': detailWidth + 'px', '--paint':paint } as CSSProperties}
       data-folded={compact}
       data-panel={!!panel && panel!=='new'}
+      onKeyDownCapture={e=>{
+        if(!pet||(!pointing&&!refs.length)||e.key!=='Tab'||e.altKey||e.ctrlKey||e.metaKey||e.nativeEvent.isComposing||
+           document.querySelector('dialog[open]')||!chatShown||!id||busy||!b||voice.active||owner||reading||
+           refs.some(f=>!f.context)||e.target!==composer.current)return
+        const available=bots.filter(item=>!item.hidden||item.id===id)
+        const index=available.findIndex(item=>item.id===id)
+        if(index<0||available.length<2)return
+        e.preventDefault()
+        e.stopPropagation()
+        if(!e.repeat)choose(available[(index+(e.shiftKey?-1:1)+available.length)%available.length].id,true)
+      }}
       onKeyDown={(e) => {
         if (e.key === 'Escape') {
           if(e.target instanceof Element&&e.target.closest('dialog[open]'))return
@@ -1773,7 +1794,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
           }
         }}>
         {companion?<CompanionBar {...companion} id={id} bots={bots} canPick={canSelect} pointing={pointing}
-          point={()=>pointing?aim(false):void point()}
+          point={()=>pointing?aim(false):pet?.referenceHere&&readyToPoint?aim(true):void point()}
           locked={reading||busy||selecting&&!pointing||!!refs.length||!!owner||voice.active} choose={choose}
           fold={()=>void companion.pet.action('fold')}/>:<header>
           <span className={s.fold}>{icon(tr('切换侧栏', 'Toggle sidebar'), <PanelLeft />, () => {
@@ -2124,7 +2145,8 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
             ))}
           {sending&&sending.bot===id&&!runs.some(r=>r.request_id===sending.request||r.id===sending.request)&&
             <article data-state="sending" aria-busy="true">
-              <div className={s.question}>{sending.files.map(name=><small key={name}>{name}</small>)}
+              <div className={s.question}>{sending.files.map(f=>f.context?
+                <WindowCard key={f.name} item={f.context} icon={f.icon} tr={tr}/>:<small key={f.name}>{f.name}</small>)}
                 {displayPrompt(sending.prompt)}<small role="status">{tr('发送中…','Sending…')}</small>
               </div>
             </article>}

@@ -110,6 +110,49 @@ test('companion keeps drafts and sends both picks to the chosen Bot: '+platform,
   expect(sidebar).toEqual([])
 })
 
+test('Tab picks a Bot for an application window without mixing drafts',async({page})=>{
+  const nova='55df4751-0588-40cc-bd8f-5482bfae3620'
+  await prepare(page,true,nova)
+  await page.setViewportSize({width:428,height:590})
+  await page.addInitScript(()=>{
+    let update:(show:boolean,pick:boolean)=>void
+    let done:(data?:unknown)=>void
+    Object.assign(window,{wttBotWindow:{platform:'win32',companion:{
+      onView:(cb:typeof update)=>{update=cb;return ()=>{}},
+      action:async(op:string)=>update(op==='chat',false),
+      pointHere:async()=>undefined,
+      referenceHere:()=>new Promise(resolve=>{done=resolve}),
+      cancelPoint:async()=>done?.()
+    },botRegion:async()=>undefined}})
+    window.addEventListener('qa-pick',()=>done({context:{app:'Editor',title:'Quarterly Report',text:'Subtotal 934'}}))
+  })
+  const sends:string[]=[]
+  await page.route('**/bot/*/send',r=>{sends.push(r.request().url());return r.fulfill({json:{id:'reply'}})})
+  await page.goto('/bot')
+  await page.locator('[data-companion=face] > button').click()
+  const input=page.locator('[data-bot-input]')
+  await expect(page.getByRole('button',{name:'Stop pointing'})).toBeVisible()
+  await input.fill('Atlas private')
+  await input.press('Tab')
+  await expect(input).toHaveAttribute('placeholder',/Nova/)
+  await expect(input).toHaveValue('')
+  await expect(page.getByRole('button',{name:'Stop pointing'})).toBeVisible()
+  await page.evaluate(()=>window.dispatchEvent(new Event('qa-pick')))
+  const card=page.getByRole('button',{name:/Preview Editor/})
+  await expect(card).toBeVisible()
+  await input.press('Shift+Tab')
+  await expect(input).toHaveValue('Atlas private')
+  await expect(card).toBeVisible()
+  await input.press('Tab')
+  await expect(input).toHaveAttribute('placeholder',/Nova/)
+  await expect(input).toHaveValue('')
+  await input.fill('Summarize the selected window')
+  await page.screenshot({path:'test-results/window-reference.png'})
+  await page.locator('[data-bot-send]').click()
+  await expect.poll(()=>sends.length).toBe(1)
+  expect(sends[0]).toContain('/'+nova+'/send')
+})
+
 test('a page pick stays local until Send and passes the link, not pixels',async({page})=>{
   await prepare(page,false)
   await page.addInitScript(()=>{
@@ -130,6 +173,9 @@ test('a page pick stays local until Send and passes the link, not pixels',async(
   await expect(page.locator('dialog[open]')).toContainText('https://example.org/docs')
   await page.keyboard.press('Escape')
   expect(sends).toEqual([])
+  await page.getByRole('button',{name:'Point and Chat',exact:true}).click()
+  await expect(page.getByRole('button',{name:/Preview Browser/})).toHaveCount(2)
+  await page.getByRole('button',{name:/Remove Browser/}).last().click()
   await page.locator('[data-bot-input]').evaluate(el=>{
     const data=new DataTransfer()
     data.setData('text/uri-list','https://example.org/info?token=private&page=5')
@@ -139,8 +185,9 @@ test('a page pick stays local until Send and passes the link, not pixels',async(
   await page.locator('[data-bot-input]').fill('What is selected?')
   await page.locator('[data-bot-send]').click()
   await expect.poll(()=>sends.length).toBe(1)
-  expect(sends[0]).toMatchObject({prompt:'What is selected?',attachment:{content:'Browser\nQA\nhttps://example.org/docs\nTest 8731'}})
-  expect(sends[0]).toMatchObject({files:[{content:'Link\nhttps://example.org/info?page=5'}]})
+  expect(sends[0]).toMatchObject({prompt:'What is selected?',attachment:{window:{app:'Browser',title:'QA',url:'https://example.org/docs',text:'Test 8731'}}})
+  expect(sends[0]).toMatchObject({files:[{window:{app:'Link',url:'https://example.org/info?page=5'}}]})
+  expect(JSON.stringify(sends[0])).not.toContain('.txt')
   expect(uploads).toEqual([])
 })
 

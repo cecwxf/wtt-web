@@ -3,7 +3,7 @@ import {AppWindow, Link2, Download, FileText, FileAudio, Film, ImageIcon, Loader
 import useSWR from 'swr'
 import dynamic from 'next/dynamic'
 import {useBotRequest} from './transport'
-import type {Api,Run,Tr} from './model'
+import type {Api,Run,Tr,WindowReference} from './model'
 import s from './bot.module.css'
 import Markdown from './markdown'
 
@@ -53,7 +53,7 @@ export function TextAttachment({name,text,tr,excerpt=true}:{name:string;text:str
 }
 
 export type Reference = {name:string; content:string; source?:string; partial?:boolean; upload_id?:string; size?:number; saved?:boolean
-  context?:{app:string;title?:string;url?:string;icon?:string}
+  context?:WindowReference;icon?:string
   kind?:string; readable?:boolean; visual?:boolean; preview?:File}
 const MB=1024**2
 const sizeText=(n:number)=>n>=MB?(n/MB).toFixed(1)+' MB':Math.ceil(n/1024)+' KB'
@@ -167,6 +167,29 @@ export function Thumb({item}:{item:Reference}){
   return src?<img className={s.thumb} src={src} alt=""/>:<Icon size={15}/>
 }
 
+export function WindowCard({item,icon,tr,remove,disabled}:{item:WindowReference;icon?:string;tr:Tr;remove?:()=>void;disabled?:boolean}){
+  const dialog=useRef<HTMLDialogElement>(null)
+  const domain=item.url?new URL(item.url).hostname:''
+  const title=item.title||domain||item.app
+  const label=[item.app,domain||item.title].filter(Boolean).join(' · ')
+  const badge=icon?<img src={icon} alt="" width={23} height={23}/>:domain?<Link2 size={18}/>:<AppWindow size={18}/>
+  return <div className={s.windowCard}>
+    <button type="button" data-window-url={item.url} aria-label={tr('预览 ','Preview ')+label}
+      title={title} onClick={()=>dialog.current?.showModal()}>
+      {badge}<span><b>{title}</b><small>{[item.app,item.title&&domain].filter(Boolean).join(' · ')}</small></span>
+    </button>
+    {remove&&<button type="button" aria-label={tr('移除 ','Remove ')+label} disabled={disabled} onClick={remove}><X size={14}/></button>}
+    <dialog className={s.windowDetail} ref={dialog} aria-label={title} onClick={e=>{if(e.target===dialog.current)dialog.current.close()}}>
+      <section>
+        <header>{badge}<span>{item.app}</span><button type="button" onClick={()=>dialog.current?.close()} aria-label={tr('关闭','Close')}><X size={16}/></button></header>
+        <strong>{title}</strong>
+        {item.url&&<a href={item.url} target="_blank" rel="noreferrer">{item.url}</a>}
+        {item.text&&<blockquote>{item.text}</blockquote>}
+      </section>
+    </dialog>
+  </div>
+}
+
 export function DraftAttachment({item,tr,remove,disabled,fail,displayName=item.name}:{item:Reference;tr:Tr;remove:()=>void;disabled:boolean;fail:(e:unknown)=>void;displayName?:string}){
   const [preview,show]=useState<Preview>()
   const [opening,start]=useState(false)
@@ -181,10 +204,9 @@ export function DraftAttachment({item,tr,remove,disabled,fail,displayName=item.n
     }).catch(error=>{if(live){start(false);fail(error)}})
     return ()=>{live=false;URL.revokeObjectURL(url)}
   },[opening,file,mime,item.name,fail])
-  const ctx=item.context
-  if(ctx)displayName=[ctx.app,ctx.url?new URL(ctx.url).hostname:ctx.title].filter(Boolean).join(' · ')
+  if(item.context)return <WindowCard item={item.context} icon={item.icon} tr={tr} disabled={disabled} remove={remove}/>
   const title=tr('预览 ','Preview ')+displayName
-  const label=<>{ctx?(ctx.icon?<img src={ctx.icon} alt="" width={18} height={18}/>:ctx.url?<Link2 size={16}/>:<AppWindow size={16}/>):<Thumb item={item}/>}<span>{displayName}</span>
+  const label=<><Thumb item={item}/><span>{displayName}</span>
     {item.readable===false?(item.visual?tr(' · 首帧',' · Frame'):tr(' · 仅原件',' · Original only')):
       item.partial&&(['video','audio'].includes(item.kind||'')?tr(' · 前 30 秒',' · First 30s'):tr(' · 节选',' · Excerpt'))}</>
   return <div className={s.draftFile}>
@@ -250,6 +272,7 @@ export function Originals({files,root,tr,fail}:{files:Upload[];root:string;tr:Tr
     }catch(e){if(!ctrl.signal.aborted)fail(e)}finally{set('')}
   }
   return <div className={s.originals}>{files.map(f=>{
+    if(f.window)return <WindowCard key={f.name} item={f.window} tr={tr}/>
     const expired=!!f.expires&&Date.parse(f.expires)<Date.now()
     const canPreview=!!previewType(f.name)
     return <div key={f.upload_id||f.name}>

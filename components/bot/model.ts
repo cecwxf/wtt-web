@@ -28,6 +28,7 @@ export type Schedule = {
   filter_field?: string; filter_value?: string
 }
 export type Routine = Schedule & { id: string; due: string | null; paused: boolean; error: string; key_active?: boolean; email_address?: string; notify?:'feishu'|'' }
+export type WindowReference={app:string;title?:string;url?:string;text?:string}
 export type Run = {
   outcome?:string
   updates?:import('./steering').Update[]
@@ -40,7 +41,7 @@ export type Run = {
   status: string
   filename?: string
   deliveries?:Run['attachments']
-  attachments?: {name:string;upload_id?:string;size?:number;kind?:string;partial?:boolean;expires?:string}[]
+  attachments?: {name:string;upload_id?:string;size?:number;kind?:string;partial?:boolean;expires?:string;window?:WindowReference}[]
   tokens: number
   created: string
   updated: string

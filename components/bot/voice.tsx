@@ -14,7 +14,7 @@ import s from './bot.module.css'
 
 type Phase = 'idle'|'starting'|'listening'|'recognizing'|'waiting'|'speaking'|'muted'
 type Props = {bot:string; chatCache:string; tr:Tr; api:Api; input:RefObject<HTMLTextAreaElement>; value:string; microphone?:string
-  selection?:{name:string;upload_id?:string;content?:string}[]; consumed:(file:NonNullable<Props['selection']>[number])=>void; blocked:boolean; callBlocked:boolean
+  selection?:{name:string;upload_id?:string;content?:string;window?:import('./model').WindowReference}[]; consumed:(file:NonNullable<Props['selection']>[number])=>void; blocked:boolean; callBlocked:boolean
   setValue:(text:string)=>void; refresh:()=>Promise<void>; fail:(e:unknown)=>void; clearError:()=>void; runs:Run[]}
 
 export function useBotVoice(props:Props) {
@@ -180,7 +180,7 @@ export function useBotVoice(props:Props) {
       if(files&&(latest.current.bot!==owner||files.length!==latest.current.selection?.length||
           files.some((f,i)=>{
             const other=latest.current.selection?.[i]
-            return other?.upload_id!==f.upload_id||other?.name!==f.name||other?.content!==f.content
+            return other?.upload_id!==f.upload_id||other?.name!==f.name||other?.content!==f.content||other?.window!==f.window
           }))){
         stop();return
       }
