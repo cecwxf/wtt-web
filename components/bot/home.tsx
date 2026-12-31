@@ -799,7 +799,8 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   },[root])
   const reading=uploads.reading
   const [selecting,setSelecting]=useState(false)
-  const canSelect=standalone&&!!getBotBridge()?.botRegion&&!!b&&!room&&!busy&&!controlling&&!goal&&!reading&&!selecting&&!['agent','cloud','team'].includes(execution)
+  const selectionAllowed=standalone&&!!getBotBridge()?.botRegion&&!!b&&!room&&!busy&&!controlling&&!goal&&!reading&&!['agent','cloud','team'].includes(execution)
+  const canSelect=selectionAllowed&&!selecting
   const pointFiles=useRef<(File|Reference['context'])[]>()
   const currentChat=useRef('')
   currentChat.current=room?'':id||''
@@ -826,7 +827,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     }catch{return}
   }
   async function point(global=false,quick?:AbortSignal){
-    if(!canSelect)return warn(tr('请先打开空闲的 Bot 私聊','Open an idle Bot chat first'))
+    if(!(quick?selectionAllowed:canSelect))return warn(tr('请先打开空闲的 Bot 私聊','Open an idle Bot chat first'))
     setSelecting(true)
     try{
       if(refs.length>=20)return warn(tr('每条消息最多 20 个附件','Maximum 20 files per message'))
@@ -991,15 +992,25 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   })
   const pointNow=useRef(point)
   pointNow.current=point
+  const pendingPick=useRef<Promise<void>>()
   const readyToPoint=!!b&&!room&&!busy&&!live&&!controlling&&!goal&&!reading&&!voice.active&&
     refs.length<20&&!cli&&!ssh&&!['agent','cloud','team'].includes(execution)
   useEffect(()=>{
     if(!pointing||!pet?.pointHere||!chatShown||!b)return
     if(!readyToPoint){aim(false);return}
     const controller=new AbortController()
-    void pointNow.current(false,controller.signal).finally(()=>{
+    // A cached chat can render before Electron has released the previous overlay.
+    const previous=pendingPick.current
+    const run=async()=>{
+      if(previous)await previous
+      if(controller.signal.aborted)return
+      composer.current?.focus({preventScroll:true})
+      await pointNow.current(false,controller.signal)
       if(!controller.signal.aborted)aim(false)
-    })
+    }
+    const pending=run()
+    pendingPick.current=pending
+    void pending.finally(()=>{if(pendingPick.current===pending)pendingPick.current=undefined})
     return ()=>{
       controller.abort()
       void pet.cancelPoint?.().catch(()=>{})
@@ -1654,7 +1665,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
       data-folded={compact}
       data-panel={!!panel && panel!=='new'}
       onKeyDownCapture={e=>{
-        if(!pet||(!pointing&&!refs.length)||e.key!=='Tab'||e.altKey||e.ctrlKey||e.metaKey||e.nativeEvent.isComposing||
+        if(!pet||e.key!=='Tab'||e.altKey||e.ctrlKey||e.metaKey||e.nativeEvent.isComposing||
            document.querySelector('dialog[open]')||!chatShown||!id||busy||!b||voice.active||owner||reading||
            refs.some(f=>!f.context)||e.target!==composer.current)return
         const available=bots.filter(item=>!item.hidden||item.id===id)
