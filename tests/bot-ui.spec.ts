@@ -251,14 +251,19 @@ test('Tab picks a Bot for an application window without mixing drafts',async({pa
 test('a visual pick keeps both the offline application and the selected image',async({page})=>{
   const nova='55df4751-0588-40cc-bd8f-5482bfae3620'
   await prepare(page,true,nova)
+  await page.setViewportSize({width:494,height:64})
   await page.addInitScript(()=>{
-    let update:(shown:boolean,pick:boolean)=>void
+    let update:(shown:boolean,pick:boolean,small:boolean)=>void
     Object.assign(window,{wttBotWindow:{platform:'win32',companion:{
       onView:(cb:typeof update)=>{update=cb;return ()=>{}},
-      action:async(op:string)=>update(op==='chat',false),
+      quickBar:true,action:async(op:string)=>{if(op!=='expand')update(op==='bar',false,op==='bar')},
       windowDrafts:true,
-      referenceHere:async()=>({context:{app:'Offline editor',title:'Notes',element:{role:'button',label:'Calculate'}},
-        images:[document.createElement('canvas').toDataURL()]})
+      referenceHere:async()=>{
+        const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d')!
+        ctx.fillStyle='#44bd97'
+        ctx.fillRect(0,0,300,150)
+        return {context:{app:'Offline editor',title:'Notes',element:{role:'button',label:'Calculate'}},images:[canvas.toDataURL()]}
+      }
     },botRegion:async()=>undefined}})
   })
   const requests:string[]=[]
@@ -273,7 +278,16 @@ test('a visual pick keeps both the offline application and the selected image',a
   await page.goto('/bot')
   await page.locator('[data-companion=face] > button').click()
   await expect(page.getByRole('button',{name:/Preview Offline editor/})).toBeVisible()
+  for(const width of [494,395,340]){
+    await page.setViewportSize({width,height:64})
+    await expect(page.locator('[data-companion=bar]')).toBeVisible()
+    for(const selector of ['[data-bot-input]','[data-bot-send]','[data-window-card]','[data-picture-preview]'])
+      await expect(page.locator(selector)).toBeInViewport({ratio:1})
+    await page.screenshot({path:'test-results/inline-picture-'+width+'.png'})
+  }
   await page.getByRole('button',{name:/Preview Selection/}).click()
+  await page.setViewportSize({width:428,height:590})
+  await expect(page.locator('[data-companion=chat]')).toBeVisible()
   await page.getByRole('dialog').getByRole('button',{name:'Close'}).click()
   const input=page.locator('[data-bot-input]')
   await expect(input).toBeFocused()

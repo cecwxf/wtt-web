@@ -238,7 +238,7 @@ export function DraftAttachment({item,tr,remove,disabled,fail,displayName=item.n
     {item.readable===false?(item.visual?tr(' · 首帧',' · Frame'):tr(' · 仅原件',' · Original only')):
       item.partial&&(['video','audio'].includes(item.kind||'')?tr(' · 前 30 秒',' · First 30s'):tr(' · 节选',' · Excerpt'))}</>
   return <div className={s.draftFile}>
-    {file&&mime?<button type="button" aria-label={title} title={title} onClick={()=>start(true)}>{label}</button>:<div>{label}</div>}
+    {file&&mime?<button type="button" data-picture-preview={item.localPicture?true:undefined} aria-label={title} title={title} onClick={()=>start(true)}>{label}</button>:<div>{label}</div>}
     <button type="button" aria-label={tr('移除 ','Remove ')+displayName} title={tr('移除 ','Remove ')+displayName}
       disabled={disabled} onClick={remove}><X size={14}/></button>
     {preview&&<PreviewDialog item={preview} tr={tr} close={()=>{

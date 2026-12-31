@@ -1816,7 +1816,18 @@ label.mode:focus-within { outline: 2px solid var(--accent); }
 .app[data-companion=bar] .windowCard>button img {width:17px;height:17px}
 .app[data-companion=bar] .windowCard small {display:none}
 .app[data-companion=bar] .windowCard b {font-size:12px}
+.app[data-companion=bar] .refList:has(.draftFile) {flex-wrap:nowrap; gap:4px; max-width:158px}
+.app[data-companion=bar] .draftFile {flex:none; height:32px; border-radius:12px; overflow:hidden}
+.app[data-companion=bar] .draftFile>button {height:30px;padding:2px 3px}
+.app[data-companion=bar] .draftFile>button:last-of-type {width:22px}
+.app[data-companion=bar] .draftFile .thumb {width:25px;height:25px;border-radius:8px}
+.app[data-companion=bar] .draftFile span {display:none}
 @media(max-width:460px){
-  .app[data-companion=bar]:has(.windowCard) .barBot b {display:none}
+  .app[data-companion=bar]:has(.refList) .barBot b {display:none}
   .app[data-companion=bar] .refList {max-width:86px}
+  .app[data-companion=bar] .refList:has(.draftFile) {max-width:124px}
+  .app[data-companion=bar] .refList:has(.draftFile) .windowCard>button>span {display:none}
+}
+@media(max-width:390px){
+  .app[data-companion=bar]:has(.refList) textarea::placeholder {color:transparent}
 }

@@ -1684,10 +1684,11 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const companion=pet&&{pet,tr,name:identity?.name||'WTT Bot',avatar:identity?.avatar??0,
     phase:voice.phase!=='idle'?voice.phase:last&&devicePending(last)?'waiting':last?.status||summary?.status,
     activity:last&&live?activityLabel(last):'',motion:prefs.motion}
+  const singlePick=portableSelection&&(refs.length<=1||refs.length===2&&!!refs[0].context&&!!refs[1].localPicture)
   useEffect(()=>{
-    if(bar&&(voice.active||panel||preferences||reading||refs.length>1||refs.some(f=>!f.context)||quote||
+    if(bar&&(voice.active||panel||preferences||reading||!singlePick||quote||
       selectedApps.length||mention!==undefined||draft.includes('\n')||goal||problem||owner||roster.data?.paid===false))reveal()
-  },[bar,voice.active,panel,preferences,reading,refs,quote,selectedApps.length,mention,draft,goal,problem,owner,roster.data?.paid,reveal])
+  },[bar,voice.active,panel,preferences,reading,singlePick,quote,selectedApps.length,mention,draft,goal,problem,owner,roster.data?.paid,reveal])
   const availableBots=pet?bots.filter(item=>!item.hidden||item.id===id):[]
   const petIndex=availableBots.findIndex(item=>item.id===id)
   const canCycle=chatShown&&petIndex>=0&&availableBots.length>1&&!busy&&!voice.active&&!owner&&!reading&&portableSelection
@@ -2315,7 +2316,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
               {mention!==undefined&&!controlling&&!busy&&<AppCatalog api={api} tr={tr} token={token} use={attachApp}
                 mention={mention} manage={()=>open('apps')}/>}
               {!!refs.length&&<div data-bot-attachments className={s.refList} onClickCapture={e=>{
-                if(bar&&e.target instanceof Element&&e.target.closest('button[data-window-card]')){aim(false);reveal()}
+                if(bar&&e.target instanceof Element&&e.target.closest('button[data-window-card],button[data-picture-preview]')){aim(false);reveal()}
               }}>{refs.map((item,index)=>
                 <DraftAttachment key={item.upload_id||item.name} item={item} tr={tr} disabled={reading||busy}
                   displayName={item.preview&&screenPicks.current.has(item.preview)?tr('选区 ','Selection ')+(index+1):undefined}
