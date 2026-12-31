@@ -189,7 +189,7 @@ export function WindowCard({item,icon,tr,remove,disabled}:{item:WindowReference;
   const title=item.title||domain||item.app
   const label=[item.app,domain||item.title].filter(Boolean).join(' · ')
   const target=item.element
-  const roles:Record<string,string>={link:'链接',button:'按钮',cell:'单元格',row:'行',table:'表格',heading:'标题',checkbox:'复选框',tab:'标签页',image:'图片',text:'文本'}
+  const roles:Record<string,string>={link:'链接',button:'按钮',cell:'单元格',column:'列',row:'行',table:'表格',heading:'标题',checkbox:'复选框',tab:'标签页',image:'图片',text:'文本'}
   const localRole=(role:string)=>tr(roles[role]||role,role)
   const badge=icon?<img src={icon} alt="" width={23} height={23}/>:domain?<Link2 size={18}/>:<AppWindow size={18}/>
   return <div className={s.windowCard}>
@@ -241,7 +241,10 @@ export function DraftAttachment({item,tr,remove,disabled,fail,displayName=item.n
     {file&&mime?<button type="button" aria-label={title} title={title} onClick={()=>start(true)}>{label}</button>:<div>{label}</div>}
     <button type="button" aria-label={tr('移除 ','Remove ')+displayName} title={tr('移除 ','Remove ')+displayName}
       disabled={disabled} onClick={remove}><X size={14}/></button>
-    {preview&&<PreviewDialog item={preview} tr={tr} close={()=>{show(undefined);start(false)}}/>}
+    {preview&&<PreviewDialog item={preview} tr={tr} close={()=>{
+      show(undefined);start(false)
+      if(item.localPicture)document.querySelector<HTMLTextAreaElement>('[data-companion] footer textarea[data-bot-input]')?.focus({preventScroll:true})
+    }}/>}
   </div>
 }
 
