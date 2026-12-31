@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from 'react'
-import {Download, FileText, FileAudio, Film, ImageIcon, LoaderCircle, Paperclip, X} from 'lucide-react'
+import {AppWindow, Link2, Download, FileText, FileAudio, Film, ImageIcon, LoaderCircle, Paperclip, X} from 'lucide-react'
 import useSWR from 'swr'
 import dynamic from 'next/dynamic'
 import {useBotRequest} from './transport'
@@ -53,6 +53,7 @@ export function TextAttachment({name,text,tr,excerpt=true}:{name:string;text:str
 }
 
 export type Reference = {name:string; content:string; source?:string; partial?:boolean; upload_id?:string; size?:number; saved?:boolean
+  context?:{app:string;title?:string;url?:string;icon?:string}
   kind?:string; readable?:boolean; visual?:boolean; preview?:File}
 const MB=1024**2
 const sizeText=(n:number)=>n>=MB?(n/MB).toFixed(1)+' MB':Math.ceil(n/1024)+' KB'
@@ -180,8 +181,10 @@ export function DraftAttachment({item,tr,remove,disabled,fail,displayName=item.n
     }).catch(error=>{if(live){start(false);fail(error)}})
     return ()=>{live=false;URL.revokeObjectURL(url)}
   },[opening,file,mime,item.name,fail])
+  const ctx=item.context
+  if(ctx)displayName=[ctx.app,ctx.url?new URL(ctx.url).hostname:ctx.title].filter(Boolean).join(' · ')
   const title=tr('预览 ','Preview ')+displayName
-  const label=<><Thumb item={item}/><span>{displayName}</span>
+  const label=<>{ctx?(ctx.icon?<img src={ctx.icon} alt="" width={18} height={18}/>:ctx.url?<Link2 size={16}/>:<AppWindow size={16}/>):<Thumb item={item}/>}<span>{displayName}</span>
     {item.readable===false?(item.visual?tr(' · 首帧',' · Frame'):tr(' · 仅原件',' · Original only')):
       item.partial&&(['video','audio'].includes(item.kind||'')?tr(' · 前 30 秒',' · First 30s'):tr(' · 节选',' · Excerpt'))}</>
   return <div className={s.draftFile}>

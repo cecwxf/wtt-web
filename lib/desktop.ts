@@ -202,6 +202,7 @@ export type NativeControl={pid:number;id:number;name:string;kind:string;label:st
 export type BotDeviceSettings = {version:string;tray:boolean;login?:boolean;acceleration:boolean;restart:boolean;shortcut:string;companion?:boolean;point?:boolean;pointKey?:string;updates?:boolean;pending?:string;awayUpdates?:boolean;updateState?:'checking'|'downloading'|'failed'|'blocked'|'current'|'rollback'|'invalid'|'ready'}
 export type CompanionBridge = {
   pointHere?:(lang:string)=>Promise<string[]|undefined>
+  referenceHere?:(lang:string)=>Promise<{images?:string[];context?:{app:string;title?:string;url?:string;text?:string;icon?:string}|null}|undefined>
   cancelPoint?:()=>Promise<void>
   action:(action:'ready'|'chat'|'point'|'fold'|'main'|'menu'|'start'|'move'|'end')=>Promise<void>
   onView:(cb:(expanded:boolean,pick:boolean)=>void)=>()=>void

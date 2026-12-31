@@ -110,6 +110,33 @@ test('companion keeps drafts and sends both picks to the chosen Bot: '+platform,
   expect(sidebar).toEqual([])
 })
 
+test('a page pick stays local until Send and passes the link, not pixels',async({page})=>{
+  await prepare(page,false)
+  await page.addInitScript(()=>{
+    let update:(show:boolean,pick:boolean)=>void
+    Object.assign(window,{wttBotWindow:{platform:'darwin',companion:{
+      onView:(cb:typeof update)=>{update=cb;return ()=>{}},
+      action:async(op:string)=>update(op==='chat',false),
+      pointHere:async()=>{throw Error('unexpected screenshot')},
+      referenceHere:async()=>({context:{app:'Browser',title:'QA',url:'https://example.org/docs',text:'Test 8731'}})
+    },botRegion:async()=>undefined}})
+  })
+  const uploads:string[]=[],sends:unknown[]=[]
+  page.on('request',r=>{if(r.url().endsWith('/uploads')&&r.method()==='POST')uploads.push(r.url())})
+  await page.route('**/bot/*/send',r=>{sends.push(r.request().postDataJSON());return r.fulfill({json:{id:'reply'}})})
+  await page.goto('/bot')
+  await page.locator('[data-companion=face] > button').click()
+  await page.getByRole('button',{name:/Preview Browser/}).click()
+  await expect(page.locator('dialog[open]')).toContainText('https://example.org/docs')
+  await page.keyboard.press('Escape')
+  expect(sends).toEqual([])
+  await page.locator('[data-bot-input]').fill('What is selected?')
+  await page.locator('[data-bot-send]').click()
+  await expect.poll(()=>sends.length).toBe(1)
+  expect(sends[0]).toMatchObject({prompt:'What is selected?',attachment:{content:'Browser\nQA\nhttps://example.org/docs\nTest 8731'}})
+  expect(uploads).toEqual([])
+})
+
 test('one pet click arms pointing alongside an editable draft; Escape keeps chat',async({page})=>{
   await prepare(page,false)
   await page.addInitScript(()=>{

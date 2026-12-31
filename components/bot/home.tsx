@@ -803,7 +803,20 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
       if(refs.length>=20)return warn(tr('每条消息最多 20 个附件','Maximum 20 files per message'))
       const bridge=getBotBridge()
       const lang=tr('zh','en')
-      const images=quick?await pet?.pointHere?.(lang):bridge?.botRegions?await bridge.botRegions(lang,global,20-refs.length):
+      const pick=quick&&pet?.referenceHere?await pet.referenceHere(lang):undefined
+      if(quick?.aborted||currentChat.current!==id)return
+      if(pick?.context===null)return warn(tr('无法读取引用，可拖动截图','No reference available. Drag to capture instead.'))
+      if(pick?.context){
+        const {app,title,url,text,icon}=pick.context
+        const content=[app,title,url,text].filter(Boolean).join('\n')
+        const name='Reference-'+Date.now()+'.txt'
+        const preview=new File([content],name,{type:'text/plain'})
+        if(!append([{name,content,preview,context:{app,title,url,icon}}]))return
+        if(prefs.pointVoice&&!refs.length&&!draft&&!quote&&!live)pointFiles.current=[preview]
+        composer.current?.focus()
+        return
+      }
+      const images=quick?(pet?.referenceHere?pick?.images:await pet?.pointHere?.(lang)):bridge?.botRegions?await bridge.botRegions(lang,global,20-refs.length):
         [await bridge?.botRegion?.(lang,global)]
       if(!images?.length||quick?.aborted||currentChat.current!==id)return
       const stamp=Date.now()
@@ -883,12 +896,12 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const refresh = useCallback(async () => {
     await Promise.all([updateTimeline(), updateRoster()])
   }, [updateTimeline, updateRoster])
-  const screenAttachment=refs.length&&refs.every(f=>f.upload_id&&f.kind==='image'&&f.preview&&screenPicks.current.has(f.preview))
-    ?refs.map(f=>({name:f.name,upload_id:f.upload_id!})):undefined
+  const screenAttachment=refs.length&&refs.every(f=>f.context||f.upload_id&&f.kind==='image'&&f.preview&&screenPicks.current.has(f.preview))
+    ?localFiles:undefined
   const voice=useBotVoice({bot:!room && roster.data?.paid ? id || '' : '',chatCache,tr,api,input:composer,value:draft,microphone:prefs.microphone,
     blocked:busy||reading||controlling,
     callBlocked:!!live||!!quote||!!draft||!!refs.length&&!screenAttachment||!!owner||!['auto','direct'].includes(execution),
-    selection:screenAttachment,consumed:fileId=>setRefs(items=>items.filter(x=>x.upload_id!==fileId)),
+    selection:screenAttachment,consumed:file=>setRefs(items=>items.filter(x=>x.name!==file.name||x.upload_id!==file.upload_id||!file.upload_id&&x.content!==file.content)),
     setValue:text=>{write(text)},refresh,fail,clearError:()=>warn(''),runs})
   useEffect(()=>{
     if(pet&&!chatShown&&voice.active)voice.stop()
