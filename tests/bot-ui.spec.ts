@@ -57,6 +57,10 @@ test('companion keeps drafts and sends both picks to the chosen Bot: '+platform,
     })}})
   },platform)
   const uploads:string[]=[],sends:unknown[]=[]
+  const sidebar:string[]=[]
+  page.on('request',req=>{
+    if(/\/bot\/(rooms|shared)$/.test(new URL(req.url()).pathname))sidebar.push(req.url())
+  })
   await page.route('**/bot/'+second+'/uploads**',async r=>{
     const req=r.request(),url=new URL(req.url())
     if(url.pathname.endsWith('/uploads')){
@@ -103,6 +107,7 @@ test('companion keeps drafts and sends both picks to the chosen Bot: '+platform,
   await expect(input).toHaveValue('Atlas private draft')
   expect(uploads.length).toBe(2)
   expect(sends.length).toBe(1)
+  expect(sidebar).toEqual([])
 })
 
 test('workshop creates, updates and withdraws one preview for the active Bot', async ({page})=>{

@@ -356,13 +356,13 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const screenPicks=useRef(new WeakSet<File>())
   const {prefs,update,dark}=usePreferences()
   useEffect(()=>{
-    if(!standalone)return
+    if(!standalone||pet)return
     // Pass the preference, not the resolved color, so system changes still work.
     const sync=()=>{void getBotBridge()?.botPreferences?.('theme',prefs.theme).catch(()=>{})}
     sync()
     window.addEventListener('focus',sync)
     return ()=>window.removeEventListener('focus',sync)
-  },[standalone,prefs.theme])
+  },[standalone,prefs.theme,pet])
   const language=prefs.language==='system'?(navigator.language.startsWith('zh')?'zh':'en'):prefs.language
   const tr:Tr=useCallback((zh,en)=>language==='wtt'?inherited(zh,en):language==='en'?en:zh,[language,inherited])
   const [preferences,display]=useState<Section>()
@@ -567,7 +567,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     return ()=>{disposed=true}
   },[roster.data,prefs.taskAlerts,api,tr])
   const [reviewDevice, setReviewDevice] = useState('')
-  const rooms = useSWR<Room[]>(['bot-rooms', request], () =>
+  const rooms = useSWR<Room[]>(pet&&!room&&!reviewDevice&&panel!=='groups'?null:['bot-rooms', request], () =>
     api('/rooms' + (reviewDevice ? '?review_device=' + encodeURIComponent(reviewDevice) : '')), {
     refreshInterval: room && !teamView ? 10000 : reviewDevice ? 20000 : 0,
   })
@@ -578,7 +578,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const id = selected || remembered || primary || bots.find(item=>!item.hidden)?.id || bots[0]?.id
   const {scroll, pin, onScroll, jumpButton, latest} = useChatScroll(id, tr, !room)
   const proactive=roster.data?.proactive===true
-  const suggestions=useSWR<Suggestion[]>(primary&&proactive&&!room&&id===primary?['bot-tips',token,id]:null,
+  const suggestions=useSWR<Suggestion[]>(chatShown&&primary&&proactive&&!room&&id===primary?['bot-tips',token,id]:null,
     ()=>api('/assistant/suggestions'),{refreshInterval:120000})
   const [proposal,setProposal]=useState<{bot:string;text:string}>()
   const [teaching,teach]=useState(false)
@@ -638,7 +638,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   }
   const initialLink=useRef(false)
   const pinKey=accountId?'wtt.bot.team.pins.'+accountId:''
-const sharedBots=useSWR<Shared[]>(['shared',request],()=>api('/shared'),{refreshInterval:45000})
+  const sharedBots=useSWR<Shared[]>(pet&&!teamView&&!searching?null:['shared',request],()=>api('/shared'),{refreshInterval:45000})
   const pins=sharedBots.data?.filter(x=>x.pinned).map(x=>x.id)||[]
   const {data:sharedRows,mutate:refreshShared}=sharedBots
   useEffect(()=>{
@@ -1126,7 +1126,7 @@ const sharedBots=useSWR<Shared[]>(['shared',request],()=>api('/shared'),{refresh
           if (!disposed) fail(e)
         }
       }
-      if (!disposed) timer = setTimeout(poll, sleeping ? 30000 : document.hidden ? 10000 :
+      if (!disposed) timer = setTimeout(poll, sleeping ? 30000 : document.hidden ? 10000 : !chatShown ? 5000 :
         last?.action.remote_state==='streaming'?800:lastStatus === 'waiting' ? 2600 : 800)
     }
     timer = setTimeout(poll, 600)
@@ -1134,7 +1134,7 @@ const sharedBots=useSWR<Shared[]>(['shared',request],()=>api('/shared'),{refresh
       disposed = true
       clearTimeout(timer)
     }
-  }, [root, lastId, lastStatus, live, api, fail, refresh, updateTimeline,sleeping,autoRun,last?.action.remote_state,awaitingReceipt,standalone])
+  }, [root, lastId, lastStatus, live, api, fail, refresh, updateTimeline,sleeping,autoRun,last?.action.remote_state,awaitingReceipt,standalone,chatShown])
   function open(next: Panel, run?: Run) {
     if(next!=='apps'){setReconnect(undefined);setAppPicker(undefined)}
     teach(false);setProposal(undefined)
