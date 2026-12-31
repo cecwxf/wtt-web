@@ -19,6 +19,7 @@ import s from './bot.module.css'
 
 export type Room = { id: string; name: string; members: string[]; updated: string }
 type Reply = {
+  location?:{host?:string};action?:{kind?:string;call?:string}
   workers?:string[];phase?:string
   tasks?:{member:number;task:string;status:string;after:number[]}[]
   bot: string; name: string; avatar: number; run: string; status: string; answer: string; place?:string;agent?:string;deliveries?:Run['attachments'];shared?:boolean;team?:string;goal_calls?:Run['action']['goal_calls'] }
@@ -51,6 +52,26 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access, upda
   const [draft, write] = useState('')
   const [sending, lock] = useState(false)
   const [failure, fail] = useState('')
+  const [reviewing, review] = useState('')
+  async function reviewOnComputer(r: Reply) {
+    const bridge = getBotBridge()
+    const call = r.action?.call
+    if (!call || reviewing) return
+    review(r.run)
+    fail('')
+    try {
+      const current = await api<{id:string;status:string;action:{room?:string;device?:string;call?:string;kind?:string}}>(
+        '/' + r.bot + '/runs/' + r.run)
+      const action = current.action
+      if (!bridge?.reviewBotTool || !action?.device || current.id !== r.run || action.room !== room ||
+        current.status !== 'approval' || action.kind !== 'desktop_tool' || action.call !== call ||
+        await bridge.botDevice?.() !== action.device)
+        throw Error(tr('请在所选电脑上确认','Review on the selected computer'))
+      const result = await bridge.reviewBotTool(r.bot, r.run, call, token)
+      if (result.error) throw Error(result.error)
+    } catch (e) { fail(e instanceof Error ? e.message : String(e)) }
+    finally { review(''); void mutate() }
+  }
   const [older, prepend] = useState<Turn[]>([])
   const [more, setMore] = useState(true)
   const [loading, load] = useState(false)
@@ -172,7 +193,7 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access, upda
         {t.replies.map(r => <div key={r.run} className={s.reply} data-state={r.status}>
           <Face index={r.avatar} status={r.status} size={32} />
           <div className={s.body}>
-            <b>{r.name}</b>{r.place&&<small> · {destination(r,tr)}</small>}
+            <b>{r.name}</b>{r.place&&<small> · {r.location?.host ? r.location.host+' · WTT Bot' : destination(r,tr)}</small>}
             {!current&&r.status==='done'&&r.answer&&members.some(m=>m.id===r.bot)&&<>
               <button type="button" className={s.icon} title={tr('回复','Reply')} onClick={()=>{appendQuote('Reply to '+r.name+': '+r.answer.slice(0,1800));select([r.bot]);broadcast(false);input.current?.focus()}}><ReplyIcon size={14}/></button>
               <button type="button" className={s.icon} title={tr('交接给其他 Bot','Hand off')} onClick={()=>{appendQuote('Reply to '+r.name+': '+r.answer.slice(0,1800));select([]);broadcast(false);input.current?.focus()}}><Forward size={14}/></button>
@@ -184,6 +205,10 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access, upda
                 catch(e){fail(String(e))}finally{lock(false)}
               }}>{tr('确认启动 /goal','Start /goal')}</button></div>}
             {r.status !== 'done' && <small> · {r.status === 'removed' ? tr('已移除','Removed') : labels[r.status] || r.status}</small>}
+            {r.status==='approval' && r.action?.kind==='desktop_tool' && r.action.call &&
+              (getBotBridge()?.reviewBotTool
+                ? <div><button type="button" disabled={!!reviewing} onClick={()=>void reviewOnComputer(r)}>{tr('查看电脑操作','Review computer action')}</button></div>
+                : <small> · {tr('请在所选电脑上确认','Review on the selected computer')}</small>)}
             {!!r.workers?.length&&<details className={s.crew} open={pending(r)}>
               <summary>{tr('协作分析','Collaborate')} · {({
                 planning:tr('规划','Planning'),working:tr('分工','Working'),synthesis:tr('汇总','Combining'),

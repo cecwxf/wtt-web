@@ -35,6 +35,35 @@ async function prepare(page: Page, dark: boolean, extraBot?: string) {
   })
 }
 
+test('room computer actions require the selected desktop and the current call', async ({page})=>{
+  await prepare(page,false)
+  const room='00000000-0000-4000-8000-000000000123'
+  await page.addInitScript(()=>{Object.assign(window,{wttBotWindow:{
+    botDevice:async()=>'desktop',botAdapters:async()=>[],botRemote:async()=>null,
+    reviewBotTool:async(...args:string[])=>{document.body.dataset.review=args.slice(0,3).join(':');return {ok:true}},
+    localDsh:true,platform:'darwin'
+  }})})
+  const action={kind:'desktop_tool',call:'review1'}
+  await page.route('**/bot/rooms/'+room,route=>route.fulfill({json:{
+    id:room,name:'Review',members:[bot],more:false,turns:[{id:'t',prompt:'Check',created:stamp,replies:[
+      {bot,name:'Atlas',avatar:0,run:'qa',status:'approval',answer:'',place:'local',agent:'bot',location:{host:'Mac · abcd1234'},action}
+    ]}]
+  }}))
+  let device='wrong'
+  await page.route('**/bot/'+bot+'/runs/qa',route=>route.fulfill({json:{
+    id:'qa',status:'approval',action:{...action,room,device}
+  }}))
+  await page.goto('/bot?bot_room='+room)
+  await expect(page.getByText(/Mac · abcd1234 · WTT Bot/)).toBeVisible()
+  const button=page.getByRole('button',{name:'Review computer action'})
+  await button.click()
+  await expect(page.getByText('Review on the selected computer')).toBeVisible()
+  expect(await page.locator('body').getAttribute('data-review')).toBeNull()
+  device='desktop'
+  await button.click()
+  await expect(page.locator('body')).toHaveAttribute('data-review',bot+':qa:review1')
+})
+
 test('room composer grows without losing scroll position or keyboard access', async ({page})=>{
   await prepare(page,false)
   const room='00000000-0000-4000-8000-000000000123'
