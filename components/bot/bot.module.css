@@ -1356,6 +1356,9 @@ html:has(.app[data-companion]),body:has(.app[data-companion]) { background:trans
 .windowDetail header button{margin-left:auto;padding:6px;border-radius:50%}
 .windowDetail a{color:var(--accent);word-break:break-all}
 .windowDetail blockquote{white-space:pre-wrap;border-left:2px solid var(--line);padding-left:10px;margin:0}
+.windowDetail table{width:100%;table-layout:fixed;margin-top:8px;border-collapse:collapse}
+.windowDetail th,.windowDetail td{padding:5px 0;border-top:1px solid var(--line);vertical-align:top}
+.windowDetail th{width:36%;padding-right:8px;color:var(--quiet);font-weight:500;text-align:left}
 .crewProgress{width:100%;padding:8px;color:var(--quiet);white-space:nowrap}
 .crewProgress svg:first-child{color:var(--accent)}
 .crewProgress progress{flex:1;height:5px;min-width:32px;width:auto}

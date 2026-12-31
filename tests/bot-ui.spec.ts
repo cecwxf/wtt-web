@@ -369,7 +369,8 @@ test('a page pick stays local until Send and passes the link, not pixels',async(
       action:async(op:string)=>update(op==='chat',false),
       pointHere:async()=>{throw Error('unexpected screenshot')},
       referenceHere:async()=>({context:{app:'Browser',title:'QA',url:'https://example.org/docs',text:'Test 8731',
-        element:{role:'link',label:'Detail',link:'https://example.net/detail',ancestors:['table','row: 3']}}})
+        element:{role:'link',label:'Detail',link:'https://example.net/detail',ancestors:['table','row: 3'],
+          row_cells:[{column:'Units',text:'8153'}]}}})
     },botRegion:async()=>undefined}})
   })
   const uploads:string[]=[],sends:unknown[]=[]
@@ -380,6 +381,8 @@ test('a page pick stays local until Send and passes the link, not pixels',async(
   await page.getByRole('button',{name:/Preview Browser/}).click()
   await expect(page.locator('dialog[open]')).toContainText('https://example.org/docs')
   await expect(page.locator('dialog[open]')).toContainText('table › row: 3 › link')
+  await expect(page.getByRole('rowheader',{name:'Units'})).toBeVisible()
+  await expect(page.getByRole('cell',{name:'8153'})).toBeVisible()
   await expect(page.locator('dialog[open] a').last()).toHaveAttribute('href','https://example.net/detail')
   await page.keyboard.press('Escape')
   expect(sends).toEqual([])
@@ -406,7 +409,8 @@ test('a page pick stays local until Send and passes the link, not pixels',async(
   else await page.locator('[data-bot-input]').press('Enter')
   await expect.poll(()=>sends.length).toBe(2)
   expect(sends[1]).toMatchObject({prompt:'Summarize the attached content.',attachment:{window:{url:'https://example.org/docs'}}})
-  expect(sends[1]).toMatchObject({attachment:{window:{element:{role:'link',link:'https://example.net/detail'}}}})
+  expect(sends[1]).toMatchObject({attachment:{window:{element:{role:'link',link:'https://example.net/detail',
+    row_cells:[{column:'Units',text:'8153'}]}}}})
   expect(uploads).toEqual([])
 })
 

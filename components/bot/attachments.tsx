@@ -209,6 +209,9 @@ export function WindowCard({item,icon,tr,remove,disabled}:{item:WindowReference;
           <small>{[...(target.ancestors||[]).map(v=>v.replace(/^[a-z]+/,localRole)),localRole(target.role)].join(' › ')}</small>
           {target.label&&<div>{target.label}</div>}
           {target.link&&<a href={target.link} target="_blank" rel="noreferrer">{target.link}</a>}
+          {!!target.row_cells?.length&&<table aria-label={tr('所在行','Selected row')}><tbody>
+            {target.row_cells.map(({column,text},i)=><tr key={i}><th scope="row">{column}</th><td>{text}</td></tr>)}
+          </tbody></table>}
         </div>}
         {item.selected&&<small>{tr('选中文字','Selected text')}</small>}
         {item.text&&<blockquote>{item.text}</blockquote>}
