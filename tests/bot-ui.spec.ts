@@ -253,6 +253,38 @@ for(const cancel of [false,true])test('companion voice keeps a crop local until 
   }
 })
 
+test('companion restores its own last Bot only after roster validation',async({page})=>{
+  const nova='55df4751-0588-40cc-bd8f-5482bfae3620'
+  await prepare(page,false,nova)
+  await page.addInitScript(main=>{
+    localStorage.setItem('wtt.bot.main.fixture',main)
+    let update:(show:boolean,pick:boolean,small:boolean)=>void
+    Object.assign(window,{wttBotWindow:{platform:'win32',selectBot:async()=>{},companion:{
+      quickBar:true,onView:(cb:typeof update)=>{update=cb;return ()=>{}},
+      action:async(op:string)=>update(op==='bar',false,op==='bar'),
+    }}})
+  },bot)
+  await page.goto('/bot')
+  const face=page.locator('[data-companion=face] > button')
+  await expect(face).toHaveAccessibleName(/Atlas/)
+  await face.click()
+  await page.locator('[data-bot-input]').press('Tab')
+  await expect(page.locator('[data-bot-input]')).toHaveAccessibleName('Message Nova')
+  await expect.poll(()=>page.evaluate(()=>localStorage.getItem('wtt.bot.companion.fixture'))).toBe(nova)
+  await page.reload()
+  await expect(face).toHaveAccessibleName(/Nova/)
+  expect(await page.evaluate(()=>localStorage.getItem('wtt.bot.main.fixture'))).toBe(bot)
+  await page.route('**/api/wtt/bot',r=>r.fulfill({json:{paid:true,bots:[
+    {id:bot,name:'Atlas',avatar:0,model:'flash',updated:stamp},
+    {id:nova,name:'Nova',hidden:true,avatar:1,model:'flash',updated:stamp}
+  ]}}))
+  const loads:string[]=[]
+  page.on('request',r=>{if(r.url().includes(nova+'?limit='))loads.push(r.url())})
+  await page.reload()
+  await expect(face).toHaveAccessibleName(/Atlas/)
+  expect(loads).toEqual([])
+})
+
 test('Tab picks a Bot for an application window without mixing drafts',async({page})=>{
   const nova='55df4751-0588-40cc-bd8f-5482bfae3620'
   await prepare(page,true,nova)

@@ -378,7 +378,8 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const accountId=session?.userId || session?.user?.id
   // Keep SWR history within this mounted account through a silent token rotation.
   const chatCache=useRef(token).current
-  const mainChatKey=accountId && getDesktopBridge() ? 'wtt.bot.main.'+accountId : ''
+  // The companion has its own target, independent of the main and detached chats.
+  const mainChatKey=!accountId?'':pet?'wtt.bot.companion.'+accountId:getDesktopBridge()?'wtt.bot.main.'+accountId:''
   const [lastPersonalBot] = useState(() => {
     if (!standalone || !mainChatKey) return ''
     const query = new URLSearchParams(location.search)
@@ -702,7 +703,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const root = '/' + id
   // Read the last chat in parallel with the roster. Still wait for the roster
   // to confirm the selection before showing it or enabling the composer.
-  const timelineId = id || (!roster.data ? lastPersonalBot : '')
+  const timelineId = id || (!pet&&!roster.data ? lastPersonalBot : '')
   const timeline = useRecentChat(chatCache,room?'':timelineId,api)
   const directory = useSWR<Directory>(
     settings || (!localUI && (panel === 'settings' || panel === 'new')) || panel === 'work' || timeline.data?.profile.agent ? ['bot-directory', token] : null,
@@ -730,11 +731,11 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   useEffect(()=>setAgentModel(''),[id,mode,b?.agent])
   useEffect(()=>{
     if(!b||room||b.id!==selected)return
-    if(window.wttBotWindow?.selectBot)void window.wttBotWindow.selectBot(b.id).catch(fail)
+    if(!pet&&window.wttBotWindow?.selectBot)void window.wttBotWindow.selectBot(b.id).catch(fail)
     else if(mainChatKey){
       try{localStorage.setItem(mainChatKey,b.id)}catch{}
     }
-  },[b?.id,selected,room,mainChatKey,fail])
+  },[b?.id,selected,room,mainChatKey,fail,pet])
   const canBrowse = !!(b && roster.data?.paid && getBotBridge()?.liveBrowser)
   const appTurn=APP_MENTION.test(draft.trimStart())
   const configured=localUI&&mode==='auto'&&!appTurn
@@ -2362,7 +2363,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                   void uploads.add([f])
                 }}/>
                 <textarea data-bot-input spellCheck={prefs.spell}
-                  aria-label={controlling||steering?tr('补充当前任务','Update current task'):tr('发消息给 ','Message ')+(b?.name||'WTT Bot')}
+                  aria-label={controlling||steering?tr('补充当前任务','Update current task'):tr('发消息给 ','Message ')+(identity?.name||'WTT Bot')}
                   onPaste={e=>{
                     const files=Array.from(e.clipboardData.files)
                     if(files.length){e.preventDefault();void uploads.add(files)}
