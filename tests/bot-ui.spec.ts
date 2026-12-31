@@ -483,6 +483,11 @@ test('a device claim is not a human approval when Chat is already allowed',async
 
 test('a second window observes native DSH execution without requesting a second approval',async({page})=>{
   await prepare(page,false)
+  await page.setViewportSize({width:1100,height:760})
+  await page.route('**/api/wtt/bot',r=>r.fulfill({json:{paid:true,bots:[
+    {id:bot,name:'Atlas',latest:'run',status:'approval',deviceClaim:true,avatar:0,updated:stamp},
+    {id:'00000000-0000-4000-8000-000000000124',name:'Nova',latest:'two',status:'waiting',deviceClaim:true,avatar:1,updated:stamp},
+  ]}}))
   await page.route(recent,r=>r.fulfill({json:{
     profile:{id:bot,name:'Atlas',avatar:0,model:'flash',updated:stamp},more:false,routines:[],
     runs:[{id:'run',status:'approval',created:stamp,updated:stamp,steps:[{name:'desktop_dsh',native:true},{name:'job_output'}],
@@ -492,6 +497,9 @@ test('a second window observes native DSH execution without requesting a second 
   const turn=page.locator('#bot-turn-run')
   const status=turn.getByRole('button',{name:'Waiting for device'})
   await expect(status).toBeVisible()
+  await expect(page.getByRole('button',{name:/Atlas.*Waiting for device/})).toHaveAttribute('data-state','live')
+  await expect(page.getByRole('button',{name:/Nova.*Running on desktop/})).toBeVisible()
+  await expect(turn.locator('[data-status=approval]')).toHaveCount(0)
   await status.click()
   await expect(page.getByText(/Needs your OK|Review on desktop/)).toHaveCount(0)
 })

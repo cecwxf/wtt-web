@@ -1619,7 +1619,7 @@ const sharedBots=useSWR<Shared[]>(['shared',request],()=>api('/shared'),{refresh
               <span className={s.roomIcon}><Users size={19}/></span>
               <span><b>{g.name}</b><small>{g.members.length} Bot</small></span><time>{clock(g.updated,tr)}</time>
             </button>)}
-          <Conversations bots={bots} tr={tr} current={room?'':id} busy={busy} filter=""
+          <Conversations bots={bots} tr={tr} current={room?'':id} busy={busy} filter="" askingRun={ask?autoRun:undefined}
             pick={choose} change={organize} fail={fail}/>
           {!searching&&<div className={s.groupActions}>
             <button disabled={!!autoRun||!!owner} aria-current={teamView&&!teamId} onClick={()=>visitTeam()}><Bot size={17}/>{browseTeams}</button>
@@ -1687,7 +1687,7 @@ const sharedBots=useSWR<Shared[]>(['shared',request],()=>api('/shared'),{refresh
               <Face
                 index={identity.avatar}
                 size={28}
-                status={voice.phase !== 'idle' ? voice.phase : last?.status}
+                status={voice.phase !== 'idle' ? voice.phase : last&&devicePending(last)?'waiting':last?.status}
                 ambient
                 title={last?activityLabel(last):identity.name}
               />
@@ -1836,7 +1836,7 @@ const sharedBots=useSWR<Shared[]>(['shared',request],()=>api('/shared'),{refresh
                     title={r.outcome?stateLabel(r,labels):stepLabel(r,r.steps.at(-1)?.name || r.status,labels)}
                     onClick={() => open('steps', r)}
                   >
-                    <Face index={b.avatar} status={r.status} size={34} motion={r.id === lastId} />
+                    <Face index={b.avatar} status={devicePending(r)?'waiting':r.status} size={34} motion={r.id === lastId} />
                   </button>
                   <div className={s.body} onContextMenu={e=>{
                     if(r.status==='done'&&r.answer&&!window.getSelection()?.toString() &&

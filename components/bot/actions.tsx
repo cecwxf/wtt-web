@@ -40,10 +40,10 @@ export function Popup({point,close,children,label}:{point:Point;close:()=>void;c
 }
 
 export type Change=Partial<Pick<Summary,'name'|'section'|'marked'|'hidden'|'pinned'>>|'delete'
-type ListProps={bots:Summary[]; tr:Tr; current:string; busy:boolean; pick:(id:string)=>void
+type ListProps={bots:Summary[]; tr:Tr; current:string; busy:boolean; pick:(id:string)=>void; askingRun?:string
   change:(bot:Summary,patch:Change)=>void; fail:(e:unknown)=>void; filter:string}
 
-export function Conversations({bots,tr,current,busy,pick,change,fail,filter}:ListProps){
+export function Conversations({bots,tr,current,busy,pick,change,fail,filter,askingRun}:ListProps){
   const [menu,setMenu]=useState<{id:string;point:Point}>()
   const [mode,setMode]=useState<'list'|'section'|'name'|'delete'>('list')
   const [folded,fold]=useState<string[]>(['hidden'])
@@ -61,12 +61,15 @@ export function Conversations({bots,tr,current,busy,pick,change,fail,filter}:Lis
     setMenu(undefined)
   }
   function row(b:Summary){
+    const devicePending=b.deviceClaim&&b.status==='approval'&&(!askingRun||askingRun!==b.latest)
+    const status=devicePending?'waiting':b.status
+    const label=devicePending?labels.device_wait:b.deviceClaim&&status==='waiting'?labels.desktop_running:labels[status||'']
     return <div key={b.id} className={s.botRow} onContextMenu={e=>show(e,b)}>
-      <button aria-current={b.id===current} data-state={b.status==='approval'?'approval':active(b.status)?'live':b.status}
+      <button aria-current={b.id===current} data-state={status==='approval'?'approval':active(status)?'live':status}
         disabled={busy} onClick={()=>pick(b.id)}>
-        <Face index={b.avatar} status={b.status} size={36} title={labels[b.status||'']}/>
+        <Face index={b.avatar} status={status} size={36} title={label}/>
         <span><b>{b.hidden && <EyeOff size={12}/>} {b.name} {b.primary&&<Star size={12} fill="currentColor" aria-label={tr('主 Bot','Primary Bot')}/>}</b>
-        <small>{active(b.status)||b.status==='failed'?labels[b.status!]:/^Browser · \d+$/.test(b.preview||'')?
+        <small>{active(status)||status==='failed'?label:/^Browser · \d+$/.test(b.preview||'')?
           tr('已完成表单分析','Form reviewed'):(b.preview||b.role||'DeepSeek').replace(/[*#`>_]/g,'')}</small></span>
         <time>{clock(b.updated,tr)}{(b.marked || (b.unread && b.id!==current)) && <i aria-label={tr('未读','Unread')}/>}</time>
       </button>

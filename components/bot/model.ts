@@ -12,6 +12,7 @@ export type Profile = {
 export type Summary = Pick<Profile, 'id' | 'name' | 'role' | 'avatar'> & {
   primary?: boolean
   teamRunning?: boolean
+  deviceClaim?: boolean
   latest?: string
   status?: string
   preview?: string
