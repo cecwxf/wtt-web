@@ -2729,7 +2729,7 @@ const sharedBots=useSWR<Shared[]>(['shared',request],()=>api('/shared'),{refresh
               <Hosts standalone workspaceMode accessToken={token} onChanged={() => void directory.mutate()} />
             ))}
             {panel==='pages'&&b&&<ResultPages key={id+focus} api={api} root={root} token={token||''} tr={tr} source={focus?detail:undefined} routines={info?.routines||[]} fail={fail}/>}
-            {panel==='studio'&&b&&<BotStudio key={id} token={token||''} tr={tr} initial={draft}/>}
+            {panel==='studio'&&b&&<BotStudio key={id} name={b.name} api={api} root={root} token={token||''} tr={tr} initial={draft}/>}
             {panel === 'work' && (
               <>
                 {b&&<button type="button" className={s.line} onClick={()=>open('pages')}><FileText size={17}/>{headings.pages}<ChevronRight size={14}/></button>}

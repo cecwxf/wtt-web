@@ -1,10 +1,6 @@
 import {useState} from 'react'
 import useSWR from 'swr'
-import {ArrowLeft,FileText,Trash2,RefreshCw,Globe2,Plus} from 'lucide-react'
-import {createStudioTopic,fetchStudioCloudAgent,fetchStudioMessages,fetchStudioTopics,sendStudioMessage} from '@/lib/studio/api'
-import {projectFromTopic,enrichProjectWithMessages} from '@/lib/studio/parsers'
-import {buildInitialStudioPrompt,buildFollowupStudioPrompt} from '@/lib/studio/prompts'
-import type {StudioProject} from '@/lib/studio/types'
+import {ArrowLeft,FileText,Trash2,RefreshCw,Globe2,Copy,Unlink} from 'lucide-react'
 import type {Api,Run,Routine,Tr} from './model'
 import Markdown from './markdown'
 import {PageExport} from './page-export'
@@ -73,51 +69,58 @@ export function Pages({api,root,token,tr,source,routines,fail}:Props){
   </section>
 }
 
-export function Studio({token,tr,initial}:{token:string;tr:Tr;initial:string}){
+type Preview={url?:string;prompt?:string;busy:boolean;status?:string;published:boolean}
+type WorkshopProps=Pick<Props,'api'|'root'|'tr'|'token'> & {name:string;initial:string}
+
+export function Studio({api,root,name,token,tr,initial}:WorkshopProps){
+  const path=root+'/preview'
   const [prompt,write]=useState(initial)
-  const [project,choose]=useState<StudioProject>()
   const [saving,lock]=useState(false)
   const [error,fail]=useState('')
-  const [until,watch]=useState(0)
-  const cloud=useSWR(['bot-studio',token],()=>fetchStudioCloudAgent(token))
-  const agent=cloud.data?.agent_id
-  const projects=useSWR(agent?['studio-index',token,agent]:null,async()=>
-    (await fetchStudioTopics(agent!,token)).map(projectFromTopic).filter((p):p is StudioProject=>!!p))
-  const current=useSWR(project&&agent?['studio-preview',token,agent,project.topicId]:null,async()=>{
-    const msgs=await fetchStudioMessages(project!.topicId,agent!,token)
-    return enrichProjectWithMessages(project!,msgs)
-  },{refreshInterval:()=>until>Date.now()?8000:0,shouldRetryOnError:false})
-  async function send(){
-    if(!agent||!prompt.trim()||saving)return
-    lock(true);fail('')
+  const [copied,notice]=useState(false)
+  const [request,rotate]=useState<{id:string;text:string}>()
+  const {data,mutate,error:readError}=useSWR<Preview>(['bot-preview',token,path],()=>api(path),{
+    refreshInterval:site=>site?.busy?3500:0,shouldRetryOnError:false,
+  })
+  const url=data?.url
+  async function send(stop=false){
+    if(!data||saving||data.busy)return
+    if(stop&&!confirm(tr('下线公开预览？网页文件仍会保留。','Take the preview offline? Your files will be kept.')))return
+    lock(true);fail('');notice(false)
     try{
-      let p=project
-      if(!p){
-        const title=prompt.trim().split('\n')[0].slice(0,52)
-        const topic=await createStudioTopic(agent,title,token)
-        p=projectFromTopic(topic)??undefined
-        if(!p?.topicId)throw Error(tr('创建失败','Project unavailable'))
-        choose(p);void projects.mutate()
-      }
-      const task=project?buildFollowupStudioPrompt(p.topicId,prompt):buildInitialStudioPrompt({projectName:p.title,topicId:p.topicId,userPrompt:prompt})
-      await sendStudioMessage(p.topicId,agent,task,token,{studio_action:project?'followup':'create_project',project_name:p.title,display_content:prompt},p.taskId)
-      write('');watch(Date.now()+180000);if(project)void current.mutate()
-    }catch(e){fail((e as Error).message)}finally{lock(false)}
+      const text=prompt.trim()
+      const key=request?.text===text?request:{text,id:crypto.randomUUID()}
+      rotate(key)
+      const result=await api<Preview>(path,stop?'DELETE':'POST',stop?undefined:{prompt:text,request_id:key.id})
+      await mutate(result,false)
+      if(!stop)write('')
+      rotate(undefined)
+    }catch(e){fail((e as Error).message);void mutate()}finally{lock(false)}
   }
-  const result=current.data
-  return <section className={s.lesson}>
-    {project&&<div className={s.row}>
-      <button disabled={saving} title={tr('新建应用','New app')} onClick={()=>{choose(undefined);write('');watch(0)}}><Plus size={16}/></button>
-      <strong>{project.title}</strong>
-      <button title={tr('刷新','Refresh')} onClick={()=>void current.mutate()}><RefreshCw size={16}/></button>
-    </div>}
-    {cloud.data&&!agent&&<p>{tr('需要云电脑','Cloud computer required')}</p>}
-    <textarea aria-label={tr('应用需求','App request')} placeholder={project?tr('继续修改…','Request changes…'):tr('要创建什么网站？','What should we build?')} value={prompt} onChange={e=>write(e.target.value)} disabled={saving}/>
-    <button disabled={!agent||saving||!prompt.trim()} onClick={()=>void send()}>{project?tr('发送修改','Send changes'):tr('使用云电脑创建','Create on cloud computer')}</button>
-    {!!(error||cloud.error||current.error||projects.error)&&<p role="alert">{error||(cloud.error||current.error||projects.error)?.message}</p>}
-    {result?.previewUrl?.startsWith('https://')&&<a href={result.previewUrl} target="_blank" rel="noreferrer">{tr('打开预览','Open preview')}</a>}
-    {result?.publishedUrl?.startsWith('https://')&&<a href={result.publishedUrl} target="_blank" rel="noreferrer">{tr('已发布链接','Published link')}</a>}
-    {result?.lastMessage&&<Markdown text={result.lastMessage}/>}
-    {!project&&projects.data?.map(p=><button key={p.topicId} disabled={saving} className={s.line} onClick={()=>choose(p)}><Globe2 size={15}/>{p.title}</button>)}
+  return <section className={s.lesson} aria-busy={saving||data?.busy}>
+    <div className={s.row}>
+      <Globe2 size={17}/><strong>{name}</strong>
+      <button title={tr('刷新','Refresh')} disabled={saving} onClick={()=>void mutate()}><RefreshCw size={16}/></button>
+    </div>
+    {url&&<>
+      <a className={s.line} href={url} target="_blank" rel="noreferrer">{tr('打开预览','Open preview')}</a>
+      <div className={s.row}>
+        <button title={tr('复制链接','Copy link')} onClick={()=>void navigator.clipboard.writeText(url)
+          .then(()=>notice(true)).catch(()=>fail(url))}><Copy size={15}/>{copied?tr('已复制','Copied'):tr('复制链接','Copy link')}</button>
+        <button disabled={saving||data?.busy} onClick={()=>void send(true)}><Unlink size={15}/>{tr('下线','Take offline')}</button>
+      </div>
+    </>}
+    {data?.prompt&&<small>{data.prompt.slice(0,180)}</small>}
+    {data?.busy&&<small role="status">{tr('云电脑正在生成网页…','Building on your cloud computer…')}</small>}
+    {!!data?.status&&!data.busy&&!data.published&&data.status!=='done'&&
+      <small role="alert">{tr('本次未发布，请查看 Bot 对话。','Not published. Check your Bot chat.')}</small>}
+    <textarea aria-label={tr('应用需求','App request')} maxLength={12000} disabled={saving}
+      placeholder={data?.prompt?tr('想修改什么？','What should change?'):tr('想做个什么网页？','What should we build?')}
+      value={prompt} onChange={e=>write(e.target.value)}/>
+    <small>{tr('使用云电脑生成。持有链接的任何人都可访问。','Built in the cloud. Anyone with the link can view it.')}</small>
+    <button disabled={!data||data.busy||saving||!prompt.trim()} onClick={()=>void send()}>
+      {url?tr('更新公开预览','Update public preview'):tr('生成公开预览','Create public preview')}
+    </button>
+    {!!(error||readError)&&<small role="alert">{error||readError.message}</small>}
   </section>
 }

@@ -35,6 +35,37 @@ async function prepare(page: Page, dark: boolean, extraBot?: string) {
   })
 }
 
+test('workshop creates, updates and withdraws one preview for the active Bot', async ({page})=>{
+  await prepare(page,false)
+  const url='https://preview-'+'a'.repeat(32)+'.ai-puppet.com/'
+  let live=false
+  const prompts:string[]=[]
+  await page.route('**/bot/'+bot+'/preview',async route=>{
+    const req=route.request()
+    if(req.method()==='POST'){
+      prompts.push(req.postDataJSON().prompt)
+      live=true
+    }else if(req.method()==='DELETE')live=false
+    await route.fulfill({json:{busy:false,published:live,url:live?url:null,prompt:prompts.at(-1)}})
+  })
+  await page.goto('/bot')
+  await page.getByRole('button',{name:'Composer actions'}).click()
+  await page.getByText('More tools',{exact:true}).click()
+  await page.getByText('App studio',{exact:true}).first().click()
+  const field=page.getByRole('textbox',{name:'App request'})
+  await field.fill('Build counter')
+  await page.getByRole('button',{name:'Create public preview'}).click()
+  const link=page.getByRole('link',{name:'Open preview'})
+  await expect(link).toHaveAttribute('href',url)
+  await field.fill('Add reset')
+  await page.getByRole('button',{name:'Update public preview'}).click()
+  await expect(field).toHaveValue('')
+  expect(prompts).toEqual(['Build counter','Add reset'])
+  page.once('dialog',d=>d.accept())
+  await page.getByRole('button',{name:'Take offline'}).click()
+  await expect(link).toHaveCount(0)
+})
+
 test('computer labels sync independently of permissions and room reviews appear in the sidebar', async ({page})=>{
   await prepare(page,false)
   const device='ad321a20-3241-4273-9a36-f1374c1fb70a'
