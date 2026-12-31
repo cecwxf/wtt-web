@@ -1379,7 +1379,11 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
       open('live')
     })
   }
+  const referenceOnly=!!attachment&&!draft.trim()&&!steering&&!controlling&&!ssh&&!cli&&
+    ['auto','direct','sandbox'].includes(execution)
+  const hasMessage=!!draftText.trim()||referenceOnly
   async function send() {
+    if(!hasMessage||reading||busy||!b||voice.active)return
     reveal()
     aim(false)
     if(steering&&last){
@@ -1451,13 +1455,14 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
       drafts.current.delete(id)
       return
     }
-    if (!draftText.trim() || live || busy || !b || (goal && (!group || attachment)) || (execution === 'agent' && attachment)) return
+    if (live || (goal && (!group || attachment)) || (execution === 'agent' && attachment)) return
     if(execution==='cloud' && (attachment || !draft.includes('https://')))return warn(tr('请输入公开 HTTPS 网址，不要添加附件','Include a public HTTPS URL without attachments'))
     const requestId=crypto.randomUUID()
     if(launch?.bot===id) return
     setCardTurn({request:requestId,after:0})
     latest()
-    setSending({bot:id,request:requestId,prompt:draft,files:refs})
+    const prompt=referenceOnly?tr('请概括所附内容。','Summarize the attached content.'):draft
+    setSending({bot:id,request:requestId,prompt,files:refs})
     await act(async () => {
       const bridge=getBotBridge()
       const local=!appTurn&&(!quote || (quote.side==='prompt'?bridge?.selectBot:bridge?.openBotWindow))&&!goal&&['auto','direct'].includes(execution)
@@ -1485,7 +1490,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
         ...(cli?{local_adapter:cli}:{}),
         ...(ssh?{remote_id:computer.remote!.id}:{}),
         ...(desktop?{desktop,platform:getBotBridge()?.platform,ssh_commands:getBotBridge()?.sshCommands}:{}),
-        prompt: draft,
+        prompt,
         reply_to:quote?.id,
         reply_side:quote?.side,
         mode: configured&&computer.place!=='auto'&&execution==='auto'&&!goal&&!draft.trimStart().startsWith('/')?'direct':execution,
@@ -2481,7 +2486,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                 {(!steering || !!draftText.trim()) && (
                   <button
                     className={s.send}
-                    disabled={voice.active || !draftText.trim() || busy || !b || reading || pool.missing || (!steering&&((execution==='team'&&(!members.length||dispatch.missing)) || (goal && (!group || !!attachment))))}
+                    disabled={voice.active || !hasMessage || busy || !b || reading || pool.missing || (!steering&&((execution==='team'&&(!members.length||dispatch.missing)) || (goal && (!group || !!attachment))))}
                     data-bot-send aria-label={steering?tr('补充当前任务','Update current task'):tr('发送', 'Send')}
                     title={steering?reviewingResult?tr('结果返回后由 Bot 处理','Bot will apply this to the result'):tr('补充当前任务','Update current task'):undefined}
                     onClick={() => void send()}
