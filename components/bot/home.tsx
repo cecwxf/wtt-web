@@ -1746,7 +1746,7 @@ const sharedBots=useSWR<Shared[]>(['shared',request],()=>api('/shared'),{refresh
             <div className={s.welcome}>
               <Face index={b.avatar} size={100} />
               <h1>{b.name}</h1>
-              <p>{b.role || tr('今天有什么交给我？', 'What can I take off your plate?')}</p>
+              <p>{tr('今天有什么交给我？', 'What can I take off your plate?')}</p>
               <div className={s.shortcuts}>
                 <button onClick={() => { write(tr('生成一份 Markdown 文档：', 'Create a Markdown document: ')); composer.current?.focus() }}><FileText size={15}/>{tr('写文档', 'Write')}</button>
                 <button onClick={() => file.current?.click()}><Paperclip size={15}/>{tr('分析文件', 'Analyze')}</button>
@@ -2417,7 +2417,7 @@ const sharedBots=useSWR<Shared[]>(['shared',request],()=>api('/shared'),{refresh
               visit={original} settings={()=>open('settings')}/>}
             {panel === 'activity' && b && <>
               <div className={s.detailProfile}><Face index={b.avatar} status={last?.status} size={42}/>
-                <div><strong>{b.name}</strong><small>{b.role || ('DeepSeek · ' + (b.model === 'pro' ? 'Pro' : 'Flash'))}</small></div>
+                <div><strong>{b.name}</strong><small>{'DeepSeek · ' + (b.model === 'pro' ? 'Pro' : 'Flash')}</small></div>
               </div>
               <div className={s.detailSection}>
                 <button type="button" className={s.line} onClick={()=>open('memories')}>

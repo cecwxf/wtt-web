@@ -93,7 +93,7 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access, upda
   }
   const input=useRef<HTMLTextAreaElement>(null)
   const upload=useRef<HTMLInputElement>(null)
-  const available=[...personal,...guestList]
+  const available=[...personal,...guestList.map(b=>({...b,shared:true}))]
   const directed=routeMessage(draft.split(divider)[0],available,data?.members||[],data?.turns.at(-1)?.replies[0]?.bot)
   const all=everyone||directed.all
   const named=directed.named

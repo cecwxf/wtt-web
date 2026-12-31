@@ -74,7 +74,7 @@ function Editor({initial, tr, incoming, published, api, bot, finish, current, ed
         const result = await api<{id:string}>('/copies','POST',data)
         await finish(result.id)
       } else if(action==='publish'){
-        if(!confirm(tr('有链接的 WTT 用户可查看名称、职责及勾选内容。请确认没有密钥或私人信息。','Anyone signed into WTT with the link can see the name, role and selected items. Check for secrets or personal data.'))) return
+        if(!confirm(tr('有链接的 WTT 用户可查看名称、Bot 指令及勾选内容。请确认没有密钥或私人信息。','Anyone signed into WTT with the link can see the name, Bot instructions and selected items. Check for secrets or personal data.'))) return
         const result = await api<{id:string}>('/'+bot+'/template','PUT',data)
         await changed(result.id)
       } else {

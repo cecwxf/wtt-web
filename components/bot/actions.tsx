@@ -70,7 +70,7 @@ export function Conversations({bots,tr,current,busy,pick,change,fail,filter,aski
         <Face index={b.avatar} status={status} size={36} title={label}/>
         <span><b>{b.hidden && <EyeOff size={12}/>} {b.name} {b.primary&&<Star size={12} fill="currentColor" aria-label={tr('主 Bot','Primary Bot')}/>}</b>
         <small>{active(status)||status==='failed'?label:/^Browser · \d+$/.test(b.preview||'')?
-          tr('已完成表单分析','Form reviewed'):(b.preview||b.role||'DeepSeek').replace(/[*#`>_]/g,'')}</small></span>
+          tr('已完成表单分析','Form reviewed'):(b.preview||'DeepSeek').replace(/[*#`>_]/g,'')}</small></span>
         <time>{clock(b.updated,tr)}{(b.marked || (b.unread && b.id!==current)) && <i aria-label={tr('未读','Unread')}/>}</time>
       </button>
       <button className={s.moreBot} disabled={busy} aria-label={tr('更多操作','More options')+' '+b.name} onClick={e=>show(e,b)}><Ellipsis size={16}/></button>
@@ -89,7 +89,7 @@ export function Conversations({bots,tr,current,busy,pick,change,fail,filter,aski
   const regular=bots.filter(b=>!b.hidden&&!b.pinned)
   const unread=bot?.marked || (bot?.unread && bot.id!==current)
   return <>
-    {term ? bots.filter(b=>[b.name,b.section,b.preview,b.role].some(t=>t?.toLowerCase().includes(term))).map(row) : <>
+    {term ? bots.filter(b=>[b.name,b.section,b.preview].some(t=>t?.toLowerCase().includes(term))).map(row) : <>
       {group('pin',tr('置顶','Pinned'),bots.filter(b=>!b.hidden&&b.pinned))}
       {sections.map(section=>group('folder:'+section,section,regular.filter(b=>b.section===section)))}
       {regular.filter(b=>!b.section).map(row)}
@@ -179,7 +179,7 @@ export function BotSearch({bots,rooms,api,tr,close,pick,visit,commands}:{
     return ()=>{current=false;clearTimeout(timer)}
   },[term,api])
   const items=[
-    ...bots.filter(b=>[b.name,b.section,b.role].some(t=>t?.toLowerCase().includes(term)))
+    ...bots.filter(b=>[b.name,b.section].some(t=>t?.toLowerCase().includes(term)))
       .map(b=>({icon:<Face index={b.avatar} size={30}/>,label:b.name,sub:b.section||'Bot',open:()=>pick(b.id)})),
     ...rooms.filter(r=>r.name.toLowerCase().includes(term)).map(r=>({icon:<Users/>,label:r.name,sub:tr('群聊','Group chat'),open:r.open})),
     ...commands.filter(c=>c.label.toLowerCase().includes(term)).map(c=>({...c,icon:<Settings/>,sub:tr('快捷入口','Shortcut')})),

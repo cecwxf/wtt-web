@@ -97,6 +97,32 @@ test('room computer actions require the selected desktop and the current call', 
   await expect(page.locator('body')).toHaveAttribute('data-review',bot+':qa:review1')
 })
 
+test('group addresses Bots by name, not by legacy role keywords', async ({page})=>{
+  await prepare(page,false)
+  const room='00000000-0000-4000-8000-000000000124'
+  const other='00000000-0000-4000-8000-000000000125'
+  const lead={id:bot,name:'Atlas',primary:true,avatar:0,model:'flash',updated:stamp}
+  await page.route('**/api/wtt/bot',route=>route.fulfill({json:{paid:true,bots:[
+    lead,{...lead,id:other,name:'Nova',primary:false,role:'研发 code'}
+  ]}}))
+  await page.route('**/bot/rooms/'+room,route=>route.fulfill({json:{
+    id:room,name:'Review',members:[other,bot],more:false,turns:[]
+  }}))
+  await page.setViewportSize({width:1024,height:768})
+  await page.goto('/bot?bot_room='+room)
+  const input=page.getByPlaceholder('Message Review')
+  const area=page.locator('[data-bot-composer]')
+  const nova=area.getByRole('button',{name:'Nova',exact:true})
+  await input.fill('Review the code')
+  await expect(nova).toHaveAttribute('aria-pressed','false')
+  await expect(area.getByRole('button',{name:'Atlas',exact:true})).toHaveAttribute('aria-pressed','true')
+  await input.fill('@Nova review the code')
+  await expect(nova).toHaveAttribute('aria-pressed','true')
+  await page.getByRole('button',{name:'Manage members'}).click()
+  await expect(page.getByRole('dialog').getByText('Nova',{exact:false})).toBeVisible()
+  await expect(page.locator('body')).not.toContainText('研发')
+})
+
 test('room composer grows without losing scroll position or keyboard access', async ({page})=>{
   await prepare(page,false)
   const room='00000000-0000-4000-8000-000000000123'
