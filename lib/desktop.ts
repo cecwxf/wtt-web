@@ -203,7 +203,8 @@ export type BotDeviceSettings = {version:string;tray:boolean;login?:boolean;acce
 export type CompanionBridge = {
   quickBar?:boolean
   pointHere?:(lang:string)=>Promise<string[]|undefined>
-  referenceHere?:(lang:string)=>Promise<{images?:string[];captureFailed?:boolean;context?:(import('../components/bot/model').WindowReference&{icon?:string})|null}|undefined>
+  windowDrafts?:boolean
+  referenceHere?:(lang:string,localDraft?:boolean)=>Promise<{images?:string[];captureFailed?:boolean;context?:(import('../components/bot/model').WindowReference&{icon?:string})|null}|undefined>
   cancelPoint?:()=>Promise<void>
   action:(action:'ready'|'chat'|'bar'|'expand'|'point'|'fold'|'main'|'menu'|'start'|'move'|'end')=>Promise<void>
   onView:(cb:(expanded:boolean,pick:boolean,bar?:boolean)=>void)=>()=>void
@@ -250,7 +251,7 @@ export interface WttDesktopBridge {
   sshCommands?:boolean
   localDsh?:boolean
   revokeBotAccess?:(bot:string,stopJobs?:boolean)=>Promise<void>
-  sendBotFull?:(bot:string,token:string,body:object)=>Promise<string>
+  sendBotFull?:(bot:string,token:string,body:object,upload?:()=>Promise<{name:string;upload_id:string}[]>)=>Promise<string>
   sendBotDispatch?:(target:string,token:string,body:object)=>Promise<string>
   primaryDispatch?:boolean
   roomAutoDispatch?:boolean

@@ -53,7 +53,7 @@ export function TextAttachment({name,text,tr,excerpt=true}:{name:string;text:str
 }
 
 export type Reference = {name:string; content:string; source?:string; partial?:boolean; upload_id?:string; size?:number; saved?:boolean
-  context?:WindowReference;icon?:string
+  context?:WindowReference;icon?:string;localPicture?:File
   kind?:string; readable?:boolean; visual?:boolean; preview?:File}
 const MB=1024**2
 const sizeText=(n:number)=>n>=MB?(n/MB).toFixed(1)+' MB':Math.ceil(n/1024)+' KB'
@@ -76,12 +76,13 @@ export function useUploads(root:string,api:Api,tr:Tr,refs:Reference[],
     setRefs([])
     return ()=>{active.current?.abort();active.current=null}
   },[root,setRefs])
-  async function add(files:File[],source?:Reference){
+  async function add(files:File[],source?:Reference,deferred=false){
     drag(false)
     if(!files.length)return
     if(!enabled||active.current)return warn(tr('请在普通对话中等待上传完成','Use a private chat and finish the current upload first'))
     const ctrl=active.current=new AbortController()
-    const next=source?[...refs,source]:refs.slice(),errors:string[]=[]
+    const next=deferred?refs.filter(x=>!x.localPicture):source?[...refs,source]:refs.slice(),errors:string[]=[]
+    const uploaded:{name:string;upload_id:string}[]=[]
     warn('')
     try{
       for(const file of files){
@@ -126,13 +127,23 @@ export function useUploads(root:string,api:Api,tr:Tr,refs:Reference[],
           if(ctrl.signal.aborted)break
           next.push({name,content:'',upload_id:info.id,size:file.size,kind:info.kind,...parsed,
             preview:previewType(name)||info.kind==='image'&&parsed.visual?file:undefined})
-          setRefs(next.slice())
+          if(deferred)uploaded.push({name,upload_id:info.id})
+          else setRefs(next.slice())
           pending=''
         }catch(e){
           if(!ctrl.signal.aborted)errors.push(name+': '+(e instanceof Error?e.message:tr('上传失败','Upload failed')))
         }finally{
           if(pending)void api(pending,'DELETE').catch(()=>{})
         }
+      }
+      if(deferred){
+        if(ctrl.signal.aborted||errors.length||uploaded.length!==files.length){
+          for(const file of uploaded)void api(root+'/uploads/'+file.upload_id,'DELETE').catch(()=>{})
+          throw Error(errors[0]||tr('上传已取消，草稿已保留','Upload cancelled. Draft kept.'))
+        }
+        const byName=new Map(next.map(x=>[x.name,x]))
+        setRefs(refs.map(x=>byName.get(x.name) || x))
+        return uploaded
       }
     }finally{
       if(active.current===ctrl){
@@ -146,7 +157,12 @@ export function useUploads(root:string,api:Api,tr:Tr,refs:Reference[],
     setRefs(refs.filter(x=>x!==item))
     if(item.upload_id&&!item.saved)void api(root+'/uploads/'+item.upload_id,'DELETE').catch(()=>{})
   }
-  return {add,remove,dragging,drag,reading:!!progress,bar:progress&&
+  async function sendPictures(){
+    const result=await add(refs.flatMap(f=>f.localPicture?[f.localPicture]:[]),undefined,true)
+    if(!result)throw Error(tr('画面尚未上传','Window image not uploaded'))
+    return result
+  }
+  return {add,sendPictures,remove,dragging,drag,reading:!!progress,bar:progress&&
     <div role="status" className={s.transfer}><span>{progress.name}</span><progress max="100" value={progress.percent}/>
       {progress.percent===100?tr('解析中','Processing'):progress.percent+'%'}
       <button type="button" aria-label={tr('取消上传','Cancel upload')} onClick={()=>active.current?.abort()}><X size={14}/></button>

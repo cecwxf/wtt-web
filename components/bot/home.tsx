@@ -480,7 +480,9 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const attachment=refs[0]
   const localFiles=refs.filter(x=>!x.source).map(({name,content,upload_id,context})=>
     context?{name,window:context}:upload_id?{name,upload_id}:{name,content})
-  const singleLocal=refs.length===localFiles.length && refs.length<=1
+  const pendingPictures=refs.some(f=>f.localPicture)
+  const portableSelection=refs.every(f=>f.context||f.localPicture)
+  const singleLocal=!pendingPictures && refs.length===localFiles.length && refs.length<=1
   function append(items:typeof refs){
     const next=[...refs,...items]
     if(next.length>20||new Set(next.map(x=>x.name)).size!==next.length){
@@ -837,7 +839,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
       if(refs.length>=20)return warn(tr('每条消息最多 20 个附件','Maximum 20 files per message'))
       const bridge=getBotBridge()
       const lang=tr('zh','en')
-      const pick=quick&&pet?.referenceHere?await pet.referenceHere(lang):undefined
+      const pick=quick&&pet?.referenceHere?await pet.referenceHere(lang,!!pet.windowDrafts):undefined
       if(quick?.aborted||currentChat.current!==id)return
       if(pick?.captureFailed)return warn(tr('无法截取选区，请检查录屏权限或缩小选区','Check screen capture permissions or select a smaller area.'))
       if(pick?.context===null)return warn(tr('无法读取引用，可拖入链接或拖动截图','No reference available. Drop a link or drag to capture.'))
@@ -856,6 +858,11 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
       })
       files.forEach(file=>screenPicks.current.add(file))
       if(files.length+refs.length+Number(!!source)>20)return warn(tr('每条消息最多 20 个附件','Maximum 20 files per message'))
+      if(quick&&pet?.windowDrafts&&source&&files.length){
+        if(append([source,...files.map(file=>({name:file.name,content:'',kind:'image',size:file.size,preview:file,localPicture:file}))]))
+          composer.current?.focus()
+        return
+      }
       if(files.length&&prefs.pointVoice&&!refs.length&&!draft&&!quote&&!live)pointFiles.current=source?[source.context,...files]:files
       await uploads.add(files,source)
       if(currentChat.current===id)composer.current?.focus()
@@ -1305,7 +1312,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   },[info])
   function choose(next = '',switchTarget=false) {
     if(!switchTarget)aim(false)
-    switchedWindows.current=switchTarget&&refs.length&&refs.every(f=>f.context)
+    switchedWindows.current=switchTarget&&refs.length&&portableSelection
       ?{root:'/'+next,refs}:undefined
     pageRequest.current++
     setPaging(false)
@@ -1524,8 +1531,16 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
       }else if(sandbox&&cli){
         await api(root+'/cloud-agent','POST',{adapter:cli,prompt:draft,request_id:body.request_id})
       }else if(!appTurn && (!ask || bridge?.localDsh) && desktop && bridge?.sendBotFull && !draft.trimStart().startsWith('/')){
-        runId=await bridge.sendBotFull(id,token,body)
-      }else await api(root + '/send','POST',body)
+        runId=await bridge.sendBotFull(id,token,body,pendingPictures?uploads.sendPictures:undefined)
+      }else{
+        if(pendingPictures){
+          const receipts=await uploads.sendPictures()
+          const ready=localFiles.map(x=>receipts.find(r=>r.name===x.name)||x)
+          body.attachment=ready[0]
+          body.files=ready.slice(1)
+        }
+        await api(root + '/send','POST',body)
+      }
       drafts.current.delete(id)
       if(currentChat.current!==id)return
       if(runId){
@@ -1673,7 +1688,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   },[bar,voice.active,panel,preferences,reading,refs,quote,selectedApps.length,mention,draft,goal,problem,owner,roster.data?.paid,reveal])
   const availableBots=pet?bots.filter(item=>!item.hidden||item.id===id):[]
   const petIndex=availableBots.findIndex(item=>item.id===id)
-  const canCycle=chatShown&&petIndex>=0&&availableBots.length>1&&!busy&&!voice.active&&!owner&&!reading&&refs.every(f=>f.context)
+  const canCycle=chatShown&&petIndex>=0&&availableBots.length>1&&!busy&&!voice.active&&!owner&&!reading&&portableSelection
   function cycleBot(back=false){
     if(canCycle)choose(availableBots[(petIndex+(back?-1:1)+availableBots.length)%availableBots.length].id,true)
   }

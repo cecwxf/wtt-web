@@ -209,29 +209,40 @@ test('Tab picks a Bot for an application window without mixing drafts',async({pa
 })
 
 test('a visual pick keeps both the offline application and the selected image',async({page})=>{
-  await prepare(page,false)
+  const nova='55df4751-0588-40cc-bd8f-5482bfae3620'
+  await prepare(page,true,nova)
   await page.addInitScript(()=>{
     let update:(shown:boolean,pick:boolean)=>void
     Object.assign(window,{wttBotWindow:{platform:'win32',companion:{
       onView:(cb:typeof update)=>{update=cb;return ()=>{}},
       action:async(op:string)=>update(op==='chat',false),
+      windowDrafts:true,
       referenceHere:async()=>({context:{app:'Offline editor',title:'Notes',element:{role:'button',label:'Calculate'}},
         images:[document.createElement('canvas').toDataURL()]})
     },botRegion:async()=>undefined}})
   })
-  await page.route('**/bot/'+bot+'/uploads**',r=>{
+  const requests:string[]=[]
+  await page.route('**/bot/*/uploads**',r=>{
     const req=r.request()
+    requests.push(req.url())
     return r.fulfill({json:req.url().endsWith('/uploads')?{kind:'image',id:'visual',chunk:10240}:
       req.method()==='PUT'?{offset:req.postDataBuffer()!.length}:{visual:true,readable:true}})
   })
   const sends:unknown[]=[]
-  await page.route('**/bot/'+bot+'/send',r=>{sends.push(r.request().postDataJSON());return r.fulfill({json:{id:'reply'}})})
+  await page.route('**/bot/'+nova+'/send',r=>{sends.push(r.request().postDataJSON());return r.fulfill({json:{id:'reply'}})})
   await page.goto('/bot')
   await page.locator('[data-companion=face] > button').click()
   await expect(page.getByRole('button',{name:/Preview Offline editor/})).toBeVisible()
   await expect(page.getByRole('button',{name:/Preview Selection/})).toBeVisible()
+  const input=page.locator('[data-bot-input]')
+  await input.press('Tab')
+  await expect(input).toHaveAttribute('placeholder',/Nova/)
+  await expect(page.getByRole('button',{name:/Preview Selection/})).toBeVisible()
+  expect(requests).toEqual([])
   await page.locator('[data-bot-send]').click()
   await expect.poll(()=>sends.length).toBe(1)
+  expect(requests).toHaveLength(3)
+  expect(requests.every(r=>r.includes('/'+nova+'/uploads'))).toBe(true)
   expect(sends[0]).toMatchObject({attachment:{window:{app:'Offline editor',element:{role:'button',label:'Calculate'}}},files:[{upload_id:'visual'}]})
 })
 
