@@ -83,7 +83,8 @@ import {
   Minimize2,
   RotateCw,
 } from 'lucide-react'
-import { CLIENT_WTT_API_BASE, resolveWttUploadUrl } from '@/lib/api/base-url'
+import { resolveWttUploadUrl } from '@/lib/api/base-url'
+import { BotTransport, useBotRequest } from './transport'
 import { useI18n } from '@/lib/i18n-provider'
 import { withoutChatPassword } from './private-login'
 import { active, Api, audienceName, clock, Directory, Profile, Run, stages, Summary, Timeline, Tr, VoiceCall } from './model'
@@ -330,7 +331,10 @@ export default function BotHome({standalone=false}:{standalone?:boolean}={}) {
         )}
       </main>
     )
-  return <Home key={standalone&&session?.mobileWebSessionId&&session.userId||token} token={token} tr={tr} standalone={standalone} />
+  const child=standalone?session?.mobileWebSessionId:undefined
+  return <BotTransport key={child&&session?.userId||token} user={session?.userId} session={child} token={token}>
+    <Home token={token} tr={tr} standalone={standalone}/>
+  </BotTransport>
 }
 
 function useRecentChat(token:string, id:string, api:Api, background=false) {
@@ -500,23 +504,16 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     warn(/Desktop (?:task unavailable: 5\d\d|transport unavailable|response incomplete)/.test(message)
       ?offlineLabel:message)
   }, [retryLabel,offlineLabel])
+  const request=useBotRequest()
   const api: Api = useCallback(
     async (path: string, method = 'GET', body?: unknown) => {
-      const request = (access:string) => fetch(CLIENT_WTT_API_BASE + '/bot' + path, {
+      const res=await request('/bot' + path, {
         method,
         cache: 'no-store',
         keepalive:path.endsWith('/calls'),
-        headers: { Authorization: 'Bearer ' + access, ...(body instanceof FormData?{}:{'Content-Type':'application/json'}) },
+        headers: body instanceof FormData?{}:{'Content-Type':'application/json'},
         body: body instanceof FormData?body:JSON.stringify(body),
       })
-      let res=await request(token)
-      // Only WTT's pre-handler authentication failure is safe to replay. Never
-      // replay an ambiguous timeout or a connector's own authorization error.
-      if(res.status===401&&standalone&&session?.mobileWebSessionId&&accountId&&
-          (await res.clone().json().catch(()=>null))?.detail==='Invalid or expired token'){
-        const next=await getBotBridge()?.renewBotSession?.(accountId,session.mobileWebSessionId,true).catch(()=>undefined)
-        if(next?.userId===accountId&&next.accessToken&&next.accessToken!==token)res=await request(next.accessToken)
-      }
       if ([502,503,504].includes(res.status))
         throw Error(method==='GET'
           ? offlineLabel
@@ -538,7 +535,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
         )
       return json
     },
-    [token,tr,offlineLabel,standalone,session?.mobileWebSessionId,accountId],
+    [request,tr,offlineLabel],
   )
   const roster = useSWR<Roster>(['bots', chatCache], () => api(''), {
     refreshInterval: (data) => (data?.bots.some((b) => active(b.status)) ? 5000 : 30000),
@@ -563,7 +560,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     }
     return ()=>{disposed=true}
   },[roster.data,prefs.taskAlerts,api,tr])
-  const rooms = useSWR<Room[]>(['bot-rooms', token], () => api('/rooms'), {
+  const rooms = useSWR<Room[]>(['bot-rooms', request], () => api('/rooms'), {
     refreshInterval: room && !teamView ? 10000 : 0,
   })
   const primary=bots.find(item=>item.primary)?.id
@@ -600,7 +597,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     window.addEventListener('online',online)
     return ()=>{stopped=true;clearTimeout(timer);window.removeEventListener('online',online)}
   },[token,localUI,api])
-  const computer=useComputer(id,token,api,localUI,tr)
+  const computer=useComputer(id,api,localUI,tr)
   const detected=computer.local
   const available=computer.available
   const config=localUI&&id?<ExecutionSettings tr={tr} c={computer} change={()=>{setMode('auto');setNotify('')}}/>:null
@@ -625,7 +622,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   }
   const initialLink=useRef(false)
   const pinKey=accountId?'wtt.bot.team.pins.'+accountId:''
-const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshInterval:45000})
+const sharedBots=useSWR<Shared[]>(['shared',request],()=>api('/shared'),{refreshInterval:45000})
   const pins=sharedBots.data?.filter(x=>x.pinned).map(x=>x.id)||[]
   const {data:sharedRows,mutate:refreshShared}=sharedBots
   useEffect(()=>{
@@ -738,7 +735,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
   const sources=useSWR<{sources:{id:string;filename:string}[]}>(pickSource?['personal-kb',token]:null,
     ()=>readSource(''),{revalidateOnFocus:false,shouldRetryOnError:false})
   async function readSource(path:string){
-    const res=await fetch(CLIENT_WTT_API_BASE+'/kb/personal/sources'+path,{headers:{Authorization:'Bearer '+token}})
+    const res=await request('/kb/personal/sources'+path)
     if(!res.ok) throw new Error(tr('读取知识库失败','Cannot load knowledge base'))
     return res.json()
   }
@@ -776,7 +773,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
   const redirect=!!adapterStep&&['dsh','agy','opencode'].includes(adapterStep.adapter||'')
   const liveCli=!!adapterStep&&(redirect||['codex','claude','pi'].includes(adapterStep.adapter||''))
   const reviewingResult=!liveCli&&(last?.action.selected_cli||last?.action.cloud_cli||last?.action.consult)
-  const uploads=useUploads(root,token,api,tr,refs,setRefs,warn,!!b&&!room&&!busy&&!controlling&&!goal&&!['agent','cloud'].includes(execution))
+  const uploads=useUploads(root,api,tr,refs,setRefs,warn,!!b&&!room&&!busy&&!controlling&&!goal&&!['agent','cloud'].includes(execution))
   const reading=uploads.reading
   const [selecting,setSelecting]=useState(false)
   const canSelect=standalone&&!!getBotBridge()?.botRegion&&!!b&&!room&&!busy&&!controlling&&!goal&&!reading&&!selecting&&!['agent','cloud','team'].includes(execution)
@@ -861,7 +858,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
     await Promise.all([updateTimeline(), updateRoster()])
   }, [updateTimeline, updateRoster])
   const screenAttachment=refs.length===1&&attachment?.upload_id?{name:attachment.name,upload_id:attachment.upload_id}:undefined
-  const voice=useBotVoice({bot:!room && roster.data?.paid ? id || '' : '',token,chatCache,tr,api,input:composer,value:draft,microphone:prefs.microphone,
+  const voice=useBotVoice({bot:!room && roster.data?.paid ? id || '' : '',chatCache,tr,api,input:composer,value:draft,microphone:prefs.microphone,
     blocked:busy||reading||controlling,
     callBlocked:!!live||!!quote||!!draft||!!refs.length||!!owner||!['auto','direct'].includes(execution),
     selection:screenAttachment,consumed:fileId=>setRefs(items=>items.filter(x=>x.upload_id!==fileId)),
@@ -1749,7 +1746,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                   {r.action.github&&!r.action.github_followup&&<a className={s.sourceLink} href={r.action.github.url} target="_blank" rel="noreferrer">
                     <ExternalLink size={14}/> {r.action.github.repository} · {labels[r.action.github.kind]}
                   </a>}
-                  {r.attachments?.length ? <Originals files={r.attachments} root={root} token={token} tr={tr} fail={fail}/> : r.filename && (
+                  {r.attachments?.length ? <Originals files={r.attachments} root={root} tr={tr} fail={fail}/> : r.filename && (
                     <small>
                       <Paperclip size={13} /> {r.filename}
                     </small>
@@ -1909,7 +1906,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                         ? <small>{tr('已完成表单分析，未自动提交。', 'Form reviewed. Nothing submitted.')}</small>
                         : <Markdown text={r.answer} />
                     )}
-                    {!!r.deliveries?.length&&<Originals files={r.deliveries} root={root} token={token} tr={tr} fail={fail}/>}
+                    {!!r.deliveries?.length&&<Originals files={r.deliveries} root={root} tr={tr} fail={fail}/>}
                     {r.action.origin && !r.action.interactive && <small className={s.origin}><Globe2 size={12}/>{r.action.origin}</small>}
                     {r.action.origin && r.steps[0]?.chat && !owner && canBrowse && ['failed','cancelled','thinking'].includes(r.status)
                       && (!live||r.id===lastId) && !r.steps.some(item=>['browser_edit','browser_press','browser_upload','browser_download','resumed_in'].includes(item.name))
@@ -1983,7 +1980,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                       </button>}
                       <div className={s.utilities}>
                         {icon(tr('保存为成果页','Save as page'),<FileText/>,()=>open('pages',r))}
-                        <VoiceMemo bot={id} token={token} text={r.answer} tr={tr} blocked={voice.active}/>
+                        <VoiceMemo bot={id} text={r.answer} tr={tr} blocked={voice.active}/>
                         {icon(
                           tr('复制', 'Copy'),
                           <Copy />,
@@ -2590,8 +2587,8 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                     <button disabled={busy||reviewId===detail.id} className={s.primary} onClick={()=>decision(detail,'approve')}>{detail.action.kind==='desktop_tool'?tr('在本机确认','Review on desktop'):tr('批准','Approve')}</button>
                   </div>
                 </>}
-                {!!detail.attachments?.length&&<Originals files={detail.attachments} root={root} token={token} tr={tr} fail={fail}/>}
-                {!!detail.deliveries?.length&&<Originals files={detail.deliveries} root={root} token={token} tr={tr} fail={fail}/>}
+                {!!detail.attachments?.length&&<Originals files={detail.attachments} root={root} tr={tr} fail={fail}/>}
+                {!!detail.deliveries?.length&&<Originals files={detail.deliveries} root={root} tr={tr} fail={fail}/>}
                 {detail.artifact.name && <button className={s.taskLink} onClick={()=>open('file',detail)}><FileText size={15}/>{detail.artifact.name}</button>}
                 </div>
                 {detail.steps.map((item, i) => (
@@ -2768,7 +2765,7 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
                     let blob=new Blob([detail.artifact.content||detail.answer],{type:'text/plain;charset=utf-8'})
                     if(/\.xlsx$/i.test(name)){
                       try{
-                        const response=await fetch(CLIENT_WTT_API_BASE+'/bot'+root+'/runs/'+detail.id+'/workbook',{headers:{Authorization:'Bearer '+token}})
+                        const response=await request('/bot'+root+'/runs/'+detail.id+'/workbook')
                         if(!response.ok) throw Error(tr('下载失败','Download failed'))
                         blob=await response.blob()
                       }catch(e){fail(e);return}

@@ -2,7 +2,7 @@ import {useEffect,useRef,useState} from 'react'
 import {Download, FileText, FileAudio, Film, ImageIcon, LoaderCircle, Paperclip, X} from 'lucide-react'
 import useSWR from 'swr'
 import dynamic from 'next/dynamic'
-import {CLIENT_WTT_API_BASE} from '@/lib/api/base-url'
+import {useBotRequest} from './transport'
 import type {Api,Run,Tr} from './model'
 import s from './bot.module.css'
 import Markdown from './markdown'
@@ -56,15 +56,16 @@ export type Reference = {name:string; content:string; source?:string; partial?:b
   kind?:string; readable?:boolean; visual?:boolean; preview?:File}
 const MB=1024**2
 const sizeText=(n:number)=>n>=MB?(n/MB).toFixed(1)+' MB':Math.ceil(n/1024)+' KB'
-const endpoint=(root:string,id:string)=>CLIENT_WTT_API_BASE+'/bot'+root+'/uploads/'+id
+const endpoint=(root:string,id:string)=>'/bot'+root+'/uploads/'+id
 function mediaKind(name:string){
   if(/\.(png|jpe?g|jfif|gif|webp|bmp|tiff?|heic|heif|avif|svg|ico)$/i.test(name))return 'image'
   if(/\.(mp4|mov|avi|webm|mkv|m4v|flv|mpe?g|wmv|3gp|ogv)$/i.test(name))return 'video'
   return 'file'
 }
 
-export function useUploads(root:string, token:string,api:Api,tr:Tr,refs:Reference[],
+export function useUploads(root:string,api:Api,tr:Tr,refs:Reference[],
   setRefs:(items:Reference[])=>void,warn:(text:string)=>void,enabled:boolean){
+  const request=useBotRequest()
   const active=useRef<AbortController|null>(null)
   const [progress,setProgress]=useState<{name:string;percent:number}>()
   const [dragging,drag]=useState(false)
@@ -73,7 +74,7 @@ export function useUploads(root:string, token:string,api:Api,tr:Tr,refs:Referenc
     drag(false)
     setRefs([])
     return ()=>{active.current?.abort();active.current=null}
-  },[root,token,setRefs])
+  },[root,setRefs])
   async function add(files:File[]){
     drag(false)
     if(!files.length)return
@@ -106,12 +107,13 @@ export function useUploads(root:string, token:string,api:Api,tr:Tr,refs:Referenc
             const body=file.slice(offset,offset+info.chunk)
             for(let attempt=0;;attempt++){
               try{
-                const res=await fetch(endpoint(root,info.id)+'?offset='+offset,{
-                  method:'PUT',body,signal:ctrl.signal,headers:{Authorization:'Bearer '+token,'Content-Type':'application/octet-stream'}})
+                const res=await request(endpoint(root,info.id)+'?offset='+offset,{
+                  method:'PUT',body,signal:ctrl.signal,headers:{'Content-Type':'application/octet-stream'}})
+                if(res.status===401||res.status===403)throw new AccessDenied(tr('无法访问附件','Attachment access denied'))
                 if(!res.ok||(await res.json()).offset!==offset+body.size)throw Error(tr('上传失败','Upload failed')+' ('+res.status+')')
                 break
               }catch(e){
-                if(ctrl.signal.aborted||attempt>=2)throw e
+                if(ctrl.signal.aborted||attempt>=2||e instanceof AccessDenied)throw e
                 await new Promise(resolve=>setTimeout(resolve,500*(attempt+1)))
               }
             }
@@ -149,6 +151,8 @@ export function useUploads(root:string, token:string,api:Api,tr:Tr,refs:Referenc
       <button type="button" aria-label={tr('取消上传','Cancel upload')} onClick={()=>active.current?.abort()}><X size={14}/></button>
     </div>}
 }
+
+class AccessDenied extends Error {}
 
 export function Thumb({item}:{item:Reference}){
   const [src,set]=useState('')
@@ -200,7 +204,7 @@ export function UploadLibrary({api,tr,root,token,fail,add}:{api:Api;tr:Tr;root:s
     <small>{tr('已上传 · 原件保留 30 天','Uploads · originals retained for 30 days')}</small>
     {data.length>5&&<label><input type="search" value={query} onChange={e=>search(e.target.value)} placeholder={tr('搜索附件','Search uploads')}/></label>}
     {results.slice(0,limit).map(f=><div key={f.upload_id} className={s.savedFile}>
-      <Originals files={[f]} root={root} token={token} tr={tr} fail={fail}/>
+      <Originals files={[f]} root={root} tr={tr} fail={fail}/>
       {add&&<button type="button" title={tr('再次引用','Attach again')} aria-label={tr('再次引用 ','Attach again ')+f.name}
         onClick={()=>add({...f,saved:true,content:''})}><Paperclip size={15}/></button>}
     </div>)}
@@ -208,7 +212,8 @@ export function UploadLibrary({api,tr,root,token,fail,add}:{api:Api;tr:Tr;root:s
   </section>
 }
 
-export function Originals({files,root,token,tr,fail}:{files:Upload[];root:string;token:string;tr:Tr;fail:(e:unknown)=>void}){
+export function Originals({files,root,tr,fail}:{files:Upload[];root:string;tr:Tr;fail:(e:unknown)=>void}){
+  const request=useBotRequest()
   const [pending,set]=useState('')
   const [preview,show]=useState<Preview>()
   const controller=useRef<AbortController|null>(null)
@@ -221,7 +226,7 @@ export function Originals({files,root,token,tr,fail}:{files:Upload[];root:string
     set(item.upload_id)
     const ctrl=controller.current=new AbortController()
     try{
-      const res=await fetch(endpoint(root,item.upload_id),{headers:{Authorization:'Bearer '+token},signal:ctrl.signal})
+      const res=await request(endpoint(root,item.upload_id),{signal:ctrl.signal})
       if(!res.ok)throw Error(tr('原件已过期或下载失败','Original expired or download failed'))
       const blob=await res.blob()
       if(blob.size!==item.size)throw Error(tr('下载不完整','Incomplete download'))

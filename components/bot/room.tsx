@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowUp, Users, Square, Reply as ReplyIcon, Forward, Papercl
 import useSWR,{useSWRConfig} from 'swr'
 import {routeMessage} from './room-routing'
 import {useChatScroll} from './chat-scroll'
+import {useBotRequest} from './transport'
 import Markdown from './markdown'
 import Face from './face'
 import {Groups,type Guest} from './groups'
@@ -37,7 +38,8 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access, upda
   const [editing,edit]=useState<Room>()
   const dialog=useRef<HTMLDialogElement>(null)
   useEffect(()=>{if(editing)dialog.current?.showModal()},[editing])
-  const { data, error, mutate } = useSWR<History>(['bot-room', token, room], () => api(url), {
+  const account=useBotRequest()
+  const { data, error, mutate } = useSWR<History>(['bot-room', account, room], () => api(url), {
     refreshInterval: current => running(current) ? 1400 : 0, dedupingInterval: 800,
   })
   // Another device can start a turn after local polling has stopped.
@@ -150,7 +152,7 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access, upda
         onNew={()=>{}} onNewBot={()=>{}} cancel={()=>dialog.current?.close()}
         onRoom={()=>{
           select([]);dialog.current?.close()
-          void mutate();void refresh(['bot-rooms',token]);void refresh(['bot-room-guests',api])
+          void mutate();void refresh(['bot-rooms',account]);void refresh(['bot-room-guests',api])
         }}/>
     </dialog>}
     <div className={s.stream} data-bot-stream ref={stream} onScroll={onScroll}>
@@ -197,7 +199,7 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access, upda
               </small>)}
             </details>}
             {r.answer && <Markdown text={r.answer}/>}
-            {!!r.deliveries?.length&&<Originals files={r.deliveries} root={'/'+r.bot} token={token} tr={tr} fail={e=>fail(String(e))}/>}
+            {!!r.deliveries?.length&&<Originals files={r.deliveries} root={'/'+r.bot} tr={tr} fail={e=>fail(String(e))}/>}
           </div>
           {pending(r) && <button className={s.icon} aria-label={tr('停止 ','Stop ') + r.name} onClick={async () => {
             try {

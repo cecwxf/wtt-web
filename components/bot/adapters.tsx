@@ -25,7 +25,7 @@ export function read(key:string):Selection{
   }catch{}
   return def
 }
-export function useComputer(id:string,token:string,api:Api,enabled:boolean,tr:Tr){
+export function useComputer(id:string,api:Api,enabled:boolean,tr:Tr){
   const key='wtt.bot.computers.'+id
   const [stored,set]=useState(()=>({key,value:read(key)}))
   const config=key===stored.key?stored.value:read(key)
@@ -42,7 +42,7 @@ export function useComputer(id:string,token:string,api:Api,enabled:boolean,tr:Tr
   }
   const bridge=getBotBridge()
   const options={revalidateOnFocus:false,shouldRetryOnError:false,keepPreviousData:false}
-  const local=useSWR(enabled?['bot-installed',token]:null,async()=>{
+  const local=useSWR(enabled?['bot-installed',api]:null,async()=>{
     const found=await bridge?.botAdapters?.()||[]
     return found.filter(k=>isAdapter(k)&&(k!=='dsh'||!!bridge?.botRemote))
   },options)
@@ -50,12 +50,12 @@ export function useComputer(id:string,token:string,api:Api,enabled:boolean,tr:Tr
   const [opening,setOpening]=useState(false)
   // After restart the page may be ready before the desktop has attached the account.
   // Retry only the local profile lookup; never replay a task or an SSH login.
-  const ssh=useSWR(enabled&&id&&token&&place==='remote'&&bridge?.botRemote?['bot-ssh',id,token]:null,
+  const ssh=useSWR(enabled&&id&&place==='remote'&&bridge?.botRemote?['bot-ssh',id,api]:null,
     async()=>await bridge?.botRemote?.(id,'status'),{
       ...options,shouldRetryOnError:true,errorRetryCount:5,errorRetryInterval:1000,
     })
   const remote=place==='remote'?ssh.data:null
-  const other=useSWR(enabled&&id&&(place==='cloud'||remote)?['bot-detected',id,token,place,remote?.id]:null,
+  const other=useSWR(enabled&&id&&(place==='cloud'||remote)?['bot-detected',id,api,place,remote?.id]:null,
     async()=>place==='cloud'?(await api<{adapters:string[]}>('/'+id+'/cloud-adapters')).adapters:
       (await bridge?.botRemote?.(id,'detect'))?.adapters||[],options)
   const [link,setLink]=useState<{id:string;state:LinkState}>()

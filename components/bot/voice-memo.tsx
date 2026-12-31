@@ -7,11 +7,13 @@ import {cleanSpeechText} from '@/lib/speech/runtime'
 import Markdown from './markdown'
 import type {Tr} from './model'
 import {canSpeakOnline,spokenAudio} from './speech-output'
+import {useBotRequest} from './transport'
 import s from './bot.module.css'
 
 const startEvent='wtt-bot-reply-audio'
 
-export function VoiceMemo({bot,token,text,tr,blocked=false}:{bot:string;token:string;text:string;tr:Tr;blocked?:boolean}){
+export function VoiceMemo({bot,text,tr,blocked=false}:{bot:string;text:string;tr:Tr;blocked?:boolean}){
+  const send=useBotRequest()
   const [state,set]=useState<'idle'|'loading'|'playing'|'paused'>('idle')
   const [show,showText]=useState(false)
   const [error,fail]=useState(false)
@@ -84,7 +86,7 @@ export function VoiceMemo({bot,token,text,tr,blocked=false}:{bot:string;token:st
     try{
       if(canSpeakOnline(words)){
         try{
-          const audio=await spokenAudio(bot,token,words,'luna',req.signal)
+          const audio=await spokenAudio(bot,send,words,'luna',req.signal)
           if(!req.signal.aborted)await play(audio)
           return
         }catch{

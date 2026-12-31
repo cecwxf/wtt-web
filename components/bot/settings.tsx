@@ -12,6 +12,7 @@ import {useChatScroll} from './chat-scroll'
 import {Updates,useSteer,type Update} from './steering'
 import {TextAttachment} from './attachments'
 import {OnlineSpeech,microphoneError} from './online-speech'
+import {useBotRequest} from './transport'
 import {AppCatalog} from './apps'
 import {McpCard} from './mcp-card'
 import {Marketplace} from './market'
@@ -305,6 +306,7 @@ function TeamThread({api,tr,token,share,apps,skills,modifiedEnter,enabled,connec
   const [file,attach]=useState<{name:string;content:string;truncated:boolean}>()
   const upload=useRef<HTMLInputElement>(null)
   const mic=useRef<OnlineSpeech|null>(null)
+  const request=useBotRequest()
   const [phase,voice]=useState('')
   const [speechError,voiceWarning]=useState('')
   const [copied,copyAnswer]=useState('')
@@ -317,7 +319,7 @@ function TeamThread({api,tr,token,share,apps,skills,modifiedEnter,enabled,connec
     if(mic.current){void mic.current.finish();return}
     warn(false);voiceWarning('');voice('starting')
     const stop=()=>{mic.current?.cancel();mic.current=null;voice('')}
-    mic.current=new OnlineSpeech('team-'+share.id,token,text=>{
+    mic.current=new OnlineSpeech('team-'+share.id,request,text=>{
       stop()
       if(text.trim())type(v=>[v.trimEnd(),text.trim()].filter(Boolean).join(' ').slice(0,cloud?12000:16000))
       else voiceWarning(tr('没听到语音，请重试。','No speech detected. Try again.'))
@@ -339,7 +341,7 @@ function TeamThread({api,tr,token,share,apps,skills,modifiedEnter,enabled,connec
     catch{warn(true)}finally{wait(false)}
   }
   const retry=useRef({prompt:'',request:'',provider:'',skill:'',cloud:false})
-  const thread=useSWR<{messages:TeamTurn[];more:boolean}>(['team-thread',token,path],()=>api(path),{
+  const thread=useSWR<{messages:TeamTurn[];more:boolean}>(['team-thread',request,path],()=>api(path),{
     refreshInterval:data=>!active?0:data?.messages.at(-1)?.status==='pending'?1800:15000,shouldRetryOnError:false})
   const last=thread.data?.messages.at(-1)
   const steering=last?.status==='pending'
@@ -403,7 +405,7 @@ function TeamThread({api,tr,token,share,apps,skills,modifiedEnter,enabled,connec
               <button disabled={busy} onClick={()=>void decide(m,'cancel')}>{tr('拒绝','Decline')}</button>
               <button disabled={busy} onClick={()=>void decide(m,'approve')}>{tr('允许一次','Allow once')}</button></div></>}
             {m.answer&&<Markdown text={m.answer}/>}
-            {m.answer&&m.status==='done'&&<VoiceMemo bot={'team-'+share.id} token={token} text={m.answer} tr={tr} blocked={!!phase}/>}
+            {m.answer&&m.status==='done'&&<VoiceMemo bot={'team-'+share.id} text={m.answer} tr={tr} blocked={!!phase}/>}
             {m.answer&&m.status==='done'&&<button className={shell.icon}
               aria-label={copied===m.id?tr('已复制回答','Answer copied'):tr('复制回答','Copy answer')}
               title={copied===m.id?tr('已复制回答','Answer copied'):tr('复制回答','Copy answer')}
@@ -478,7 +480,8 @@ type TeamData={
 }
 function TeamSpace({tr,api,token,share,modifiedEnter}:{tr:Tr;api:Api;token:string;share:Shared;modifiedEnter:boolean}){
   const path='/shared/'+share.id+'/manage'
-  const {data,mutate,error}=useSWR<TeamData>(['team-data',token,path],()=>api(path),{refreshInterval:30000})
+  const account=useBotRequest()
+  const {data,mutate,error}=useSWR<TeamData>(['team-data',account,path],()=>api(path),{refreshInterval:30000})
   const [tab,view]=useState('chat')
   const [draft,type]=useState('')
   const [confirm,set]=useState('')
@@ -751,7 +754,8 @@ type TeamViewProps=Pick<Props,'api'|'token'|'tr'|'bots'> & {
 }
 
 export function TeamView({api,tr,token,bots,initial,selected,toggle,pins,pin,invite,visit,back,modifiedEnter}:TeamViewProps){
-  const catalog=useSWR<Shared[]>(['shared',token],()=>api('/shared'))
+  const account=useBotRequest()
+  const catalog=useSWR<Shared[]>(['shared',account],()=>api('/shared'))
   const editing=initial==='publish'
   const [changing,changeAccess]=useState(false)
   const creating=initial==='create'||initial.startsWith('draft:')

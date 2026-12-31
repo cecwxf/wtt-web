@@ -1,4 +1,4 @@
-import { CLIENT_WTT_API_BASE } from '@/lib/api/base-url'
+import type { BotRequest } from './transport'
 import { workletSource } from '@/lib/speech/runtime'
 import type { Tr } from './model'
 
@@ -29,7 +29,7 @@ export class OnlineSpeech {
   private frames = 0
   private timer?: number
 
-  constructor(private bot:string, private token:string, private onText:(value:string)=>void,
+  constructor(private bot:string, private request:BotRequest, private onText:(value:string)=>void,
     private onError:(e:unknown)=>void, private onPhase:(phase:'listening'|'recognizing')=>void,
     private microphone?:string){}
 
@@ -100,8 +100,8 @@ export class OnlineSpeech {
     this.timer=window.setTimeout(()=>this.controller.abort('timeout'),25000)
     const {signal}=this.controller
     try{
-      const res=await fetch(CLIENT_WTT_API_BASE+'/bot/'+this.bot+'/speech',{
-        method:'POST',body,signal,headers:{Authorization:'Bearer '+this.token},cache:'no-store',
+      const res=await this.request('/bot/'+this.bot+'/speech',{
+        method:'POST',body,signal,cache:'no-store',
       })
       if(!res.ok)throw Error('Voice transcription failed ('+res.status+')')
       const data=await res.json()

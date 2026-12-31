@@ -151,6 +151,126 @@ test('Bot rechecks native checkpoints on reconnect without resending or losing d
   expect(sends).toBe(0)
 })
 
+test('silent rotation resumes the rejected attachment chunk without discarding staged files',async({page})=>{
+  await prepare(page,false)
+  const session={userId:'alice',mobileWebSessionId:'first',accessToken:'first',
+    accessTokenExpiresAt:Date.now()+3600000,expires:'2099-01-01'}
+  await page.route('**/api/auth/session',r=>r.fulfill({json:session}))
+  await page.addInitScript(session=>{
+    let notify:((arg:unknown)=>void)|undefined
+    Object.assign(window,{wttBotWindow:{
+      onBotSession:(cb:typeof notify)=>{notify=cb;return()=>{notify=undefined}},
+      renewBotSession:async(user:string,id:string,rejected:boolean)=>{
+        if(user!=='alice'||id!=='first'||!rejected)throw Error('unexpected renewal')
+        const next={...session,mobileWebSessionId:'second',accessToken:'second',accessTokenExpiresAt:Date.now()+7200000}
+        notify?.(next)
+        return next
+      },
+    }})
+  },session)
+  const requests:string[]=[]
+  await page.route('**/bot/'+bot+'/uploads**',r=>{
+    const url=new URL(r.request().url())
+    const auth=r.request().headers().authorization
+    const offset=Number(url.searchParams.get('offset'))
+    if(url.pathname.endsWith('/uploads')){
+      const name=r.request().postDataJSON().name
+      return r.fulfill({json:{id:name.split('.')[0],chunk:4,kind:'document'}})
+    }
+    const method=r.request().method()
+    const id=url.pathname.split('/uploads/')[1]
+    requests.push([method,id,offset,auth].join(' '))
+    if(offset===4&&auth==='Bearer first')
+      return r.fulfill({status:401,json:{detail:'Invalid or expired token'}})
+    return r.fulfill({json:method==='PUT'?{offset:offset+4}:{readable:true}})
+  })
+  await page.goto('/bot')
+  const input=page.locator('[data-bot-input]:not([data-login-input])')
+  await input.fill('Keep my attachments')
+  const files=page.locator('input[type=file][multiple][data-bot]')
+  await files.setInputFiles({name:'before.txt',mimeType:'text/plain',buffer:Buffer.from('test')})
+  const before=page.getByRole('button',{name:'Remove before.txt'})
+  await expect(before).toBeEnabled()
+  await files.setInputFiles({name:'during.txt',mimeType:'text/plain',buffer:Buffer.from('abcdefghijkl')})
+  await expect(page.getByRole('button',{name:'Remove during.txt'})).toBeEnabled()
+  await expect(before).toBeEnabled()
+  await expect(input).toHaveValue('Keep my attachments')
+  expect(requests).toEqual(['PUT before 0 Bearer first','POST before/finish 0 Bearer first',
+    'PUT during 0 Bearer first','PUT during 4 Bearer first','PUT during 4 Bearer second',
+    'PUT during 8 Bearer second','POST during/finish 0 Bearer second'])
+})
+
+test('a room keeps its history and draft through a file preview renewal',async({page})=>{
+  await prepare(page,false)
+  const room='00000000-0000-4000-8000-000000000123'
+  const session={userId:'alice',mobileWebSessionId:'first',accessToken:'first',
+    accessTokenExpiresAt:Date.now()+3600000,expires:'2099-01-01'}
+  await page.route('**/api/auth/session',r=>r.fulfill({json:session}))
+  await page.addInitScript(session=>{
+    let receive:((arg:unknown)=>void)|undefined
+    Object.assign(window,{wttBotWindow:{
+      onBotSession:(cb:typeof receive)=>{receive=cb;return()=>{receive=undefined}},
+      renewBotSession:async()=>{
+        const next={...session,mobileWebSessionId:'second',accessToken:'second',accessTokenExpiresAt:Date.now()+7200000}
+        receive?.(next)
+        return next
+      },
+    }})
+  },session)
+  let reads=0
+  await page.route('**/bot/rooms/'+room,r=>{
+    reads++
+    return r.fulfill({json:{id:room,name:'Review',members:[bot],more:false,
+      turns:[{id:'one',prompt:'Totals',created:stamp,replies:[{bot,name:'Atlas',avatar:0,run:'one',
+        status:'done',answer:'Finished.',deliveries:[{name:'total.txt',size:4,upload_id:'sum'}]}]}]}})
+  })
+  const auth:string[]=[]
+  await page.route('**/bot/'+bot+'/uploads/sum',r=>{
+    auth.push(r.request().headers().authorization)
+    return auth.length===1?r.fulfill({status:401,json:{detail:'Invalid or expired token'}})
+      :r.fulfill({body:'5525',contentType:'application/octet-stream'})
+  })
+  await page.goto('/bot?bot_room='+room)
+  const input=page.getByPlaceholder('Message Review')
+  await input.fill('Recheck the total')
+  await page.getByRole('button',{name:'total.txt',exact:true}).click()
+  await expect(page.getByRole('dialog',{name:'Preview total.txt'})).toContainText('5525')
+  await page.keyboard.press('Escape')
+  await expect(input).toHaveValue('Recheck the total')
+  expect(reads).toBe(1)
+  expect(auth).toEqual(['Bearer first','Bearer second'])
+})
+
+for(const cancel of [false,true])test('upload does not replay after '+(cancel?'cancel':'mismatched renewal'),async({page})=>{
+  await prepare(page,false)
+  await page.route('**/api/auth/session',r=>r.fulfill({json:{userId:'alice',mobileWebSessionId:'first',
+    accessToken:'first',accessTokenExpiresAt:Date.now()+3600000,expires:'2099-01-01'}}))
+  await page.addInitScript(cancel=>{
+    Object.assign(window,{wttBotWindow:{renewBotSession:async()=>{
+      document.body.dataset.renewing='yes'
+      if(cancel)await new Promise(resolve=>window.addEventListener('test-release',resolve,{once:true}))
+      return {userId:cancel?'alice':'bob',accessToken:'second',mobileWebSessionId:'second'}
+    }}})
+  },cancel)
+  let puts=0,cleaned=0
+  await page.route('**/bot/'+bot+'/uploads**',r=>{
+    if(r.request().method()==='POST')return r.fulfill({json:{id:'test',chunk:4,kind:'document'}})
+    if(r.request().method()==='DELETE'){cleaned++;return r.fulfill({json:{}})}
+    puts++
+    return r.fulfill({status:401,json:{detail:'Invalid or expired token'}})
+  })
+  await page.goto('/bot')
+  await page.locator('input[type=file][multiple][data-bot]').setInputFiles(
+    {name:'test.txt',mimeType:'text/plain',buffer:Buffer.from('test')})
+  await expect(page.locator('body')).toHaveAttribute('data-renewing','yes')
+  if(cancel){
+    await page.getByRole('button',{name:'Cancel upload'}).click()
+    await page.evaluate(()=>window.dispatchEvent(new Event('test-release')))
+  }
+  await expect.poll(()=>cleaned).toBe(1)
+  expect(puts).toBe(1)
+})
+
 test('Bot rotates an expired child in place, preserving drafts and retrying only authentication failures',async({page})=>{
   await prepare(page,false)
   const session={userId:'alice',user:{name:'Alice'},mobileWebSessionId:'first',accessToken:'first',

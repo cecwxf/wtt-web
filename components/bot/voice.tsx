@@ -8,11 +8,12 @@ import { type Tr, type Run, type Api, active } from './model'
 import { withoutChatPassword } from './private-login'
 import { OnlineSpeech, microphoneError } from './online-speech'
 import { canSpeakOnline, spokenAudio } from './speech-output'
+import { useBotRequest } from './transport'
 import { getDesktopBridge } from '@/lib/desktop'
 import s from './bot.module.css'
 
 type Phase = 'idle'|'starting'|'listening'|'recognizing'|'waiting'|'speaking'|'muted'
-type Props = {bot:string; token:string; chatCache:string; tr:Tr; api:Api; input:RefObject<HTMLTextAreaElement>; value:string; microphone?:string
+type Props = {bot:string; chatCache:string; tr:Tr; api:Api; input:RefObject<HTMLTextAreaElement>; value:string; microphone?:string
   selection?:{name:string;upload_id:string}; consumed:(id:string)=>void; blocked:boolean; callBlocked:boolean
   setValue:(text:string)=>void; refresh:()=>Promise<void>; fail:(e:unknown)=>void; clearError:()=>void; runs:Run[]}
 
@@ -34,10 +35,8 @@ export function useBotVoice(props:Props) {
   const [turns,record]=useState<string[]>([])
   const [runId,track]=useState('')
   const [options,change]=useState({rate:1,voice:'',lang:''})
-  const callAccount=useRef<Pick<Props,'api'|'token'>>()
-  useEffect(()=>{
-    if(callAccount.current)callAccount.current={api:props.api,token:props.token}
-  },[props.api,props.token])
+  const send=useBotRequest()
+  const callAccount=useRef<Pick<Props,'api'>>()
   const selection=useRef<Props['selection']>()
   const session=useRef({generation:0,phase:'idle' as Phase,call:false,muted:false,
     owner:'',callId:'',base:'',from:0,to:0,started:0,timer:0,spoken:false})
@@ -94,7 +93,7 @@ export function useBotVoice(props:Props) {
         const size=online?1200:250
         let bytes:ArrayBuffer
         try{
-          bytes=online?await (await spokenAudio(state.owner,callAccount.current?.token??latest.current.token,
+          bytes=online?await (await spokenAudio(state.owner,send,
             chars.slice(offset,offset+size).join(''),'luna',request.signal)).arrayBuffer():
             new Uint8Array(await synthesize!(chars.slice(offset,offset+size).join(''),voice,options.rate)).buffer
         }catch(error){
@@ -123,7 +122,7 @@ export function useBotVoice(props:Props) {
     move('starting')
     const generation=state.generation
     const current=()=>state.generation===generation && capture.current===stream
-    const stream=capture.current=new OnlineSpeech(state.owner,callAccount.current?.token ?? latest.current.token,
+    const stream=capture.current=new OnlineSpeech(state.owner,send,
       text=>{if(current())handler.current({state:'final',text})},
       error=>{if(current())captureFailed(error)},next=>{
         if(!current())return
@@ -149,7 +148,7 @@ export function useBotVoice(props:Props) {
     state.started=Date.now()
     state.owner=bot
     selection.current=screen
-    if(chat)callAccount.current={api:latest.current.api,token:latest.current.token}
+    if(chat)callAccount.current={api:latest.current.api}
     tick(0); record([])
     calling(state.call=chat)
     state.base=latest.current.value

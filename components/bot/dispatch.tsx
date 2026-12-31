@@ -3,6 +3,7 @@ import {Cloud,Laptop,Server} from 'lucide-react'
 import useSWR from 'swr'
 import {getBotBridge} from '@/lib/desktop'
 import {read,adapters,isAdapter} from './adapters'
+import {useBotRequest} from './transport'
 import type {Summary,Tr} from './model'
 import s from './bot.module.css'
 
@@ -33,7 +34,8 @@ export function useDispatch(kind:'room'|'team'|'primary',target:string,ids:strin
     return {bot,place,agent:agents[place]}
   }):[]
   const remote=routes.filter(r=>r.place==='remote').map(r=>r.bot)
-  const ssh=useSWR(remote.length?['bot-dispatch-ssh',token,remote]:null,async()=>Object.fromEntries(
+  const account=useBotRequest()
+  const ssh=useSWR(remote.length?['bot-dispatch-ssh',account,remote]:null,async()=>Object.fromEntries(
     await Promise.all(remote.map(async bot=>[bot,await getBotBridge()?.botRemote?.(bot,'status').catch(()=>null)] as const))
   ),{shouldRetryOnError:false})
   const entries=routes.map(d=>({...d,remoteId:d.place==='remote'?ssh.data?.[d.bot]?.id:undefined}))
