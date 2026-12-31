@@ -321,6 +321,36 @@ test('a device claim is not a human approval when Chat is already allowed',async
   await expect(turn.getByRole('button',{name:'Needs your OK'})).toBeVisible()
 })
 
+test('Chat wakes a native wait only after an accepted update; delivery is not a permission prompt',async({page})=>{
+  await prepare(page,false)
+  await page.addInitScript(()=>{
+    Object.assign(window,{wttBotWindow:{
+      wakeBotJob:async(id:string)=>document.body.dataset.woken=id,
+    }})
+  })
+  await page.route(recent,r=>r.fulfill({json:{
+    profile:{id:bot,name:'Atlas',avatar:0,model:'flash',updated:stamp},more:false,routines:[],
+    runs:[{id:'run',status:'waiting',created:stamp,updated:stamp,steps:[],
+      prompt:'Check samples',answer:'',action:{},artifact:{},tokens:0,
+      updates:[{id:'early',text:'Check total',state:'delivered'}]}],
+  }}))
+  let accepted=false
+  await page.route('**/bot/'+bot+'/runs/run/steer',r=>r.fulfill({status:accepted?200:409,json:{}}))
+  await page.goto('/bot')
+  await expect(page.locator('[data-bot-update]')).toContainText('Delivered to agent')
+  const input=page.getByRole('textbox',{name:'Update current task'})
+  const send=page.getByRole('button',{name:'Update current task',exact:true})
+  await input.fill('Include count')
+  await send.click()
+  await expect(page.getByText(/Task finished or cannot take an update/)).toBeVisible()
+  await expect(input).toHaveValue('Include count')
+  await expect(page.locator('body')).not.toHaveAttribute('data-woken','run')
+  accepted=true
+  await send.click()
+  await expect(page.locator('body')).toHaveAttribute('data-woken','run')
+  await expect(input).toHaveValue('')
+})
+
 test('desktop errors do not change the selected tool permission',async({page})=>{
   await prepare(page,false)
   await page.addInitScript(()=>{

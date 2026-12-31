@@ -7,7 +7,7 @@ export function Updates({items,tr,to}:{items?:Update[];tr:Tr;to?:string}){
   return items?.map(item=><div key={item.id} className={s.question} data-bot-update>
     <small>{item.state==='applied'?tr('执行器已应用','Applied by agent'):
       item.state==='included'?tr('已纳入本轮推理','Included in this turn'):
-      item.state==='delivered'?tr('执行器已收到，待确认','Delivered · awaiting confirmation'):
+      item.state==='delivered'?tr('执行器已收到，尚未应用','Delivered to agent · not yet applied'):
       item.state==='worker'?tr('子任务已收到','Received by subtask'):
       item.state==='received'?tr('已收到补充','Update received'):
       item.state==='closed'?tr('任务已结束，未确认应用','Ended · application unconfirmed'):tr('补充','Update')}
