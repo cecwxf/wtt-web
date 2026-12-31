@@ -1802,10 +1802,23 @@ label.mode:focus-within { outline: 2px solid var(--accent); }
   display:flex; flex:1; min-width:0; gap:2px; align-items:center; margin:0; padding:0;
 }
 .app[data-companion=bar] .toolbar {display:flex; min-height:0}
+.app[data-companion=bar] .input {position:relative; container-type:inline-size}
+.barSwitch {
+  position:absolute; right:10px; display:flex; align-items:center; gap:6px;
+  color:var(--muted); font-size:13px; white-space:nowrap; pointer-events:none; user-select:none;
+}
+.app .barSwitch kbd {
+  font:inherit; font-size:12px; line-height:18px; padding:0 5px;
+  border:1px solid var(--line); border-bottom-width:2px; border-radius:5px;
+}
+@container (max-width: 385px) {
+  .barSwitch {display:none}
+}
 .app[data-companion=bar] .input textarea {
   height:34px; min-height:0; max-height:34px; min-width:0; padding:5px 4px; line-height:24px;
   white-space:pre; overflow:hidden; scrollbar-gutter:auto; font-size:15px;
 }
+.app[data-companion=bar] .input textarea::placeholder {text-overflow:ellipsis; overflow:hidden}
 .app[data-companion=bar] .barBot {
   display:flex; align-items:center; gap:7px; flex:none; padding:3px; border-radius:18px;
 }

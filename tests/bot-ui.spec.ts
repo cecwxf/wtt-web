@@ -110,16 +110,59 @@ test('companion keeps drafts and sends both picks to the chosen Bot: '+platform,
   expect(sidebar).toEqual([])
 })
 
+for(const [platform,scale,dark] of [['darwin',2,false],['win32',1.5,true],['linux',1.25,false]] as const)
+test('companion bar hints follow typing and pointing: '+platform,async({browser})=>{
+  const page=await browser.newPage({viewport:{width:720,height:64},deviceScaleFactor:scale,colorScheme:dark?'dark':'light'})
+  try{
+    await prepare(page,dark,'55df4751-0588-40cc-bd8f-5482bfae3620')
+    await page.addInitScript(platform=>{
+      localStorage.setItem('wtt.bot.preferences.v1',JSON.stringify({language:'zh'}))
+      let update:(show:boolean,pick:boolean,small:boolean)=>void
+      let done:()=>void
+      Object.assign(window,{wttBotWindow:{platform,companion:{
+        quickBar:true,onView:(cb:typeof update)=>{update=cb;return ()=>{}},
+        action:async(op:string)=>{if(op==='bar')update(true,false,true)},
+        referenceHere:()=>new Promise<void>(resolve=>{done=resolve}),cancelPoint:async()=>done?.()
+      },botRegion:async()=>undefined}})
+    },platform)
+    await page.goto('/bot')
+    await page.locator('[data-companion=face] > button').click()
+    const input=page.locator('[data-bot-input]')
+    const hint=page.locator('#bar-switch')
+    await expect(input).toBeFocused()
+    await expect(input).toHaveAttribute('placeholder','悬停在任意内容上，点击即可选择')
+    await expect(page.locator('main[data-companion=bar]')).toHaveAttribute('data-dark',String(dark))
+    await expect(hint).toHaveText('Tab切换 Bot')
+    await expect(hint).toBeInViewport({ratio:1})
+    await page.evaluate(()=>document.fonts.ready)
+    await page.screenshot({path:'test-results/bar-'+platform+'.png',omitBackground:true})
+    await input.press('Tab')
+    await expect(input).toHaveAttribute('aria-label',/Nova/)
+    await input.fill('问题')
+    await expect(hint).toHaveCount(0)
+    await input.fill('')
+    await input.press('Escape')
+    await expect(input).toHaveAttribute('placeholder','问点什么…')
+    await expect(hint).toBeVisible()
+    await page.setViewportSize({width:340,height:64})
+    await expect(hint).toBeHidden()
+    await expect(page.locator('[data-bot-send]')).toBeInViewport({ratio:1})
+  }finally{await page.close()}
+})
+
 test('Mac companion opens in one line and expands only for Chat',async({page})=>{
   await prepare(page,false,'55df4751-0588-40cc-bd8f-5482bfae3620')
-  await page.setViewportSize({width:494,height:64})
+  await page.setViewportSize({width:720,height:64})
   await page.addInitScript(()=>{
     let update:(show:boolean,pick:boolean,small:boolean)=>void
     let done:(data?:unknown)=>void
     Object.assign(window,{wttBotWindow:{platform:'darwin',companion:{
       quickBar:true,onView:(cb:typeof update)=>{update=cb;return ()=>{}},
       action:async(op:string)=>{if(op!=='expand')update(op==='bar',false,op==='bar')},
-      pointHere:async()=>undefined,referenceHere:()=>new Promise(resolve=>{done=resolve}),
+      pointHere:async()=>undefined,referenceHere:()=>new Promise(resolve=>{
+        done=resolve
+        document.body.dataset.picker=document.querySelector('[data-bot-input]')?.getAttribute('aria-label')||''
+      }),
       cancelPoint:async()=>done?.()
     },botRegion:async()=>undefined}})
     window.addEventListener('qa-pick',()=>done({context:{app:'TextEdit',title:'Report',text:'Test 8437'}}))
@@ -129,11 +172,16 @@ test('Mac companion opens in one line and expands only for Chat',async({page})=>
   const input=page.locator('[data-bot-input]')
   await expect(input).toBeFocused()
   await expect(page.locator('[data-companion=bar]')).toBeVisible()
+  await expect(input).toHaveAttribute('placeholder','Hover over anything, click to select')
+  await expect(page.locator('#bar-switch')).toBeVisible()
   await page.screenshot({path:'test-results/mac-bar.png'})
   await input.press('Tab')
   await expect(input).toHaveAttribute('aria-label',/Nova/)
+  await expect(page.locator('body')).toHaveAttribute('data-picker',/Nova/)
   await page.evaluate(()=>window.dispatchEvent(new Event('qa-pick')))
   await expect(page.getByRole('button',{name:/Preview TextEdit/})).toBeVisible()
+  await expect(input).toHaveAttribute('placeholder','Ask anything…')
+  await expect(page.locator('#bar-switch')).toHaveCount(0)
   await input.fill('Read this')
   await page.screenshot({path:'test-results/mac-bar-ref.png'})
   await expect(page.locator('[data-bot-send]')).toBeInViewport({ratio:1})

@@ -1700,6 +1700,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const availableBots=pet?bots.filter(item=>!item.hidden||item.id===id):[]
   const petIndex=availableBots.findIndex(item=>item.id===id)
   const canCycle=chatShown&&petIndex>=0&&availableBots.length>1&&!busy&&!voice.active&&!owner&&!reading&&portableSelection
+  const pointHint=bar&&pointing&&!pet?.portalPicker&&!refs.length
   function cycleBot(back=false){
     if(canCycle)choose(availableBots[(petIndex+(back?-1:1)+availableBots.length)%availableBots.length].id,true)
   }
@@ -2228,7 +2229,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
             <div className={s.center}>{labels.plan}</div>
           ) : (
             <div className={s.composer} data-bot-composer>
-              {bar&&companion&&<button className={s.barBot} type="button" title={companion.name+' · Tab'} disabled={!canCycle}
+              {bar&&companion&&<button className={s.barBot} type="button" title={companion.name+(canCycle?' · Tab':'')} disabled={!canCycle}
                 aria-label={tr('切换 Bot','Switch Bot')+' · '+companion.name} onClick={e=>cycleBot(e.shiftKey)}>
                 <Face index={companion.avatar} size={30} motion={prefs.motion} status={companion.phase}/>
                 <b>{companion.name}</b>
@@ -2363,6 +2364,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                   void uploads.add([f])
                 }}/>
                 <textarea data-bot-input spellCheck={prefs.spell}
+                  aria-describedby={bar&&canCycle&&!draftText&&!refs.length?'bar-switch':undefined}
                   aria-label={controlling||steering?tr('补充当前任务','Update current task'):tr('发消息给 ','Message ')+(identity?.name||'WTT Bot')}
                   onPaste={e=>{
                     const files=Array.from(e.clipboardData.files)
@@ -2372,7 +2374,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                   rows={1}
                   ref={composer}
                   maxLength={execution==='cloud'?1207:undefined}
-                  placeholder={bar?tr('问点什么…','Ask anything…'):steering&&redirect?tr('补充要求，在原会话继续…','Redirect in this session…'):steering&&last?.action.interactive?tr('补充表单要求，先预览…','Preview form edits…'):steering&&reviewingResult?tr('补充要求，Bot 将在结果返回后处理…','Update how Bot handles the result…'):
+                  placeholder={pointHint?tr('悬停在任意内容上，点击即可选择','Hover over anything, click to select'):bar?tr('问点什么…','Ask anything…'):steering&&redirect?tr('补充要求，在原会话继续…','Redirect in this session…'):steering&&last?.action.interactive?tr('补充表单要求，先预览…','Preview form edits…'):steering&&reviewingResult?tr('补充要求，Bot 将在结果返回后处理…','Update how Bot handles the result…'):
                     controlling||steering?tr('补充当前任务…','Update current task…'):execution==='cloud'?tr('只读公开网页 · https://','Public pages only · https://'):b ? tr('发消息给 ', 'Message ') + b.name : tr('发消息给 WTT Bot','Message WTT Bot')}
                   value={sending&&sending.bot===id?'':draftText}
                   readOnly={voice.dictating}
@@ -2386,6 +2388,8 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                     }
                   }}
                 />
+                {bar&&canCycle&&!draftText&&!refs.length&&
+                  <span id="bar-switch" className={s.barSwitch}><kbd>Tab</kbd>{tr('切换 Bot','Switch Bot')}</span>}
               </div>
               <div className={s.toolbar}>
                 <div className={s.composerTools}>
