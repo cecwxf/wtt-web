@@ -17,8 +17,8 @@ export function useCompanion(){
     const off=pet.onView((open,choose,small)=>{
       compact(!!open&&!!small)
       expand(open)
-      pick(open&&choose)
-      aim(!!(pet.referenceHere||pet.pointHere)&&open&&!choose)
+      pick(open&&choose&&!pet.portalPicker)
+      aim(!!(pet.referenceHere||pet.pointHere)&&open&&(pet.portalPicker?choose:!choose))
     })
     void pet.action('ready')
     return off

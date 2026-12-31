@@ -841,7 +841,9 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
       const lang=tr('zh','en')
       const pick=quick&&pet?.referenceHere?await pet.referenceHere(lang,!!pet.windowDrafts):undefined
       if(quick?.aborted||currentChat.current!==id)return
-      if(pick?.captureFailed)return warn(tr('无法截取选区，请检查录屏权限或缩小选区','Check screen capture permissions or select a smaller area.'))
+      if(pick?.captureFailed)return warn(pet?.portalPicker
+        ?tr('无法读取所选窗口，请检查系统窗口共享和 PipeWire','Window unavailable. Check window sharing and PipeWire.')
+        :tr('无法截取选区，请检查录屏权限或缩小选区','Check screen capture permissions or select a smaller area.'))
       if(pick?.context===null)return warn(tr('无法读取引用，可拖入链接或拖动截图','No reference available. Drop a link or drag to capture.'))
       if(pick?.context&&!pick.images?.length){
         return addReference(pick.context,true)
@@ -858,8 +860,8 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
       })
       files.forEach(file=>screenPicks.current.add(file))
       if(files.length+refs.length+Number(!!source)>20)return warn(tr('每条消息最多 20 个附件','Maximum 20 files per message'))
-      if(quick&&pet?.windowDrafts&&source&&files.length){
-        if(append([source,...files.map(file=>({name:file.name,content:'',kind:'image',size:file.size,preview:file,localPicture:file}))]))
+      if(quick&&pet?.windowDrafts&&(source||pick?.portal)&&files.length){
+        if(append([...(source?[source]:[]),...files.map(file=>({name:file.name,content:'',kind:'image',size:file.size,preview:file,localPicture:file}))]))
           composer.current?.focus()
         return
       }

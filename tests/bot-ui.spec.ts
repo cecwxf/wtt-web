@@ -155,6 +155,46 @@ test('Mac companion opens in one line and expands only for Chat',async({page})=>
   await expect(input).toHaveValue('Read this')
 })
 
+test('Wayland companion opens without a modal and stages only the selected portal window',async({page})=>{
+  await prepare(page,false)
+  await page.addInitScript(()=>{
+    let update:(shown:boolean,pick:boolean,small:boolean)=>void
+    let calls=0
+    Object.assign(window,{wttBotWindow:{platform:'linux',companion:{
+      quickBar:true,portalPicker:true,windowDrafts:true,
+      onView:(cb:typeof update)=>{update=cb;return ()=>{}},
+      action:async(op:string)=>{if(op!=='expand')update(op==='bar',false,op==='bar')},
+      referenceHere:async()=>{
+        document.body.dataset.chooser=String(++calls)
+        if(calls===1)return
+        return {portal:true,images:[document.createElement('canvas').toDataURL()]}
+      },
+    },botRegion:async()=>undefined}})
+  })
+  const requests:string[]=[]
+  await page.route('**/bot/*/uploads**',r=>{
+    requests.push(r.request().method())
+    return r.fulfill({json:r.request().url().endsWith('/uploads')?{kind:'image',id:'portal',chunk:10240}:
+      r.request().method()==='PUT'?{offset:r.request().postDataBuffer()!.length}:{visual:true}})
+  })
+  const sends:unknown[]=[]
+  await page.route('**/bot/*/send',r=>{sends.push(r.request().postDataJSON());return r.fulfill({json:{id:'reply'}})})
+  await page.goto('/bot')
+  await page.locator('[data-companion=face] > button').click()
+  const select=page.getByRole('button',{name:'Select window'})
+  await expect(select).toBeVisible()
+  expect(await page.locator('body').getAttribute('data-chooser')).toBeNull()
+  await select.click()
+  await expect(page.locator('body')).toHaveAttribute('data-chooser','1')
+  await expect(page.locator('[data-bot-attachments]')).toHaveCount(0)
+  await select.click()
+  await expect(page.getByRole('button',{name:/Preview Selection/})).toBeVisible()
+  expect(requests).toEqual([])
+  await page.locator('[data-bot-send]').click()
+  await expect.poll(()=>sends.length).toBe(1)
+  expect(sends[0]).toMatchObject({attachment:{upload_id:'portal'},files:[]})
+})
+
 test('Tab picks a Bot for an application window without mixing drafts',async({page})=>{
   const nova='55df4751-0588-40cc-bd8f-5482bfae3620'
   await prepare(page,true,nova)
