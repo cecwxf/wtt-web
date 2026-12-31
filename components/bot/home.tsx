@@ -1271,7 +1271,10 @@ const sharedBots=useSWR<Shared[]>(['shared',token],()=>api('/shared'),{refreshIn
           const result=await getBotBridge()?.resident?.<{error?:string}>(id,'steer',{id:last.id,goal:draft})
           if(!result||result.error)throw Error(result?.error||tr('请在执行设备上修改','Update on the executing device'))
           await mutate(['resident',id])
-        }else await steer(root+'/runs/'+last.id,draft)
+        }else{
+          await steer(root+'/runs/'+last.id,draft)
+          void getBotBridge()?.wakeBotJob?.(last.id).catch(()=>{})
+        }
         drafts.current.delete(id)
         if(currentChat.current===id){write('');pin.current=true}
       })
