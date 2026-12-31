@@ -35,6 +35,39 @@ async function prepare(page: Page, dark: boolean, extraBot?: string) {
   })
 }
 
+test('computer labels sync independently of permissions and room reviews appear in the sidebar', async ({page})=>{
+  await prepare(page,false)
+  const device='ad321a20-3241-4273-9a36-f1374c1fb70a'
+  await page.setViewportSize({width:1100,height:800})
+  await page.addInitScript(device=>Object.assign(window,{wttBotWindow:{
+    botDevice:async()=>device,botAdapters:async()=>[],botRemote:async()=>null,reviewBotTool:async()=>({ok:true}),
+    localDsh:true,platform:'darwin'
+  }}),device)
+  await page.route('**/bot/devices/register',r=>r.fulfill({json:{ok:true}}))
+  await page.route('**/bot/rooms*',r=>r.fulfill({json:[{
+    id:'room',name:'Quality',members:[bot],updated:stamp,reviews:r.request().url().endsWith('?review_device='+device)?1:0
+  }]}))
+  let label=''
+  await page.route('**/bot/'+bot+'/device-rules',r=>r.fulfill({json:[{
+    device,platform:'darwin',label,label_version:label?4:3,version:42,rules:{write:'deny'},seen:stamp
+  }]}))
+  await page.route('**/bot/devices/name',r=>{
+    expect(r.request().postDataJSON()).toEqual({device,label:'Design Mac',version:3})
+    label='Design Mac'
+    return r.fulfill({json:{label,version:4}})
+  })
+  await page.goto('/bot')
+  await expect(page.getByText('Review here · 1')).toBeVisible()
+  await page.getByRole('button',{name:'Settings',exact:true}).click()
+  const dialog=page.getByRole('dialog',{name:'WTT Bot settings'})
+  await dialog.getByRole('button',{name:'Permissions',exact:true}).click()
+  await dialog.getByRole('button',{name:/Rename computer/}).click()
+  await dialog.getByLabel('Computer name').fill('Design Mac')
+  await dialog.getByRole('button',{name:'Save',exact:true}).click()
+  await expect(dialog.getByRole('combobox',{name:'Device',exact:true})).toContainText('Design Mac (here)')
+  await expect(dialog.getByRole('combobox',{name:'Write and merge'})).toHaveValue('deny')
+})
+
 test('room computer actions require the selected desktop and the current call', async ({page})=>{
   await prepare(page,false)
   const room='00000000-0000-4000-8000-000000000123'

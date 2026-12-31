@@ -887,10 +887,16 @@ function toolGroups(tr:Tr){
   return [['read',tr('文件读取与搜索','Read and search')],['write',tr('文件写入与合并','Write and merge')],
     ['command',tr('Shell 与后台进程','Shell and jobs')],['remote','SSH'],['agent',tr('本机 Agent','Local agents')],['mcp','MCP']]
 }
-type Device={device:string;platform:string;seen:string;version:number;rules:Record<string,string>}
+type Device={device:string;platform:string;seen:string;version:number;rules:Record<string,string>;label?:string;label_version?:number}
+function computerName(device:Device){
+  const platform=({darwin:'Mac',win32:'Windows',linux:'Linux'} as Record<string,string>)[device.platform]
+  return platform+' · '+device.device.slice(0,8)
+}
 function DeviceRules({bot,api,token,tr}:Props){
   const [local,setLocal]=useState('')
   const [selected,pick]=useState('')
+  const [editing,edit]=useState<{device:string;version:number;label:string}>()
+  const [nameError,report]=useState('')
   const [busy,wait]=useState(false)
   const [error,warn]=useState(false)
   const path='/'+bot?.id+'/device-rules'
@@ -905,6 +911,24 @@ function DeviceRules({bot,api,token,tr}:Props){
     }).catch(()=>warn(true))
   },[api,mutate])
   const device=data?.find(x=>x.device===(selected||local))||data?.[0]
+  async function rename(){
+    if(busy||!editing||editing.device!==device?.device)return
+    wait(true);report('')
+    try{
+      await api('/devices/name','POST',editing)
+      edit(undefined)
+      await mutate()
+    }catch(e){
+      const message=e instanceof Error?e.message:''
+      if(message==='Refresh computer names'){
+        edit(undefined)
+        report(tr('名称已更改，请重新编辑。','Name changed. Please edit again.'))
+        await mutate()
+      }else report(message==='Computer name in use'?tr('该名称已被使用','This name is taken')
+        :message==='Invalid computer name'?tr('请使用文字、数字、空格或短横线','Use letters, numbers, spaces or hyphens')
+        :tr('无法保存名称，请重试','Could not save the name. Try again.'))
+    }finally{wait(false)}
+  }
   async function apply(group:string,rule:string){
     if(busy||!device)return
     wait(true);warn(false)
@@ -912,8 +936,18 @@ function DeviceRules({bot,api,token,tr}:Props){
     catch{warn(true)}finally{await mutate();wait(false)}
   }
   return <Group name={bot?.name+tr(' · 跨设备权限',' · Device permissions')}>
-    {device&&!failed?<><Choice label={tr('设备','Device')} disabled={busy} value={device.device} change={pick}
-      detail={new Date(device.seen).toLocaleString()} items={data!.map(x=>[x.device,({darwin:'Mac',win32:'Windows',linux:'Linux'} as Record<string,string>)[x.platform]+' · '+x.device.slice(0,6)+(x.device===local?tr('（本机）',' (here)'):'')])}/>
+    {device&&!failed?<><Choice label={tr('设备','Device')} disabled={busy} value={device.device} change={v=>{pick(v);edit(undefined);report('')}}
+      detail={new Date(device.seen).toLocaleString()} items={data!.map(x=>[x.device,(x.label||computerName(x))+(x.device===local?tr('（本机）',' (here)'):'')])}/>
+      {editing&&editing.device===device.device?<><Row label={tr('电脑名称','Computer name')}>
+        <input className={s.code} aria-label={tr('电脑名称','Computer name')} disabled={busy} autoFocus maxLength={32}
+          value={editing.label} placeholder={computerName(device)} onChange={e=>edit({...editing,label:e.target.value})}
+          onKeyDown={e=>{if(e.key==='Enter'&&!e.nativeEvent.isComposing){e.preventDefault();void rename()}}}/>
+      </Row><div className={s.actions}>
+        <button disabled={busy} onClick={()=>{edit(undefined);report('')}}>{tr('取消','Cancel')}</button>
+        <button disabled={busy} onClick={()=>void rename()}>{tr('保存','Save')}</button>
+      </div></>:<LinkRow label={tr('重命名电脑','Rename computer')} detail={computerName(device)}
+        go={()=>{if(!busy){report('');pick(device.device);edit({device:device.device,label:device.label||'',version:device.label_version||0})}}}/>}
+      {nameError&&<p role="alert">{nameError}</p>}
       {toolGroups(tr).map(([key,label])=><Choice key={key} label={label} value={device.rules[key]||'inherit'} disabled={busy}
         change={v=>void apply(key,v)} items={[[ 'inherit',tr('遵循本机','Use local rules')],['ask',tr('始终询问','Always ask')],['deny',tr('禁止','Block')]]}/>)}
       <p>{tr('新工具调用使用更严格的规则。已启动的任务不会被终止。','New tool calls use the stricter rule. Running processes are not stopped.')}</p></>:

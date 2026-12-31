@@ -563,9 +563,13 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     }
     return ()=>{disposed=true}
   },[roster.data,prefs.taskAlerts,api,tr])
-  const rooms = useSWR<Room[]>(['bot-rooms', request], () => api('/rooms'), {
-    refreshInterval: room && !teamView ? 10000 : 0,
+  const [reviewDevice, setReviewDevice] = useState('')
+  const rooms = useSWR<Room[]>(['bot-rooms', request], () =>
+    api('/rooms' + (reviewDevice ? '?review_device=' + encodeURIComponent(reviewDevice) : '')), {
+    refreshInterval: room && !teamView ? 10000 : reviewDevice ? 20000 : 0,
   })
+  const refreshRooms = rooms.mutate
+  useEffect(()=>{ if (reviewDevice) void refreshRooms() },[reviewDevice,refreshRooms])
   const primary=bots.find(item=>item.primary)?.id
   const remembered = lastPersonalBot && bots.find(item=>item.id===lastPersonalBot&&!item.hidden)?.id
   const id = selected || remembered || primary || bots.find(item=>!item.hidden)?.id || bots[0]?.id
@@ -594,6 +598,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
         if(device){
           const review=!!bridge?.reviewBotTool&&!!bridge?.localDsh
           await api('/devices/register','POST',{device,platform:bridge?.platform,...(review?{review:true}:{})})
+          if(!stopped&&review)setReviewDevice(device)
           if(!stopped&&review)timer=setTimeout(()=>void register(),45000)
           return
         }
@@ -1620,9 +1625,9 @@ const sharedBots=useSWR<Shared[]>(['shared',request],()=>api('/shared'),{refresh
         </header>
         <nav>
           {rooms.data?.map(g =>
-            <button key={g.id} aria-current={g.id === room} disabled={!!autoRun || !!owner} onClick={() => visitRoom(g.id)}>
+            <button key={g.id} aria-current={g.id === room} data-review={!!g.reviews} disabled={!!autoRun || !!owner} onClick={() => visitRoom(g.id)}>
               <span className={s.roomIcon}><Users size={19}/></span>
-              <span><b>{g.name}</b><small>{g.members.length} Bot</small></span><time>{clock(g.updated,tr)}</time>
+              <span><b>{g.name}</b><small>{g.reviews ? tr('待本机确认','Review here')+' · '+g.reviews : g.members.length+' Bot'}</small></span><time>{clock(g.updated,tr)}</time>
             </button>)}
           <Conversations bots={bots} tr={tr} current={room?'':id} busy={busy} filter="" askingRun={ask?autoRun:undefined}
             pick={choose} change={organize} fail={fail}/>

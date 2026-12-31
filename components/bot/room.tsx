@@ -17,7 +17,7 @@ import {sendsMessage,type Preferences} from './preferences'
 import { active, clock, stages, type Api, type Summary, type Tr } from './model'
 import s from './bot.module.css'
 
-export type Room = { id: string; name: string; members: string[]; updated: string }
+export type Room = { id: string; name: string; members: string[]; updated: string; reviews?: number }
 type Reply = {
   location?:{host?:string};action?:{kind?:string;call?:string}
   workers?:string[];phase?:string
@@ -70,7 +70,7 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access, upda
       const result = await bridge.reviewBotTool(r.bot, r.run, call, token)
       if (result.error) throw Error(result.error)
     } catch (e) { fail(e instanceof Error ? e.message : String(e)) }
-    finally { review(''); void mutate() }
+    finally { review(''); void mutate(); void refresh(['bot-rooms',account]) }
   }
   const [older, prepend] = useState<Turn[]>([])
   const [more, setMore] = useState(true)

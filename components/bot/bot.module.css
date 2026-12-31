@@ -444,6 +444,7 @@
 .roster nav button[aria-current=true] small { color:var(--copy); }
 .roster nav button[aria-current=true] b { color:var(--ink); }
 .roster nav .botRow button[data-state=live] small { color:var(--link); }
+.roster nav button[data-review=true] small,
 .roster nav .botRow button[data-state=approval] small { color:var(--attention); }
 .roster nav .botRow button[data-state=failed] small { color:var(--error); }
 .roster nav button span:nth-child(2),
