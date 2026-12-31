@@ -110,6 +110,39 @@ test('companion keeps drafts and sends both picks to the chosen Bot: '+platform,
   expect(sidebar).toEqual([])
 })
 
+test('Mac companion opens in one line and expands only for Chat',async({page})=>{
+  await prepare(page,false,'55df4751-0588-40cc-bd8f-5482bfae3620')
+  await page.setViewportSize({width:494,height:64})
+  await page.addInitScript(()=>{
+    let update:(show:boolean,pick:boolean,small:boolean)=>void
+    let done:(data?:unknown)=>void
+    Object.assign(window,{wttBotWindow:{platform:'darwin',companion:{
+      quickBar:true,onView:(cb:typeof update)=>{update=cb;return ()=>{}},
+      action:async(op:string)=>{if(op!=='expand')update(op==='bar',false,op==='bar')},
+      pointHere:async()=>undefined,referenceHere:()=>new Promise(resolve=>{done=resolve}),
+      cancelPoint:async()=>done?.()
+    },botRegion:async()=>undefined}})
+    window.addEventListener('qa-pick',()=>done({context:{app:'TextEdit',title:'Report',text:'Test 8437'}}))
+  })
+  await page.goto('/bot')
+  await page.locator('[data-companion=face] > button').click()
+  const input=page.locator('[data-bot-input]')
+  await expect(input).toBeFocused()
+  await expect(page.locator('[data-companion=bar]')).toBeVisible()
+  await page.screenshot({path:'test-results/mac-bar.png'})
+  await input.press('Tab')
+  await expect(input).toHaveAttribute('aria-label',/Nova/)
+  await page.evaluate(()=>window.dispatchEvent(new Event('qa-pick')))
+  await expect(page.getByRole('button',{name:/Preview TextEdit/})).toBeVisible()
+  await input.fill('Read this')
+  await page.screenshot({path:'test-results/mac-bar-ref.png'})
+  await expect(page.locator('[data-bot-send]')).toBeInViewport({ratio:1})
+  await expect(input).toBeInViewport({ratio:1})
+  await page.getByRole('button',{name:'Expand chat'}).click()
+  await expect(page.locator('[data-companion=chat]')).toBeVisible()
+  await expect(input).toHaveValue('Read this')
+})
+
 test('Tab picks a Bot for an application window without mixing drafts',async({page})=>{
   const nova='55df4751-0588-40cc-bd8f-5482bfae3620'
   await prepare(page,true,nova)

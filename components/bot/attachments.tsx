@@ -174,7 +174,7 @@ export function WindowCard({item,icon,tr,remove,disabled}:{item:WindowReference;
   const label=[item.app,domain||item.title].filter(Boolean).join(' · ')
   const badge=icon?<img src={icon} alt="" width={23} height={23}/>:domain?<Link2 size={18}/>:<AppWindow size={18}/>
   return <div className={s.windowCard}>
-    <button type="button" data-window-url={item.url} aria-label={tr('预览 ','Preview ')+label}
+    <button type="button" data-window-card data-window-url={item.url} aria-label={tr('预览 ','Preview ')+label}
       title={title} onClick={()=>dialog.current?.showModal()}>
       {badge}<span><b>{title}</b><small>{[item.app,item.title&&domain].filter(Boolean).join(' · ')}</small></span>
     </button>
@@ -185,6 +185,7 @@ export function WindowCard({item,icon,tr,remove,disabled}:{item:WindowReference;
         <strong>{title}</strong>
         {item.url&&<a href={item.url} target="_blank" rel="noreferrer">{item.url}</a>}
         {item.text&&<blockquote>{item.text}</blockquote>}
+        {!item.url&&!item.text&&<p>{tr('仅获取到窗口标题。可拖动框选内容。','Only the window title is available. Drag to select content.')}</p>}
       </section>
     </dialog>
   </div>

@@ -352,7 +352,7 @@ function WarmChat({token,id,api}:{token:string;id:string;api:Api}) {
 }
 
 function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; standalone:boolean }) {
-  const {pet,expanded:chatShown,picking,pick,pointing,aim}=useCompanion()
+  const {pet,expanded:chatShown,picking,pick,pointing,aim,bar,reveal}=useCompanion()
   const screenPicks=useRef(new WeakSet<File>())
   const {prefs,update,dark}=usePreferences()
   useEffect(()=>{
@@ -1380,6 +1380,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     })
   }
   async function send() {
+    reveal()
     aim(false)
     if(steering&&last){
       if(busy||reading||!draft.trim()||voice.active||includesSshPassword())return
@@ -1655,10 +1656,20 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const companion=pet&&{pet,tr,name:identity?.name||'WTT Bot',avatar:identity?.avatar??0,
     phase:voice.phase!=='idle'?voice.phase:last&&devicePending(last)?'waiting':last?.status||summary?.status,
     activity:last&&live?activityLabel(last):'',motion:prefs.motion}
+  useEffect(()=>{
+    if(bar&&(voice.active||panel||preferences||reading||refs.length>1||refs.some(f=>!f.context)||quote||
+      selectedApps.length||mention!==undefined||draft.includes('\n')||goal||problem||owner||roster.data?.paid===false))reveal()
+  },[bar,voice.active,panel,preferences,reading,refs,quote,selectedApps.length,mention,draft,goal,problem,owner,roster.data?.paid,reveal])
+  const availableBots=pet?bots.filter(item=>!item.hidden||item.id===id):[]
+  const petIndex=availableBots.findIndex(item=>item.id===id)
+  const canCycle=chatShown&&petIndex>=0&&availableBots.length>1&&!busy&&!voice.active&&!owner&&!reading&&refs.every(f=>f.context)
+  function cycleBot(back=false){
+    if(canCycle)choose(availableBots[(petIndex+(back?-1:1)+availableBots.length)%availableBots.length].id,true)
+  }
   return (
     <main
       className={s.app}
-      data-companion={pet?(chatShown?'chat':'face'):undefined}
+      data-companion={pet?(chatShown?bar?'bar':'chat':'face'):undefined}
       data-desktop-os={standalone?getBotBridge()?.platform:undefined}
       data-dark={dark} data-motion={prefs.motion} data-custom-accent={!!accents[prefs.accent]}
       style={{ '--roster-width': rosterWidth + 'px', '--detail-width': detailWidth + 'px', '--paint':paint } as CSSProperties}
@@ -1666,14 +1677,10 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
       data-panel={!!panel && panel!=='new'}
       onKeyDownCapture={e=>{
         if(!pet||e.key!=='Tab'||e.altKey||e.ctrlKey||e.metaKey||e.nativeEvent.isComposing||
-           document.querySelector('dialog[open]')||!chatShown||!id||busy||!b||voice.active||owner||reading||
-           refs.some(f=>!f.context)||e.target!==composer.current)return
-        const available=bots.filter(item=>!item.hidden||item.id===id)
-        const index=available.findIndex(item=>item.id===id)
-        if(index<0||available.length<2)return
+           document.querySelector('dialog[open]')||!canCycle||e.target!==composer.current)return
         e.preventDefault()
         e.stopPropagation()
-        if(!e.repeat)choose(available[(index+(e.shiftKey?-1:1)+available.length)%available.length].id,true)
+        if(!e.repeat)cycleBot(e.shiftKey)
       }}
       onKeyDown={(e) => {
         if (e.key === 'Escape') {
@@ -2184,6 +2191,11 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
             <div className={s.center}>{labels.plan}</div>
           ) : (
             <div className={s.composer} data-bot-composer>
+              {bar&&companion&&<button className={s.barBot} type="button" title={companion.name+' · Tab'} disabled={!canCycle}
+                aria-label={tr('切换 Bot','Switch Bot')+' · '+companion.name} onClick={e=>cycleBot(e.shiftKey)}>
+                <Face index={companion.avatar} size={30} motion={prefs.motion} status={companion.phase}/>
+                <b>{companion.name}</b>
+              </button>}
               {live&&last?.action.crew&&<button type="button" className={s.crewProgress} onClick={()=>{
                 const pending=last.action.tasks?.find(t=>t.status==='approval'&&t.child)
                 if(pending)visitJob(last.action.crew![pending.member].id,pending.child!)
@@ -2274,7 +2286,9 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                   <span>@{appName(key)}</span><X size={13}/></button>)}</div>}
               {mention!==undefined&&!controlling&&!busy&&<AppCatalog api={api} tr={tr} token={token} use={attachApp}
                 mention={mention} manage={()=>open('apps')}/>}
-              {!!refs.length&&<div className={s.refList}>{refs.map((item,index)=>
+              {!!refs.length&&<div className={s.refList} onClickCapture={e=>{
+                if(bar&&e.target instanceof Element&&e.target.closest('button[data-window-card]')){aim(false);reveal()}
+              }}>{refs.map((item,index)=>
                 <DraftAttachment key={item.upload_id||item.name} item={item} tr={tr} disabled={reading||busy}
                   displayName={item.preview&&screenPicks.current.has(item.preview)?tr('选区 ','Selection ')+(index+1):undefined}
                   fail={fail} remove={()=>uploads.remove(item)}/>)}</div>}
@@ -2321,7 +2335,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                   rows={1}
                   ref={composer}
                   maxLength={execution==='cloud'?1207:undefined}
-                  placeholder={steering&&redirect?tr('补充要求，在原会话继续…','Redirect in this session…'):steering&&last?.action.interactive?tr('补充表单要求，先预览…','Preview form edits…'):steering&&reviewingResult?tr('补充要求，Bot 将在结果返回后处理…','Update how Bot handles the result…'):
+                  placeholder={bar?tr('问点什么…','Ask anything…'):steering&&redirect?tr('补充要求，在原会话继续…','Redirect in this session…'):steering&&last?.action.interactive?tr('补充表单要求，先预览…','Preview form edits…'):steering&&reviewingResult?tr('补充要求，Bot 将在结果返回后处理…','Update how Bot handles the result…'):
                     controlling||steering?tr('补充当前任务…','Update current task…'):execution==='cloud'?tr('只读公开网页 · https://','Public pages only · https://'):b ? tr('发消息给 ', 'Message ') + b.name : tr('发消息给 WTT Bot','Message WTT Bot')}
                   value={sending&&sending.bot===id?'':draftText}
                   readOnly={voice.dictating}
@@ -2445,7 +2459,11 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                   icon(tr('加入队列 · 独立执行','Queue Bot task'),<ListPlus/>,()=>void queue())}
                 </div>
                 <div className={s.composerControls}>
-                {voice.controls}
+                {bar?<>{icon(pointing?tr('停止点选','Stop pointing'):tr('点选窗口','Select window'),<ScanLine size={17}/>,()=>{
+                  composer.current?.focus()
+                  aim(!pointing)
+                },pointing)}
+                {icon(tr('展开对话','Expand chat'),<Maximize2 size={16}/>,()=>{aim(false);reveal()})}</>:voice.controls}
                 {steering && (
                   <button
                     className={s.send}

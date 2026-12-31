@@ -11,9 +11,11 @@ export function useCompanion(){
   const [expanded,expand]=useState(!pet)
   const [picking,pick]=useState(false)
   const [pointing,aim]=useState(false)
+  const [bar,compact]=useState(false)
   useEffect(()=>{
     if(!pet)return
-    const off=pet.onView((open,choose)=>{
+    const off=pet.onView((open,choose,small)=>{
+      compact(!!open&&!!small)
       expand(open)
       pick(open&&choose)
       aim(!!pet.pointHere&&open&&!choose)
@@ -21,7 +23,12 @@ export function useCompanion(){
     void pet.action('ready')
     return off
   },[pet])
-  return {pet,expanded,picking,pick,pointing,aim}
+  function reveal(){
+    if(!bar)return
+    compact(false)
+    void pet?.action('expand')
+  }
+  return {pet,expanded,picking,pick,pointing,aim,bar,reveal}
 }
 
 type Props={pet:CompanionBridge;tr:Tr;name:string;avatar:number;phase?:string;activity:string;motion:boolean}
@@ -54,7 +61,7 @@ export function CompanionFace({pet,tr,name,avatar,phase,activity,motion}:Props){
       frame.current=requestAnimationFrame(()=>{frame.current=0;void pet.action('move')})
     }}
     onPointerCancel={stop} onPointerUp={stop} onLostPointerCapture={stop}
-    onClick={e=>{if(!e.detail||!moved.current)void pet.action(e.shiftKey?'point':'chat')}}>
+    onClick={e=>{if(!e.detail||!moved.current)void pet.action(e.shiftKey?'point':pet.quickBar?'bar':'chat')}}>
     <Face index={avatar} size={57} status={phase} motion={motion}/>
     {phase==='done'&&<span className={s.petCheck}><Check size={13} strokeWidth={3}/></span>}
   </button>

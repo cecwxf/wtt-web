@@ -1777,3 +1777,46 @@ label.mode:focus-within { outline: 2px solid var(--accent); }
     font-size: 16px;
   }
 }
+
+/* The detached companion is a 64 DIP strip, not a small main window. */
+.app[data-companion=bar] {
+  display:block; min-height:0; height:100dvh; padding:4px; background:transparent; overflow:hidden;
+}
+.app[data-companion=bar] .chat,
+.app[data-companion=bar] .chat footer {
+  display:block; width:100%; height:100%; min-height:0; padding:0; background:transparent;
+  overflow:visible; border:0; margin:0; scrollbar-gutter:auto;
+}
+.app[data-companion=bar] .chat > :not(footer),
+.app[data-companion=bar] footer > :not(.composer),
+.app[data-companion=bar] .composer > :not(.barBot,.refList,.composeLine),
+.app[data-companion=bar] .composerTools {display:none}
+.app[data-companion=bar] .composer {
+  display:flex; gap:5px; align-items:center; width:100%; height:100%; padding:6px 9px;
+  border-radius:26px; background:var(--bg); border:1px solid var(--line); box-shadow:0 1px 4px #0002;
+}
+.app[data-companion=bar] .composeLine,.app[data-companion=bar] .input {
+  display:flex; flex:1; min-width:0; gap:2px; align-items:center; margin:0; padding:0;
+}
+.app[data-companion=bar] .toolbar {display:flex; min-height:0}
+.app[data-companion=bar] .input textarea {
+  height:34px; min-height:0; max-height:34px; min-width:0; padding:5px 4px; line-height:24px;
+  white-space:pre; overflow:hidden; scrollbar-gutter:auto; font-size:15px;
+}
+.app[data-companion=bar] .barBot {
+  display:flex; align-items:center; gap:7px; flex:none; padding:3px; border-radius:18px;
+}
+.barBot b {max-width:78px; font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.barBot:hover {background:var(--hover)}
+.app[data-companion=bar] .icon {width:29px; height:32px}
+.app[data-companion=bar] .icon[aria-pressed=true] {color:var(--accent);background:var(--bubble)}
+.app[data-companion=bar] .refList {max-height:none; overflow:visible; padding:0; max-width:118px}
+.app[data-companion=bar] .windowCard {height:32px;border-radius:14px}
+.app[data-companion=bar] .windowCard>button {padding:4px 5px;gap:4px}
+.app[data-companion=bar] .windowCard>button img {width:17px;height:17px}
+.app[data-companion=bar] .windowCard small {display:none}
+.app[data-companion=bar] .windowCard b {font-size:12px}
+@media(max-width:460px){
+  .app[data-companion=bar]:has(.windowCard) .barBot b {display:none}
+  .app[data-companion=bar] .refList {max-width:86px}
+}
