@@ -7,6 +7,29 @@ import {getBotBridge} from '@/lib/desktop'
 export type BotRequest = (path:string, options?:RequestInit)=>Promise<Response>
 const Transport=createContext<BotRequest|null>(null)
 
+// Roster and history can block sending. Run status already has a poll loop.
+export async function requestBotJson(request:BotRequest,path:string,options:RequestInit,offline:string){
+  const retry=options.method==='GET'&&(path===''||path.endsWith('?limit=8'))
+  const bounded=retry||(options.method==='GET'&&/^\/[^/]+\/runs\/[^/]+$/.test(path))
+  for(let attempt=0;;attempt++){
+    const controller=bounded?new AbortController():undefined
+    const timer=controller&&setTimeout(()=>controller.abort(),10000)
+    let res:Response|undefined
+    try{
+      res=await request('/bot'+path,controller?{...options,signal:controller.signal}:options)
+      if([502,503,504].includes(res.status)){
+        if(!retry||attempt)return {res,json:null}
+        throw Error(offline)
+      }
+      return {res,json:await res.json()}
+    }catch(error){
+      if(!bounded)throw error
+      if(!retry||attempt||!navigator.onLine||(res&&res.status>=400&&res.status<500))throw Error(offline)
+    }finally{clearTimeout(timer)}
+    await new Promise(resolve=>setTimeout(resolve,400))
+  }
+}
+
 // The provider is keyed by account, not the short-lived desktop credential.
 // Existing media streams and uploads keep one transport across silent renewals.
 export function BotTransport({token,user,session,children}:{

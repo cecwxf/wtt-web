@@ -84,7 +84,7 @@ import {
   RotateCw,
 } from 'lucide-react'
 import { resolveWttUploadUrl } from '@/lib/api/base-url'
-import { BotTransport, useBotRequest } from './transport'
+import { BotTransport, requestBotJson, useBotRequest } from './transport'
 import { useI18n } from '@/lib/i18n-provider'
 import { withoutChatPassword } from './private-login'
 import { active, Api, audienceName, clock, Directory, Profile, Run, stages, Summary, Timeline, Tr, VoiceCall } from './model'
@@ -507,18 +507,17 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const request=useBotRequest()
   const api: Api = useCallback(
     async (path: string, method = 'GET', body?: unknown) => {
-      const res=await request('/bot' + path, {
+      const {res,json}=await requestBotJson(request,path,{
         method,
         cache: 'no-store',
         keepalive:path.endsWith('/calls'),
         headers: body instanceof FormData?{}:{'Content-Type':'application/json'},
         body: body instanceof FormData?body:JSON.stringify(body),
-      })
+      },offlineLabel)
       if ([502,503,504].includes(res.status))
         throw Error(method==='GET'
           ? offlineLabel
           : tr('未收到确认，请先查看任务状态，避免重复提交。','No confirmation received. Check the task before resending.'))
-      const json = await res.json()
       if(!res.ok && path.endsWith('/steer')){
         if(res.status===422)throw Error(tr('请缩短补充内容，草稿已保留。','Shorten the update. Draft kept.'))
         throw Error(tr('当前任务已结束或暂时无法补充，草稿已保留。','Task finished or cannot take an update right now. Draft kept.'))

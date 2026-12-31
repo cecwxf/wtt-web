@@ -1,6 +1,7 @@
 'use client'
 
-import { getProviders, signIn, useSession } from 'next-auth/react'
+import { signIn, useSession } from 'next-auth/react'
+import type { Session } from 'next-auth'
 import { useSearchParams } from 'next/navigation'
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowRight, Check, Github, LoaderCircle, Smartphone, Twitter } from 'lucide-react'
@@ -10,7 +11,24 @@ import BotPhoneSignIn from '@/components/bot/phone-sign-in'
 type Provider = 'github' | 'google' | 'twitter' | 'wtt'
 const names = { github: 'GitHub', google: 'Google', twitter: 'X / Twitter' }
 const botLoginKey = 'wtt-bot-browser-login'
-const retryable = (status: number) => status >= 500 || status === 429
+const retryable = (status: number) => status >= 500 || status === 429 || status === 408
+
+// NextAuth's client helpers collapse network failures into an empty result.
+// Bound each read (including the body) and retry only transient failures.
+async function readAuth<T>(endpoint:'providers'|'session', signal:AbortSignal):Promise<T|null> {
+  for(let attempt=0;attempt<3;attempt++){
+    if(attempt)await new Promise(resolve=>setTimeout(resolve,400*attempt))
+    if(signal.aborted)return null
+    try{
+      const res=await fetch('/api/auth/'+endpoint,{
+        cache:'no-store',redirect:'error',signal:AbortSignal.any([signal,AbortSignal.timeout(4500)]),
+      })
+      if(res.ok)return await res.json()
+      if(!retryable(res.status))return null
+    }catch{if(signal.aborted)return null}
+  }
+  return null
+}
 
 async function request(action: 'inspect' | 'approve', ticket: string, signal: AbortSignal, retry: boolean) {
   for (let attempt = 0;; attempt++) {
@@ -32,11 +50,15 @@ async function request(action: 'inspect' | 'approve', ticket: string, signal: Ab
 function NativeLogin() {
   const query = useSearchParams()
   const ticket = query.get('request') || ''
-  const { data: session, status } = useSession()
+  const { data, status } = useSession()
+  const [rechecked,setRechecked]=useState<{ticket:string;session:Session|null}>()
+  const [slowProbe,setSlowProbe]=useState(false)
   const [provider, setProvider] = useState<Provider | null>(null)
   const [bot,setBot] = useState(false)
   const [deviceHandoff, setDeviceHandoff] = useState(false)
   const [providers, setProviders] = useState<string[]>([])
+  const [providerFailure,setProviderFailure]=useState(false)
+  const [reloadProviders,setReloadProviders]=useState(0)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [expired, setExpired] = useState(false)
@@ -52,7 +74,39 @@ function NativeLogin() {
   const autoComplete = bot && deviceHandoff
   const returnedFromLogin = query.get('signedIn') === '1'
   const loginReturnPath = autoComplete ? returnPath + '&signedIn=1' : returnPath
-  const browserUser = status === 'authenticated' && !!session?.userId && !session.mobileWebSessionId
+  const checked=rechecked?.ticket===ticket
+  const checking=status==='loading'&&!checked&&!slowProbe
+  const session=data || (checked?rechecked.session:null)
+  const browserUser = !!session?.userId && !session.mobileWebSessionId
+
+  useEffect(()=>{
+    const abort=new AbortController()
+    setProviderFailure(false)
+    void readAuth<Record<string,unknown>>('providers',abort.signal).then(result=>{
+      if(abort.signal.aborted)return
+      setProviders(Object.keys(result||{}))
+      setProviderFailure(!result)
+    })
+    return ()=>abort.abort()
+  },[reloadProviders])
+
+  useEffect(()=>{
+    if(data){setRechecked(undefined);return}
+    if(!provider||expired||phoneMode||approved||checked||busy)return
+    if(status!=='loading'){
+      if(!autoComplete||!returnedFromLogin)return
+      try{if(sessionStorage.getItem(botLoginKey)!==ticket)return}catch{return}
+    }
+    const abort=new AbortController()
+    const timer=setTimeout(()=>{
+      // Don't leave sign-in buttons waiting on an unresponsive cookie probe.
+      setSlowProbe(true)
+      void readAuth<Session>('session',abort.signal).then(session=>{
+        if(!abort.signal.aborted)setRechecked({ticket,session})
+      })
+    },status==='loading'?3000:350)
+    return ()=>{clearTimeout(timer);abort.abort()}
+  },[data,provider,status,expired,phoneMode,approved,busy,checked,autoComplete,returnedFromLogin,ticket])
 
   const rememberLogin = () => {
     if (!autoComplete) return
@@ -76,10 +130,8 @@ function NativeLogin() {
         setProvider(result.provider)
         setBot(result.bot===true)
         setDeviceHandoff(result.deviceHandoff === true)
-        expiry = setTimeout(() => setExpired(true), Math.max(0, result.expiresAt - Date.now()))
+        expiry = setTimeout(() => setExpired(true), Math.max(0, result.remainingMs ?? (result.expiresAt - Date.now())))
       }).catch(reason => { if (!abort.signal.aborted) setError(reason.message) })
-    void getProviders().then(result => { if (!abort.signal.aborted) setProviders(Object.keys(result || {})) })
-      .catch(() => { if (!abort.signal.aborted) setError('Login providers are unavailable. Please retry.') })
     return () => {
       abort.abort()
       inFlight.current?.abort()
@@ -141,7 +193,7 @@ function NativeLogin() {
             await approve()
           }}/>
         : <>
-        {status === 'loading' ? <LoaderCircle aria-label="Loading account" className="h-5 w-5 animate-spin" />
+        {checking ? <LoaderCircle aria-label="Loading account" className="h-5 w-5 animate-spin" />
           : browserUser ? <>
             <div className="border-y border-zinc-200 py-4 dark:border-zinc-800">
               <p className="text-xs text-zinc-500">{label('当前账号', 'Current account')}</p>
@@ -158,12 +210,15 @@ function NativeLogin() {
                     : bot ? label('打开 WTT Bot','Open WTT Bot') : label('确认并返回 WTT', 'Confirm and Return to WTT')}
                 </button>}
           </> : null}
-        {!callback && (provider==='wtt'?(['github','google','twitter'] as const):[provider]).filter(method=>providers.includes(method)).map(method=><button key={method} onClick={() => { rememberLogin(); void signIn(method, { callbackUrl: loginReturnPath }) }} disabled={busy || status === 'loading'}
+        {providerFailure&&!callback&&<button type="button" disabled={busy} onClick={()=>setReloadProviders(n=>n+1)} className="text-sm underline">
+          {label('重新加载登录方式','Reload sign-in options')}
+        </button>}
+        {!callback && (provider==='wtt'?(['github','google','twitter'] as const):[provider]).filter(method=>providers.includes(method)).map(method=><button key={method} onClick={() => { rememberLogin(); void signIn(method, { callbackUrl: loginReturnPath }) }} disabled={busy || checking}
           className="flex min-h-11 w-full items-center justify-center gap-2 rounded-md border border-zinc-300 px-4 py-3 text-sm font-medium dark:border-zinc-700 disabled:opacity-50">
           {method === 'github' ? <Github className="h-4 w-4" /> : method === 'twitter' ? <Twitter className="h-4 w-4" /> : <span aria-hidden="true" className="font-semibold">G</span>}
           {label('使用', 'Continue with')} {names[method]}
         </button>)}
-        {!callback && (autoComplete ? <button type="button" disabled={busy || status === 'loading'}
+        {!callback && (autoComplete ? <button type="button" disabled={busy || checking}
           onClick={() => {setError('');setPhoneMode(true)}} className="mx-auto flex min-h-10 items-center justify-center gap-2 px-2 text-sm text-zinc-500 hover:text-zinc-900 dark:hover:text-white">
           {label('使用其他手机号账号', 'Use Another Phone Account')}<ArrowRight className="h-4 w-4" />
         </button> : <a href={'/mobile/login?' + new URLSearchParams({ callbackUrl: loginReturnPath })} className="flex min-h-10 items-center justify-center gap-2 text-sm text-zinc-500 hover:text-zinc-900 dark:hover:text-white">

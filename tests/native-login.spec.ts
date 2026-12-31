@@ -6,6 +6,108 @@ test.beforeEach(async ({ page }) => {
   await page.route('**/api/native-login/inspect', route => route.fulfill({ json: { provider: 'github', expiresAt: Date.now() + 600_000 } }))
 })
 
+test('first login restores an approved native account after a lost session response',async({page})=>{
+  await page.route('**/api/auth/session',r=>r.fulfill({json:{}}))
+  await page.addInitScript(()=>{
+    let saved=false
+    Object.assign(window,{wttDesktop:{isDesktop:true,auth:{
+      status:async()=>({hasSavedAccount:saved,pending:false}),
+      reopen:async()=>{},
+      login:async()=>{
+        document.body.dataset.opens=String(Number(document.body.dataset.opens||0)+1)
+        saved=true
+        return {ok:false,errorCode:'network'}
+      },
+      restore:async()=>{
+        document.body.dataset.restores=String(Number(document.body.dataset.restores||0)+1)
+        return new Promise(()=>{})
+      },
+    }}})
+  })
+  await page.goto('/bot')
+  await page.getByRole('button',{name:/^(sign in|登录)$/i}).click()
+  await expect(page.getByRole('button',{name:/restore session|恢复会话/i})).toBeVisible()
+  await page.evaluate(()=>window.dispatchEvent(new Event('online')))
+  await expect(page.locator('body')).toHaveAttribute('data-restores','1',{timeout:2500})
+  await expect(page.locator('body')).toHaveAttribute('data-opens','1')
+})
+
+test('interrupted account switch never auto-restores the previous account',async({page})=>{
+  await page.route('**/api/auth/session',r=>r.fulfill({json:{}}))
+  await page.addInitScript(()=>{
+    let first=true
+    Object.assign(window,{wttDesktop:{isDesktop:true,auth:{
+      status:async()=>({hasSavedAccount:true,pending:false}),reopen:async()=>{},
+      login:async()=>({ok:false,errorCode:'network'}),
+      restore:async()=>{
+        if(!first)document.body.dataset.unexpected='true'
+        first=false
+        return {ok:false,errorCode:'failed'}
+      },
+    }}})
+  })
+  await page.goto('/bot')
+  await expect(page.locator('main [role=alert]')).toBeVisible()
+  await page.getByRole('button',{name:/^(sign in|登录)$/i}).click()
+  await expect(page.locator('main [role=alert]')).toContainText(/connection interrupted|连接中断/i)
+  await page.evaluate(()=>window.dispatchEvent(new Event('online')))
+  await expect(page.locator('body')).not.toHaveAttribute('data-unexpected','true')
+})
+
+test('first login does not wait indefinitely for the initial cookie check',async({page})=>{
+  await page.route('**/api/auth/session',()=>new Promise(()=>{}))
+  await page.addInitScript(()=>{
+    Object.assign(window,{wttDesktop:{isDesktop:true,auth:{
+      status:async()=>({hasSavedAccount:false,pending:false}),reopen:async()=>{},
+    }}})
+  })
+  await page.goto('/bot',{waitUntil:'domcontentloaded'})
+  await expect(page.getByRole('button',{name:/^(sign in|登录)$/i})).toBeEnabled({timeout:6500})
+})
+
+test('first login still offers phone and Google if browser session lookup hangs',async({page})=>{
+  await page.route('**/api/auth/session',()=>new Promise(()=>{}))
+  await page.route('**/api/native-login/inspect',r=>r.fulfill({json:{
+    provider:'wtt',bot:true,deviceHandoff:true,expiresAt:Date.now()+600000,
+  }}))
+  await page.goto('/native-login?request='+ticket,{waitUntil:'domcontentloaded'})
+  await expect(page.getByRole('button',{name:'Continue with Google'})).toBeEnabled({timeout:5500})
+  await expect(page.getByRole('button',{name:'Use Another Phone Account'})).toBeEnabled()
+})
+
+test('first login recovers provider discovery after a cold 503',async({page})=>{
+  let requests=0
+  await page.route('**/api/auth/session',r=>r.fulfill({json:{}}))
+  await page.route('**/api/auth/providers',r=>++requests===1?r.fulfill({status:503,json:{}}):r.fallback())
+  await page.goto('/native-login?request='+ticket)
+  await expect(page.getByRole('button',{name:'Continue with GitHub'})).toBeVisible({timeout:4000})
+  expect(requests).toBe(2)
+})
+
+test('first login resumes matching OAuth return after a transient session read failure',async({page})=>{
+  let reads=0,approvals=0
+  await page.addInitScript(ticket=>sessionStorage.setItem('wtt-bot-browser-login',ticket),ticket)
+  await page.route('**/api/native-login/inspect',r=>r.fulfill({json:{
+    provider:'google',bot:true,deviceHandoff:true,expiresAt:Date.now()+600000,
+  }}))
+  await page.route('**/api/auth/session',r=>++reads===1?r.fulfill({status:503,json:{}}):
+    r.fulfill({json:{userId:'alice',user:{name:'Alice'},expires:'2099-01-01'}}))
+  await page.route('**/api/native-login/approve',r=>{approvals++;return r.fulfill({json:{approved:true}})})
+  await page.goto('/native-login?request='+ticket+'&signedIn=1')
+  await expect(page.getByRole('status')).toContainText('WTT Bot is opening your chat',{timeout:4800})
+  expect(approvals).toBe(1)
+})
+
+test('first login uses server lifetime even if the local clock runs fast',async({page})=>{
+  await page.route('**/api/auth/session',r=>r.fulfill({json:{}}))
+  await page.route('**/api/native-login/inspect',r=>r.fulfill({json:{
+    provider:'wtt',bot:true,deviceHandoff:true,expiresAt:Date.now()-300000,remainingMs:120000,
+  }}))
+  await page.goto('/native-login?request='+ticket)
+  await expect(page.getByRole('button',{name:'Continue with Google'})).toBeEnabled()
+  await expect(page.locator('main [role=alert]')).toHaveCount(0)
+})
+
 test('Bot restores the saved desktop session without opening the browser', async ({ page }) => {
   await page.route('**/api/auth/session', route => route.fulfill({ json: {} }))
   await page.addInitScript(() => {

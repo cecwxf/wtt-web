@@ -15,11 +15,18 @@ export default function BotWelcome({tr,loading}:{tr:Tr;loading:boolean}){
   const [saved,setSaved]=useState(false)
   const [reopen,setReopen]=useState(false)
   const [restoreFailures,setRestoreFailures]=useState(0)
+  const [slowCheck,setSlowCheck]=useState(false)
+  const checking=loading&&!slowCheck
   const [error,setError]=useState<DesktopSignInResult['errorCode']>()
   const running=useRef(false)
   const cancelled=useRef(false)
   const resuming=useRef(false)
   const clearDraft=useBotLoginDraft()?.write
+  useEffect(()=>{
+    if(!loading||!getDesktopBridge()?.auth?.reopen)return
+    const timer=setTimeout(()=>setSlowCheck(true),3500)
+    return ()=>clearTimeout(timer)
+  },[loading])
   const login=useCallback(async (restore=false)=>{
     if(running.current||resuming.current)return
     const auth=getDesktopBridge()?.auth
@@ -35,20 +42,26 @@ export default function BotWelcome({tr,loading}:{tr:Tr;loading:boolean}){
     setPhase(restore?'restoring':auth.reopen?'starting':'browser')
     setError(undefined)
     try{
+      // Only resume a newly saved account. A failed switch must never restore
+      // the previous user or carry the new user's draft into their session.
+      const first=!restore&&!!auth.reopen&&(await auth.status().catch(()=>null))?.hasSavedAccount===false
+      if(cancelled.current)return
       const result=restore?await auth.restore():await auth.login('wtt')
       if(!result.ok&&!cancelled.current&&result.errorCode!=='cancelled'){
-        if(restore&&result.errorCode==='network')setRestoreFailures(n=>n+1)
+        const state=result.errorCode==='session_expired'?null:await auth.status().catch(()=>null)
+        if(cancelled.current)return
+        if(result.errorCode==='network'&&(restore||(first&&state?.hasSavedAccount)))setRestoreFailures(n=>n+1)
         else clearDraft?.('')
         setError(result.errorCode ?? 'failed')
         if(result.errorCode==='session_expired')setSaved(false)
-        else void auth.status().then(state=>setSaved(state.hasSavedAccount)).catch(()=>{})
+        else if(state)setSaved(state.hasSavedAccount)
       }
     }catch{clearDraft?.('');if(!cancelled.current)setError('failed')}
     finally{running.current=false;setPending(false)}
   },[clearDraft])
   useEffect(()=>{
     const auth=getDesktopBridge()?.auth
-    if(loading||!auth)return
+    if(checking||!auth)return
     let active=true
     setReopen(!!auth.reopen)
     void auth.status().then(state=>{
@@ -61,14 +74,14 @@ export default function BotWelcome({tr,loading}:{tr:Tr;loading:boolean}){
       }else if(auth.reopen&&state.hasSavedAccount&&!state.pending)void login(true)
     }).catch(()=>{})
     return ()=>{active=false}
-  },[loading,login])
+  },[checking,login])
   useEffect(()=>{
-    if(loading||pending||!saved||!reopen||!restoreFailures||error!=='network')return
+    if(checking||pending||!saved||!reopen||!restoreFailures||error!=='network')return
     const retry=()=>{if(navigator.onLine&&!cancelled.current)void login(true)}
     window.addEventListener('online',retry)
     const timer=setTimeout(retry,Math.min(300000,5000*2**(restoreFailures-1)))
     return ()=>{clearTimeout(timer);window.removeEventListener('online',retry)}
-  },[loading,pending,saved,reopen,restoreFailures,error,login])
+  },[checking,pending,saved,reopen,restoreFailures,error,login])
   useEffect(()=>{
     const auth=getDesktopBridge()?.auth
     if(!pending||!auth?.reopen)return
@@ -80,6 +93,7 @@ export default function BotWelcome({tr,loading}:{tr:Tr;loading:boolean}){
       if(!state.pending&&resuming.current){
         if(!state.hasSavedAccount)clearDraft?.('')
         resuming.current=false
+        setPhase(undefined)
         setPending(false)
         setSaved(state.hasSavedAccount)
       }
@@ -101,7 +115,7 @@ export default function BotWelcome({tr,loading}:{tr:Tr;loading:boolean}){
     <section className={s.content}>
       <WttLogo size={68}/>
       <h1>WTT Bot</h1>
-      {loading?<LoaderCircle className={s.spin} size={19} aria-label={tr('加载中','Loading')}/>:
+      {checking?<LoaderCircle className={s.spin} size={19} aria-label={tr('加载中','Loading')}/>:
       <div className={s.actions} aria-busy={pending}>
         <button className={s.primary} type="button" disabled={pending} onClick={()=>void login()}>
           {pending?<><LoaderCircle className={s.spin} size={15}/>{text}</>:

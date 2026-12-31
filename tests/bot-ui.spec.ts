@@ -735,6 +735,23 @@ test('App filters separate anonymous tools, sign-in and unavailable providers', 
   await expect(dialog.getByText('Microsoft Learn')).toHaveCount(0)
 })
 
+for(const path of ['**/api/wtt/bot',recent])test('Chat recovers a stalled first read: '+path,async({page})=>{
+  await prepare(page,false)
+  await page.clock.install()
+  let reads=0,sends=0
+  await page.route('**/bot/'+bot+'/send',r=>{sends++;return r.abort()})
+  await page.route(path,r=>++reads===1?new Promise<void>(()=>{}):r.fallback())
+  await page.goto('/bot',{waitUntil:'domcontentloaded'})
+  await expect.poll(()=>reads).toBe(1)
+  const input=page.locator('[data-bot-input]')
+  await input.fill('Keep this draft')
+  await page.clock.fastForward(11000)
+  await expect(page.locator('[data-bot-send]')).toBeEnabled({timeout:2500})
+  await expect(input).toHaveValue('Keep this draft')
+  expect(reads).toBe(2)
+  expect(sends).toBe(0)
+})
+
 test('standalone Chat retains early typing until the timeline arrives',async({page})=>{
   await prepare(page,false)
   let release!:()=>void
