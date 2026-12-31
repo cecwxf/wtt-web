@@ -195,6 +195,64 @@ test('Wayland companion opens without a modal and stages only the selected porta
   expect(sends[0]).toMatchObject({attachment:{upload_id:'portal'},files:[]})
 })
 
+for(const cancel of [false,true])test('companion voice keeps a crop local until speech and respects hangup: '+cancel,async({page})=>{
+  await prepare(page,false)
+  await page.setViewportSize({width:494,height:64})
+  await page.addInitScript(()=>{
+    let update:(shown:boolean,pick:boolean,small:boolean)=>void
+    Object.assign(window,{wttBotWindow:{platform:'linux',companion:{
+      quickBar:true,windowDrafts:true,
+      onView:(cb:typeof update)=>{update=cb;return ()=>{}},
+      action:async(op:string)=>{if(op!=='expand')update(op==='bar',false,op==='bar')},
+      referenceHere:async()=>({images:[document.createElement('canvas').toDataURL()]}),
+    },botRegion:async()=>undefined}})
+    navigator.mediaDevices.getUserMedia=async()=>{
+      const audio=new AudioContext()
+      const target=audio.createMediaStreamDestination()
+      const tone=audio.createOscillator()
+      tone.connect(target)
+      await audio.resume()
+      tone.start()
+      tone.stop(audio.currentTime+0.55)
+      return target.stream
+    }
+  })
+  const events:string[]=[],sends:unknown[]=[]
+  let resume:()=>void
+  const gate=new Promise<void>(resolve=>{resume=resolve})
+  await page.route('**/bot/'+bot+'/speech',r=>{
+    events.push('speech')
+    return r.fulfill({json:{text:'Describe the crop'}})
+  })
+  await page.route('**/bot/'+bot+'/uploads**',async r=>{
+    if(r.request().url().endsWith('/uploads')){
+      events.push('upload')
+      await gate
+      return r.fulfill({json:{id:'crop',chunk:10240,kind:'image'}})
+    }
+    return r.fulfill({json:r.request().method()==='PUT'?{offset:r.request().postDataBuffer()!.length}:{visual:true}})
+  })
+  await page.route('**/bot/'+bot+'/send',r=>{sends.push(r.request().postDataJSON());return r.fulfill({json:{id:'reply'}})})
+  await page.goto('/bot')
+  await page.locator('[data-companion=face] > button').click()
+  await expect(page.getByRole('button',{name:/Preview Selection/})).toBeVisible()
+  expect(events).toEqual([])
+  await page.getByRole('button',{name:'Expand chat'}).click()
+  await page.setViewportSize({width:428,height:590})
+  await page.getByRole('button',{name:'Start voice chat',exact:true}).click()
+  await expect.poll(()=>events).toEqual(['speech','upload'])
+  if(cancel)await page.getByRole('button',{name:'Hang up'}).click()
+  resume!()
+  if(cancel){
+    await expect(page.locator('progress')).toHaveCount(0)
+    await expect(page.getByRole('button',{name:/Preview Selection/})).toBeVisible()
+    expect(sends).toEqual([])
+  }else{
+    await expect.poll(()=>sends.length).toBe(1)
+    expect(sends[0]).toMatchObject({prompt:'Describe the crop',attachment:{upload_id:'crop'},voice_call:expect.any(String)})
+  }
+})
+
 test('Tab picks a Bot for an application window without mixing drafts',async({page})=>{
   const nova='55df4751-0588-40cc-bd8f-5482bfae3620'
   await prepare(page,true,nova)

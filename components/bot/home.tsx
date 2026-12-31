@@ -860,12 +860,15 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
       })
       files.forEach(file=>screenPicks.current.add(file))
       if(files.length+refs.length+Number(!!source)>20)return warn(tr('每条消息最多 20 个附件','Maximum 20 files per message'))
-      if(quick&&pet?.windowDrafts&&(source||pick?.portal)&&files.length){
-        if(append([...(source?[source]:[]),...files.map(file=>({name:file.name,content:'',kind:'image',size:file.size,preview:file,localPicture:file}))]))
+      const autoVoice=files.length&&prefs.pointVoice&&!refs.length&&!draft&&!quote&&!live
+      if(quick&&pet?.windowDrafts&&files.length){
+        if(append([...(source?[source]:[]),...files.map(file=>({name:file.name,content:'',kind:'image',size:file.size,preview:file,localPicture:file}))])){
+          if(autoVoice)pointFiles.current=source?[source.context,...files]:files
           composer.current?.focus()
+        }
         return
       }
-      if(files.length&&prefs.pointVoice&&!refs.length&&!draft&&!quote&&!live)pointFiles.current=source?[source.context,...files]:files
+      if(autoVoice)pointFiles.current=source?[source.context,...files]:files
       await uploads.add(files,source)
       if(currentChat.current===id)composer.current?.focus()
     }catch{
@@ -935,12 +938,17 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const refresh = useCallback(async () => {
     await Promise.all([updateTimeline(), updateRoster()])
   }, [updateTimeline, updateRoster])
-  const screenAttachment=refs.length&&refs.every(f=>f.context||f.upload_id&&f.kind==='image'&&f.preview&&screenPicks.current.has(f.preview))
+  const screenAttachment=refs.length&&refs.every(f=>f.context||(f.localPicture||f.upload_id)&&f.kind==='image'&&f.preview&&screenPicks.current.has(f.preview))
     ?localFiles:undefined
+  async function readyPictures(){
+    const receipts=await uploads.sendPictures()
+    return localFiles.map(x=>receipts.find(r=>r.name===x.name)||x)
+  }
   const voice=useBotVoice({bot:!room && roster.data?.paid ? id || '' : '',chatCache,tr,api,input:composer,value:draft,microphone:prefs.microphone,
     blocked:busy||reading||controlling,
     callBlocked:!!live||!!quote||!!draft||!!refs.length&&!screenAttachment||!!owner||!['auto','direct'].includes(execution),
-    selection:screenAttachment,consumed:file=>setRefs(items=>items.filter(x=>x.name!==file.name||x.upload_id!==file.upload_id||x.context!==file.window)),
+    selection:screenAttachment,prepareSelection:pendingPictures?readyPictures:undefined,
+    consumed:file=>setRefs(items=>items.filter(x=>x.name!==file.name||x.upload_id!==file.upload_id||x.context!==file.window)),
     setValue:text=>{write(text)},refresh,fail,clearError:()=>warn(''),runs})
   useEffect(()=>{
     if(pet&&!chatShown&&voice.active)voice.stop()
@@ -1536,8 +1544,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
         runId=await bridge.sendBotFull(id,token,body,pendingPictures?uploads.sendPictures:undefined)
       }else{
         if(pendingPictures){
-          const receipts=await uploads.sendPictures()
-          const ready=localFiles.map(x=>receipts.find(r=>r.name===x.name)||x)
+          const ready=await readyPictures()
           body.attachment=ready[0]
           body.files=ready.slice(1)
         }

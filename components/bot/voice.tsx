@@ -13,8 +13,9 @@ import { getDesktopBridge } from '@/lib/desktop'
 import s from './bot.module.css'
 
 type Phase = 'idle'|'starting'|'listening'|'recognizing'|'waiting'|'speaking'|'muted'
+type VoiceFile = {name:string;upload_id?:string;content?:string;window?:import('./model').WindowReference}
 type Props = {bot:string; chatCache:string; tr:Tr; api:Api; input:RefObject<HTMLTextAreaElement>; value:string; microphone?:string
-  selection?:{name:string;upload_id?:string;content?:string;window?:import('./model').WindowReference}[]; consumed:(file:NonNullable<Props['selection']>[number])=>void; blocked:boolean; callBlocked:boolean
+  selection?:VoiceFile[]; prepareSelection?:()=>Promise<VoiceFile[]>; consumed:(file:VoiceFile)=>void; blocked:boolean; callBlocked:boolean
   setValue:(text:string)=>void; refresh:()=>Promise<void>; fail:(e:unknown)=>void; clearError:()=>void; runs:Run[]}
 
 export function useBotVoice(props:Props) {
@@ -176,13 +177,18 @@ export function useBotVoice(props:Props) {
     move('waiting')
     record(old=>[...old,text])
     try{
-      const files=selection.current
+      let files=selection.current
       if(files&&(latest.current.bot!==owner||files.length!==latest.current.selection?.length||
           files.some((f,i)=>{
             const other=latest.current.selection?.[i]
             return other?.upload_id!==f.upload_id||other?.name!==f.name||other?.content!==f.content||other?.window!==f.window
           }))){
         stop();return
+      }
+      if(files&&latest.current.prepareSelection){
+        files=await latest.current.prepareSelection()
+        if(state.generation!==generation)return
+        if(latest.current.bot!==owner||callAccount.current!==account){stop();return}
       }
       const task=await account.api<Run>('/'+owner+'/send','POST',{
         attachment:files?.[0],files:files?.slice(1),
