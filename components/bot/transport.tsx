@@ -7,13 +7,27 @@ import {getBotBridge} from '@/lib/desktop'
 export type BotRequest = (path:string, options?:RequestInit)=>Promise<Response>
 const Transport=createContext<BotRequest|null>(null)
 
-// Roster and history can block sending. Run status already has a poll loop.
+// Replay only serialized submissions with server-side deduplication, never a tool action.
+function keyedSubmission(path:string,options:RequestInit){
+  if(options.method!=='POST'||typeof options.body!=='string'||
+    !/^\/(?:rooms\/[^/]+\/send|[^/]+\/(?:send|preview|cloud-agent))$/.test(path))return false
+  try{
+    const id=JSON.parse(options.body)?.request_id
+    return typeof id==='string'&&!!id
+  }catch{return false}
+}
+
 export async function requestBotJson(request:BotRequest,path:string,options:RequestInit,offline:string){
-  const retry=options.method==='GET'&&(path===''||path.endsWith('?limit=8'))
-  const bounded=retry||(options.method==='GET'&&/^\/[^/]+\/runs\/[^/]+$/.test(path))
+  const submission=keyedSubmission(path,options)
+  const retry=submission||(options.method==='GET'&&(path===''||path.endsWith('?limit=8')||/^\/[^/?]+\?before=/.test(path)))
+  const bounded=retry||(options.method==='GET'&&/^\/[^/]+\/runs\/[^/]+$/.test(path))||
+    (['GET','DELETE'].includes(options.method||'GET')&&/^\/[^/]+\/preview(?:\?|$)/.test(path))
   for(let attempt=0;;attempt++){
+    options.signal?.throwIfAborted()
     const controller=bounded?new AbortController():undefined
-    const timer=controller&&setTimeout(()=>controller.abort(),10000)
+    const cancel=()=>controller?.abort()
+    if(controller)options.signal?.addEventListener('abort',cancel)
+    const timer=controller&&setTimeout(cancel,options.method==='GET'?10000:25000)
     let res:Response|undefined
     try{
       res=await request('/bot'+path,controller?{...options,signal:controller.signal}:options)
@@ -21,11 +35,16 @@ export async function requestBotJson(request:BotRequest,path:string,options:Requ
         if(!retry||attempt)return {res,json:null}
         throw Error(offline)
       }
-      return {res,json:await res.json()}
+      const json=await res.json()
+      if(submission&&res.ok&&(!json||typeof json!=='object'))throw Error(offline)
+      return {res,json}
     }catch(error){
-      if(!bounded)throw error
-      if(!retry||attempt||!navigator.onLine||(res&&res.status>=400&&res.status<500))throw Error(offline)
-    }finally{clearTimeout(timer)}
+      if(!bounded||options.signal?.aborted)throw error
+      if(!retry||attempt||!navigator.onLine||(res&&!res.ok&&![502,503,504].includes(res.status)))throw Error(offline)
+    }finally{
+      clearTimeout(timer)
+      options.signal?.removeEventListener('abort',cancel)
+    }
     await new Promise(resolve=>setTimeout(resolve,400))
   }
 }

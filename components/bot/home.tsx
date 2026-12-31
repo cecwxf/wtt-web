@@ -504,6 +504,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const sourceFile = useRef<HTMLInputElement>(null)
   const [jump, setJump] = useState('')
   const drafts = useRef(new Map<string, string>())
+  const pendingSend = useRef<{key:string;request:string}>()
   const retryLabel = tr('请重试', 'Try again')
   const offlineLabel=tr('暂时无法连接服务，请稍后刷新。','Service temporarily unavailable. Refresh in a moment.')
   const fail = useCallback((err: unknown) => {
@@ -529,6 +530,8 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
         if(res.status===422)throw Error(tr('请缩短补充内容，草稿已保留。','Shorten the update. Draft kept.'))
         throw Error(tr('当前任务已结束或暂时无法补充，草稿已保留。','Task finished or cannot take an update right now. Draft kept.'))
       }
+      if(!res.ok && json.detail==='Preview changed; refresh before trying again')
+        throw Error(tr('预览版本已变化，请核对最新页面后再操作。','Preview changed. Review the latest page before trying again.'))
       if(!res.ok && json.detail==='Bot busy')
         throw Error(tr('这个 Bot 正在执行另一个任务，请在群聊或任务列表查看进度。草稿已保留。','This Bot is busy. Check group chats or tasks. Draft kept.'))
       if(!res.ok && json.detail==='No active Cloud Agent sandbox')
@@ -1481,8 +1484,14 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     }
     if (live || (goal && (!group || attachment)) || (execution === 'agent' && attachment)) return
     if(execution==='cloud' && (attachment || !draft.includes('https://')))return warn(tr('请输入公开 HTTPS 网址，不要添加附件','Include a public HTTPS URL without attachments'))
-    const requestId=crypto.randomUUID()
     if(launch?.bot===id) return
+    // Keep the same receipt for a manual retry after both network attempts failed.
+    // Attachments and dynamically selected peers may change during submission.
+    const key=JSON.stringify([id,draft,execution,computer.place,ssh&&computer.remote?.id,cli,agentModel,
+      members,group,notify,monitor,quote?.id,quote?.side,goal])
+    const prior=pendingSend.current
+    const comparable=!refs.length&&!match&&!dispatch.on&&!pool.on
+    const requestId=comparable&&prior?.key===key&&!runs.some(r=>r.request_id===prior.request)?prior.request:crypto.randomUUID()
     setCardTurn({request:requestId,after:0})
     latest()
     const prompt=referenceOnly?tr('请概括所附内容。','Summarize the attached content.'):draft
@@ -1529,6 +1538,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
       }
       // Dispatch can also become a local run with a native request ID.
       let runId:string|undefined
+      pendingSend.current=comparable?{key,request:requestId}:undefined
       if(pool.on&&pool.entries.length){
         runId=await pool.send(draft,body.request_id)
       }else if(match&&!bridge?.localDsh){
@@ -1551,6 +1561,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
         }
         await api(root + '/send','POST',body)
       }
+      pendingSend.current=undefined
       drafts.current.delete(id)
       if(currentChat.current!==id)return
       if(runId){

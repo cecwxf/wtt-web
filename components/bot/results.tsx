@@ -69,7 +69,7 @@ export function Pages({api,root,token,tr,source,routines,fail}:Props){
   </section>
 }
 
-type Preview={url?:string;prompt?:string;busy:boolean;status?:string;published:boolean}
+type Preview={url?:string;prompt?:string;busy:boolean;status?:string;published:boolean;revision?:number;request_id?:string}
 type WorkshopProps=Pick<Props,'api'|'root'|'tr'|'token'> & {name:string;initial:string}
 
 export function Studio({api,root,name,token,tr,initial}:WorkshopProps){
@@ -80,7 +80,7 @@ export function Studio({api,root,name,token,tr,initial}:WorkshopProps){
   const [copied,notice]=useState(false)
   const [request,rotate]=useState<{id:string;text:string}>()
   const {data,mutate,error:readError}=useSWR<Preview>(['bot-preview',token,path],()=>api(path),{
-    refreshInterval:site=>site?.busy?3500:0,shouldRetryOnError:false,
+    refreshInterval:site=>site?.busy?3500:0,errorRetryCount:4,errorRetryInterval:2500,
   })
   const url=data?.url
   async function send(stop=false){
@@ -89,9 +89,10 @@ export function Studio({api,root,name,token,tr,initial}:WorkshopProps){
     lock(true);fail('');notice(false)
     try{
       const text=prompt.trim()
-      const key=request?.text===text?request:{text,id:crypto.randomUUID()}
+      const key=request?.text===text&&data.request_id!==request.id?request:{text,id:crypto.randomUUID()}
       rotate(key)
-      const result=await api<Preview>(path,stop?'DELETE':'POST',stop?undefined:{prompt:text,request_id:key.id})
+      const target=stop&&data.revision!=null?path+'?revision='+data.revision:path
+      const result=await api<Preview>(target,stop?'DELETE':'POST',stop?undefined:{prompt:text,request_id:key.id,revision:data.revision})
       await mutate(result,false)
       if(!stop)write('')
       rotate(undefined)

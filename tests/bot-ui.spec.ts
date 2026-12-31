@@ -524,13 +524,21 @@ test('workshop creates, updates and withdraws one preview for the active Bot', a
   const url='https://preview-'+'a'.repeat(32)+'.ai-puppet.com/'
   let live=false
   const prompts:string[]=[]
-  await page.route('**/bot/'+bot+'/preview',async route=>{
+  let revision=0
+  await page.route('**/bot/'+bot+'/preview*',async route=>{
     const req=route.request()
     if(req.method()==='POST'){
+      expect(req.postDataJSON().revision).toBe(revision++)
       prompts.push(req.postDataJSON().prompt)
       live=true
-    }else if(req.method()==='DELETE')live=false
-    await route.fulfill({json:{busy:false,published:live,url:live?url:null,prompt:prompts.at(-1)}})
+    }else if(req.method()==='DELETE'){
+      const expected=new URL(req.url()).searchParams.get('revision')
+      if(expected!==String(revision))
+        return route.fulfill({status:409,json:{detail:'Preview changed; refresh before trying again'}})
+      revision++
+      live=false
+    }
+    await route.fulfill({json:{busy:false,revision,published:live,url:live?url:null,prompt:prompts.at(-1)}})
   })
   await page.goto('/bot')
   await page.getByRole('button',{name:'Composer actions'}).click()
@@ -545,6 +553,14 @@ test('workshop creates, updates and withdraws one preview for the active Bot', a
   await page.getByRole('button',{name:'Update public preview'}).click()
   await expect(field).toHaveValue('')
   expect(prompts).toEqual(['Build counter','Add reset'])
+  // A newer site was published on another device while this tab was idle.
+  revision++
+  prompts.push('New version from second device')
+  page.once('dialog',d=>d.accept())
+  await page.getByRole('button',{name:'Take offline'}).click()
+  await expect(page.getByText('New version from second device')).toBeVisible()
+  await expect(link).toHaveAttribute('href',url)
+  await expect(page.getByText(/Preview changed/)).toBeVisible()
   page.once('dialog',d=>d.accept())
   await page.getByRole('button',{name:'Take offline'}).click()
   await expect(link).toHaveCount(0)
@@ -1434,6 +1450,47 @@ test('standalone Chat retains early typing until the timeline arrives',async({pa
   }finally{release()}
   await expect(send).toBeEnabled()
   await expect(input).toHaveValue(draft)
+})
+
+test('a missing send receipt retries the same Chat task only once',async({page})=>{
+  await prepare(page,false)
+  const sent:string[]=[]
+  await page.route('**/bot/'+bot+'/send',async route=>{
+    sent.push(route.request().postData()!)
+    if(sent.length===1)return route.fulfill({status:502,body:'bad gateway'})
+    return route.fulfill({json:{id:'reply'}})
+  })
+  await page.goto('/bot')
+  await page.locator('[data-bot-input]').fill('one task')
+  await page.locator('[data-bot-send]').click()
+  await expect.poll(()=>sent.length).toBe(2)
+  expect(sent[0]).toBe(sent[1])
+  expect(JSON.parse(sent[0]).request_id).toBeTruthy()
+})
+
+test('manual retry after two gateway failures preserves the task key until confirmed',async({page})=>{
+  await prepare(page,false)
+  const sent:string[]=[]
+  await page.route('**/bot/'+bot+'/send',async route=>{
+    sent.push(route.request().postDataJSON().request_id)
+    if(sent.length<=2)return route.fulfill({status:504,body:'timeout'})
+    return route.fulfill({json:{id:'reply'}})
+  })
+  await page.goto('/bot')
+  const input=page.locator('[data-bot-input]')
+  const send=page.locator('[data-bot-send]')
+  await input.fill('one task')
+  await send.click()
+  await expect.poll(()=>sent.length).toBe(2)
+  await expect(input).toHaveValue('one task')
+  await send.click()
+  await expect.poll(()=>sent.length).toBe(3)
+  expect(new Set(sent).size).toBe(1)
+  await expect(input).toBeEnabled()
+  await input.fill('one task')
+  await send.click()
+  await expect.poll(()=>sent.length).toBe(4)
+  expect(sent[3]).not.toBe(sent[0])
 })
 
 test('outgoing message appears before the response and failed send restores the draft',async({page})=>{
