@@ -141,6 +141,18 @@ test('Mac companion opens in one line and expands only for Chat',async({page})=>
   await page.getByRole('button',{name:'Expand chat'}).click()
   await expect(page.locator('[data-companion=chat]')).toBeVisible()
   await expect(input).toHaveValue('Read this')
+  await page.setViewportSize({width:428,height:590})
+  const card=page.getByRole('button',{name:/Preview TextEdit/})
+  await card.click()
+  await page.getByRole('dialog').getByRole('button',{name:'Close'}).click()
+  await expect(input).toBeFocused()
+  await page.getByRole('button',{name:'Switch Bot'}).click()
+  await page.getByRole('button',{name:'Atlas',exact:true}).click()
+  await expect(input).toHaveAttribute('aria-label',/Atlas/)
+  await expect(input).toHaveValue('')
+  await expect(card).toBeVisible()
+  await input.press('Tab')
+  await expect(input).toHaveValue('Read this')
 })
 
 test('Tab picks a Bot for an application window without mixing drafts',async({page})=>{

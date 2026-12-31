@@ -179,7 +179,9 @@ export function WindowCard({item,icon,tr,remove,disabled}:{item:WindowReference;
       {badge}<span><b>{title}</b><small>{[item.app,item.title&&domain].filter(Boolean).join(' · ')}</small></span>
     </button>
     {remove&&<button type="button" aria-label={tr('移除 ','Remove ')+label} disabled={disabled} onClick={remove}><X size={14}/></button>}
-    <dialog className={s.windowDetail} ref={dialog} aria-label={title} onClick={e=>{if(e.target===dialog.current)dialog.current.close()}}>
+    <dialog className={s.windowDetail} ref={dialog} aria-label={title} onClose={e=>{
+      if(remove)e.currentTarget.closest('[data-companion] footer')?.querySelector<HTMLTextAreaElement>('[data-bot-input]')?.focus({preventScroll:true})
+    }} onClick={e=>{if(e.target===dialog.current)dialog.current.close()}}>
       <section>
         <header>{badge}<span>{item.app}</span><button type="button" onClick={()=>dialog.current?.close()} aria-label={tr('关闭','Close')}><X size={16}/></button></header>
         <strong>{title}</strong>

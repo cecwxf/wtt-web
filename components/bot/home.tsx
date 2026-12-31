@@ -1818,7 +1818,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
         }}>
         {companion?<CompanionBar {...companion} id={id} bots={bots} canPick={canSelect} pointing={pointing}
           point={()=>pointing?aim(false):pet?.referenceHere&&readyToPoint?aim(true):void point()}
-          locked={reading||busy||selecting&&!pointing||!!refs.length||!!owner||voice.active} choose={choose}
+          locked={!canCycle||selecting&&!pointing} choose={next=>choose(next,true)}
           fold={()=>void companion.pet.action('fold')}/>:<header>
           <span className={s.fold}>{icon(tr('切换侧栏', 'Toggle sidebar'), <PanelLeft />, () => {
             if (panel && (matchMedia('(max-width: 1160px)').matches ||
