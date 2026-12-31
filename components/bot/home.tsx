@@ -537,10 +537,14 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     },
     [request,tr,offlineLabel],
   )
+  const onRosterRecovery=useRef<()=>void>()
   const roster = useSWR<Roster>(['bots', chatCache], () => api(''), {
     refreshInterval: (data) => (data?.bots.some((b) => active(b.status)) ? 5000 : 30000),
     refreshWhenHidden: !!getDesktopBridge()?.standbyBotTask || (prefs.taskAlerts && !!getDesktopBridge()?.notify),
-    onSuccess:()=>warn(previous=>previous===offlineLabel?'':previous),
+    onSuccess:()=>{
+      warn(previous=>previous===offlineLabel?'':previous)
+      onRosterRecovery.current?.()
+    },
   })
   const bots = roster.data?.bots || []
   const observed = useRef(new Map<string,string>())
@@ -996,25 +1000,40 @@ const sharedBots=useSWR<Shared[]>(['shared',request],()=>api('/shared'),{refresh
     }
     if(!targets.size)return
     let disposed=false,pending=false,attempt=0
+    const retryAfter=new Map<string,number>()
+    const delays=[2000,5000,12000,30000]
     let timer:ReturnType<typeof setTimeout>
-    const check=async()=>{
+    const check=async(transportOnly=false)=>{
       if(disposed||pending||!navigator.onLine)return
       clearTimeout(timer)
       pending=true
       try{
         for(const [bot,run] of Array.from(targets)){
           if(disposed)return
-          const next=await bridge.recoverBotTask?.(bot,token,run).catch(()=>undefined)
+          if(transportOnly&&(retryAfter.get(bot)??Infinity)>Date.now())continue
+          retryAfter.delete(bot)
+          const next=await bridge.recoverBotTask?.(bot,token,run).catch(error=>{
+            // Electron wraps IPC exceptions. Never replay a rejection, a missing
+            // marker or a conflict when only the gateway has become healthy.
+            if(/Desktop (transport unavailable|response incomplete|task unavailable: (408|429|5\d\d)\b)/.test(String(error)))
+              retryAfter.set(bot,Date.now()+60000)
+            return undefined
+          })
           if(next&&!disposed){
             targets.delete(bot)
-            await (currentChat.current===bot?refresh():updateRoster())
+            await (currentChat.current===bot?refresh():updateRoster()).catch(()=>{})
           }
         }
       }catch{/* Native auth or the connection may still be coming back. */}
       finally{
         pending=false
-        if(!disposed&&targets.size&&attempt<4)timer=setTimeout(check,[2000,5000,12000,30000][attempt++])
+        if(!disposed&&targets.size&&attempt<delays.length)timer=setTimeout(check,delays[attempt++])
       }
+    }
+    // A long gateway outage can end without the OS ever going offline.
+    // Reuse successful roster reads after the short reconnect burst.
+    onRosterRecovery.current=()=>{
+      if(attempt===delays.length&&Array.from(retryAfter.values()).some(at=>at<=Date.now()))void check(true)
     }
     const reconnect=()=>{attempt=0;void check()}
     const off=bridge.onBotAccess?.(state=>{
@@ -1026,7 +1045,7 @@ const sharedBots=useSWR<Shared[]>(['shared',request],()=>api('/shared'),{refresh
     })
     timer=setTimeout(check,750)
     window.addEventListener('online',reconnect)
-    return ()=>{disposed=true;off?.();clearTimeout(timer);window.removeEventListener('online',reconnect)}
+    return ()=>{disposed=true;onRosterRecovery.current=undefined;off?.();clearTimeout(timer);window.removeEventListener('online',reconnect)}
   },[standalone,id,token,foreground,recoveryTargets,refresh,updateRoster])
   const sleeping=last?.steps.at(-1)?.name==='cloud_sleep'
   const awaitingReceipt=last?.updates?.at(-1)?.state==='received'

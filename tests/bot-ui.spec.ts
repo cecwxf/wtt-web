@@ -151,6 +151,45 @@ test('Bot rechecks native checkpoints on reconnect without resending or losing d
   expect(sends).toBe(0)
 })
 
+for(const status of [503,409,403])test('roster recovery after prolonged gateway response '+status,async({page})=>{
+  await prepare(page,false)
+  await page.clock.install()
+  await page.addInitScript(status=>{
+    Object.assign(window,{wttDesktop:{isDesktop:true,
+      recoverBotTask:async(_bot:string,_token:string,run:string)=>{
+        if(run!=='checkpoint')throw Error('unexpected target')
+        const state=document.body.dataset
+        state.attempts=String(Number(state.attempts||0)+1)
+        if(state.gateway!=='up')throw Error('Desktop task unavailable: '+status)
+        state.resumed=run
+        return 'successor'
+      },
+    }})
+  },status)
+  let sends=0
+  await page.route('**/bot/'+bot+'/send',r=>{sends++;return r.abort()})
+  await page.route(recent,r=>r.fulfill({json:{profile:{id:bot,name:'Atlas',avatar:0,model:'flash',updated:stamp},
+    more:false,routines:[],runs:[{id:'checkpoint',status:'failed',answer:'interrupted',created:stamp,updated:stamp,
+      prompt:'Original task',steps:[{name:'desktop_dsh'}],action:{},artifact:{},tokens:1}]}}))
+  await page.goto('/bot')
+  const input=page.locator('[data-bot-input]:not([data-login-input])')
+  await input.fill('Keep the draft')
+  const advance=async(ms:number)=>{
+    const tick=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/bot')&&r.request().method()==='GET')
+    await page.clock.fastForward(ms)
+    await tick
+  }
+  for(const ms of [1000,2500,5500,12500,31000])await page.clock.fastForward(ms)
+  await expect(page.locator('body')).toHaveAttribute('data-attempts','5')
+  await page.evaluate(()=>{document.body.dataset.gateway='up'})
+  await advance(65000)
+  if(status===503)await expect(page.locator('body')).toHaveAttribute('data-resumed','checkpoint',{timeout:2000})
+  await advance(65000)
+  await expect(page.locator('body')).toHaveAttribute('data-attempts',status===503?'6':'5')
+  await expect(input).toHaveValue('Keep the draft')
+  expect(sends).toBe(0)
+})
+
 test('silent rotation resumes the rejected attachment chunk without discarding staged files',async({page})=>{
   await prepare(page,false)
   const session={userId:'alice',mobileWebSessionId:'first',accessToken:'first',
