@@ -10,13 +10,18 @@ export function useCompanion(){
   const pet=typeof window==='undefined'?undefined:window.wttBotWindow?.companion
   const [expanded,expand]=useState(!pet)
   const [picking,pick]=useState(false)
+  const [pointing,aim]=useState(false)
   useEffect(()=>{
     if(!pet)return
-    const off=pet.onView((open,choose)=>{expand(open);pick(open&&choose)})
+    const off=pet.onView((open,choose)=>{
+      expand(open)
+      pick(open&&choose)
+      aim(!!pet.pointHere&&open&&!choose)
+    })
     void pet.action('ready')
     return off
   },[pet])
-  return {pet,expanded,picking,pick}
+  return {pet,expanded,picking,pick,pointing,aim}
 }
 
 type Props={pet:CompanionBridge;tr:Tr;name:string;avatar:number;phase?:string;activity:string;motion:boolean}
@@ -55,7 +60,8 @@ export function CompanionFace({pet,tr,name,avatar,phase,activity,motion}:Props){
   </button>
 }
 
-export function CompanionBar({pet,tr,name,avatar,phase,activity,motion,bots,id,choose,locked,canPick,point,fold}:Props&{
+export function CompanionBar({pet,tr,name,avatar,phase,activity,motion,bots,id,choose,locked,canPick,point,fold,pointing}:Props&{
+  pointing:boolean
   bots:Summary[];id?:string;choose:(id:string)=>void;locked:boolean;canPick:boolean;point:()=>void;fold:()=>void
 }){
   return <div className={s.petBar}>
@@ -67,7 +73,9 @@ export function CompanionBar({pet,tr,name,avatar,phase,activity,motion,bots,id,c
         </button>)}
     </ActionMenu>
     <span className={s.petDrag} title={activity}>{activity}</span>
-    <button className={s.icon} disabled={!canPick} title={tr('划选屏幕提问','Point and Chat')} aria-label={tr('划选屏幕提问','Point and Chat')} onClick={point}><ScanLine size={17}/></button>
+    <button className={s.icon} aria-pressed={pointing} disabled={!canPick&&!pointing}
+      title={pointing?tr('停止点选','Stop pointing'):tr('划选屏幕提问','Point and Chat')}
+      aria-label={pointing?tr('停止点选','Stop pointing'):tr('划选屏幕提问','Point and Chat')} onClick={point}><ScanLine size={17}/></button>
     <button className={s.icon} title={tr('打开主窗口','Open main window')} aria-label={tr('打开主窗口','Open main window')} onClick={()=>void pet.action('main')}><Maximize2 size={15}/></button>
     <button className={s.icon} title={tr('收起','Collapse')} aria-label={tr('收起','Collapse')} onClick={fold}><Minus size={17}/></button>
   </div>

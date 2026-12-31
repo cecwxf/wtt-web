@@ -722,6 +722,7 @@ html:has(.app[data-companion]),body:has(.app[data-companion]) { background:trans
 }
 .petDrag {-webkit-app-region:drag;align-self:stretch;flex:1;min-width:25px;line-height:32px;color:var(--quiet);font-size:12px}
 .petBar b,.petDrag {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.app .petBar button[aria-pressed=true] {background:var(--hover);color:var(--paint)}
 .petBar .actionMenu {max-width:38%;min-width:0}
 .app .petBar .actionMenu > button {min-width:0;width:auto;padding:4px 6px;gap:5px;font-size:14px}
 .petBar .actionMenu .menuContent {left:0;right:auto;max-height:55vh;overflow:auto}

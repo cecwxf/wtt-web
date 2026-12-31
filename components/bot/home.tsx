@@ -352,7 +352,7 @@ function WarmChat({token,id,api}:{token:string;id:string;api:Api}) {
 }
 
 function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; standalone:boolean }) {
-  const {pet,expanded:chatShown,picking,pick}=useCompanion()
+  const {pet,expanded:chatShown,picking,pick,pointing,aim}=useCompanion()
   const screenPicks=useRef(new WeakSet<File>())
   const {prefs,update,dark}=usePreferences()
   useEffect(()=>{
@@ -796,16 +796,16 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const pointFiles=useRef<File[]>()
   const currentChat=useRef('')
   currentChat.current=room?'':id||''
-  async function point(global=false){
+  async function point(global=false,quick?:AbortSignal){
     if(!canSelect)return warn(tr('请先打开空闲的 Bot 私聊','Open an idle Bot chat first'))
     setSelecting(true)
     try{
       if(refs.length>=20)return warn(tr('每条消息最多 20 个附件','Maximum 20 files per message'))
       const bridge=getBotBridge()
       const lang=tr('zh','en')
-      const images=bridge?.botRegions?await bridge.botRegions(lang,global,20-refs.length):
+      const images=quick?await pet?.pointHere?.(lang):bridge?.botRegions?await bridge.botRegions(lang,global,20-refs.length):
         [await bridge?.botRegion?.(lang,global)]
-      if(!images?.length||currentChat.current!==id)return
+      if(!images?.length||quick?.aborted||currentChat.current!==id)return
       const stamp=Date.now()
       const files=images.flatMap((data,index)=>{
         if(!data)return []
@@ -817,6 +817,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
       await uploads.add(files)
       if(currentChat.current===id)composer.current?.focus()
     }catch{
+      if(quick?.aborted)return
       warn(getBotBridge()?.platform==='win32'
         ?tr('无法获取桌面，请解锁电脑，确认远程桌面已连接且未最小化。','Unlock Windows and keep the Remote Desktop window connected and visible.')
         :tr('未能截取选区，请检查系统录屏权限','Could not capture selection. Check screen recording permission.'))
@@ -952,6 +953,22 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     pick(false)
     void point(true)
   })
+  const pointNow=useRef(point)
+  pointNow.current=point
+  const readyToPoint=!!b&&!room&&!busy&&!live&&!controlling&&!goal&&!reading&&!voice.active&&
+    refs.length<20&&!cli&&!ssh&&!['agent','cloud','team'].includes(execution)
+  useEffect(()=>{
+    if(!pointing||!pet?.pointHere||!chatShown||!b)return
+    if(!readyToPoint){aim(false);return}
+    const controller=new AbortController()
+    void pointNow.current(false,controller.signal).finally(()=>{
+      if(!controller.signal.aborted)aim(false)
+    })
+    return ()=>{
+      controller.abort()
+      void pet.cancelPoint?.().catch(()=>{})
+    }
+  },[pet,chatShown,pointing,readyToPoint,b?.id,aim])
   const accessError=tr('本次任务已中断，请检查执行结果。','This task was interrupted. Check the result.')
   const accessUpdate=useRef({refresh,accessError})
   useEffect(()=>{accessUpdate.current={refresh,accessError}},[refresh,accessError])
@@ -1234,6 +1251,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     }
   },[info])
   function choose(next = '') {
+    aim(false)
     pageRequest.current++
     setPaging(false)
     const target=bots.find(item=>item.id===next)
@@ -1313,6 +1331,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     })
   }
   async function send() {
+    aim(false)
     if(steering&&last){
       if(busy||reading||!draft.trim()||voice.active||includesSshPassword())return
       if(refs.length||quote||/^[\/@]/.test(draft.trimStart())||draft.length>12000)
@@ -1602,6 +1621,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
           if(searching){setSearching(false);return}
           if(voice.closePanel())return
           if(voice.active){ voice.stop(); return }
+          if(pointing){aim(false);return}
           if(pet&&!panel&&!preferences){void pet.action('fold');return}
           open(null)
           menu(false)
@@ -1715,8 +1735,9 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
         onDragOver={e=>{if(e.dataTransfer.types.includes('Files')){e.preventDefault();uploads.drag(true)}}}
         onDragLeave={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node|null))uploads.drag(false)}}
         onDrop={e=>{if(e.dataTransfer.types.includes('Files')){e.preventDefault();void uploads.add(Array.from(e.dataTransfer.files))}}}>
-        {companion?<CompanionBar {...companion} id={id} bots={bots} canPick={canSelect} point={()=>void point()}
-          locked={reading||busy||selecting||!!refs.length||!!owner||voice.active} choose={choose}
+        {companion?<CompanionBar {...companion} id={id} bots={bots} canPick={canSelect} pointing={pointing}
+          point={()=>pointing?aim(false):void point()}
+          locked={reading||busy||selecting&&!pointing||!!refs.length||!!owner||voice.active} choose={choose}
           fold={()=>void companion.pet.action('fold')}/>:<header>
           <span className={s.fold}>{icon(tr('切换侧栏', 'Toggle sidebar'), <PanelLeft />, () => {
             if (panel && (matchMedia('(max-width: 1160px)').matches ||

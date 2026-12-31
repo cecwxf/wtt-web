@@ -110,6 +110,31 @@ test('companion keeps drafts and sends both picks to the chosen Bot: '+platform,
   expect(sidebar).toEqual([])
 })
 
+test('one pet click arms pointing alongside an editable draft; Escape keeps chat',async({page})=>{
+  await prepare(page,false)
+  await page.addInitScript(()=>{
+    let update:(show:boolean,pick:boolean)=>void
+    let finish:(value?:string[])=>void
+    Object.assign(window,{wttBotWindow:{platform:'darwin',companion:{
+      onView:(cb:typeof update)=>{update=cb;return ()=>{}},
+      action:async(op:string)=>update(op==='chat',false),
+      pointHere:()=>new Promise<string[]|undefined>(resolve=>{finish=resolve}),
+      cancelPoint:async()=>finish?.()
+    },botRegion:async()=>undefined}})
+  })
+  const uploads:string[]=[]
+  page.on('request',r=>{if(r.url().endsWith('/uploads')&&r.method()==='POST')uploads.push(r.url())})
+  await page.goto('/bot')
+  await page.locator('[data-companion=face] > button').click()
+  const input=page.locator('[data-bot-input]')
+  await expect(page.getByRole('button',{name:'Stop pointing'})).toBeVisible()
+  await input.fill('Plain text draft')
+  await input.press('Escape')
+  await expect(input).toHaveValue('Plain text draft')
+  await expect(page.getByRole('button',{name:'Point and Chat',exact:true})).toBeEnabled()
+  expect(uploads).toEqual([])
+})
+
 test('workshop creates, updates and withdraws one preview for the active Bot', async ({page})=>{
   await prepare(page,false)
   const url='https://preview-'+'a'.repeat(32)+'.ai-puppet.com/'

@@ -201,6 +201,8 @@ export interface DesktopRuntimeState {
 export type NativeControl={pid:number;id:number;name:string;kind:string;label:string;checked?:boolean;value:string}
 export type BotDeviceSettings = {version:string;tray:boolean;login?:boolean;acceleration:boolean;restart:boolean;shortcut:string;companion?:boolean;point?:boolean;pointKey?:string;updates?:boolean;pending?:string;awayUpdates?:boolean;updateState?:'checking'|'downloading'|'failed'|'blocked'|'current'|'rollback'|'invalid'|'ready'}
 export type CompanionBridge = {
+  pointHere?:(lang:string)=>Promise<string[]|undefined>
+  cancelPoint?:()=>Promise<void>
   action:(action:'ready'|'chat'|'point'|'fold'|'main'|'menu'|'start'|'move'|'end')=>Promise<void>
   onView:(cb:(expanded:boolean,pick:boolean)=>void)=>()=>void
 }
