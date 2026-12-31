@@ -251,7 +251,7 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access, upda
           </button>)}
         </div>
         {goal&&<div className={s.row}>{members.length?<select aria-label={tr('目标团队','Target team')} value={topic} onChange={e=>setTopic(e.target.value)}>
-          <option value="">{tr('选择有云 Agent 的 WTT 团队','Select a WTT team with a Cloud Agent')}</option>
+          <option value="">{tr('选择已关联云电脑的团队','Select a team with a cloud computer')}</option>
           {teams.data?.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}</select>:tr('请选择协调者','Choose a coordinator')}</div>}
         {coordinate&&<small className={s.members}>{tr('仅分析 · 不操作电脑','Analysis only · No device actions')} · {crew.length} Bots</small>}
         {!current&&!coordinate&&personalOnly&&<DispatchBar state={dispatch} bots={bots} tr={tr} disabled={sending} access={access}/>}

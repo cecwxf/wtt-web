@@ -3,6 +3,7 @@ import { Check, ChevronDown, Copy, ExternalLink, KeyRound, Trash2 } from 'lucide
 import useSWR from 'swr'
 import { Api, Directory, Profile, Routine, Schedule, Summary, Tr, stages } from './model'
 import Face, { FacePicker } from './face'
+import { executionOptions } from './adapters'
 import s from './bot.module.css'
 
 type Props = { tr: Tr; api: Api; finish: (id?: string) => void; fail: (error: unknown) => void }
@@ -105,14 +106,12 @@ export function ProfileForm({
         </select>
       </label>
       {!localAdapters&&<label>
-        {tr('执行 Agent', 'Agent')}
+        {tr('执行电脑', 'Computer')}
         <select value={draft.agent} onChange={(e) => update({ agent: e.target.value, workspace: '' })}>
           <option value="">{tr('Bot 独立执行', 'Bot only')}</option>
           {draft.agent && !agent && <option value={draft.agent}>{tr('不可用', 'Unavailable')}</option>}
-          {directory?.agents.map((a) => (
-            <option value={a.id} key={a.id}>
-              {[a.name, a.adapter, a.host].filter(Boolean).join(' · ')}
-            </option>
+          {executionOptions(directory?.agents || [],tr).map(([id,label]) => (
+            <option value={id} key={id}>{label}</option>
           ))}
         </select>
       </label>}
@@ -120,7 +119,7 @@ export function ProfileForm({
         <label>
           {tr('工作区', 'Workspace')}
           <select value={draft.workspace} onChange={(e) => update({ workspace: e.target.value })}>
-            <option value="">{tr('Agent 默认目录', 'Agent default')}</option>
+            <option value="">{tr('默认目录', 'Default folder')}</option>
             {directory?.projects.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}

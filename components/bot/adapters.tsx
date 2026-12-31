@@ -2,10 +2,10 @@ import {useEffect,useRef,useState} from 'react'
 import {Check,Cloud,Laptop,Server,RotateCw,Sparkles,Terminal} from 'lucide-react'
 import useSWR from 'swr'
 import {getBotBridge} from '@/lib/desktop'
-import type { Tr,Api } from './model'
+import type { Tr,Api,Agent as LinkedComputer } from './model'
 import s from './adapters.module.css'
 
-export const adapters = { codex: 'Codex', claude: 'Claude Code', dsh: 'DSH', agy: 'AGY', pi: 'Pi Agent', opencode: 'OpenCode' } as const
+export const adapters = { codex: 'Codex', claude: 'Claude Code', dsh: 'DSH', agy: 'AGY', pi: 'Pi', opencode: 'OpenCode' } as const
 export type Adapter = keyof typeof adapters
 export const adapterKeys = Object.keys(adapters) as Adapter[]
 export function isAdapter(value:string): value is Adapter {
@@ -16,6 +16,16 @@ export function executionLabel(target:{host?:string;adapter?:string},tr:Tr){
   const key=target.adapter==='claude-code'?'claude':target.adapter
   const executor=key==='bot'?'WTT Bot':key&&isAdapter(key)?adapters[key]:''
   return [target.host,executor].filter(Boolean).join(' · ')||tr('已关联电脑','Linked computer')
+}
+
+export function executionOptions(items: LinkedComputer[], tr: Tr): [string,string][] {
+  const seen = new Map<string,number>()
+  return items.map(item => {
+    const label = executionLabel(item,tr)
+    const count = (seen.get(label) || 0) + 1
+    seen.set(label,count)
+    return [item.id,count === 1 ? label : label + ' · ' + count]
+  })
 }
 
 const places=['local','auto','cloud','remote'] as const

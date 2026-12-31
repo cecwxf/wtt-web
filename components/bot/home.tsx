@@ -96,7 +96,7 @@ import { RoomChat, type Room } from './room'
 import {destination,DispatchBar,useDispatch,shouldMatch} from './dispatch'
 import {Updates,useSteer} from './steering'
 import { NewBotDialog, ProfileForm, RoutineForm, WebhookDetails } from './forms'
-import {adapterKeys,adapters,executionLabel,ExecutionSettings,useComputer,isAdapter,RemoteDot,read as computerSettings} from './adapters'
+import {adapterKeys,adapters,executionLabel,executionOptions,ExecutionSettings,useComputer,isAdapter,RemoteDot,read as computerSettings} from './adapters'
 import { ActionMenu, ResizeRail } from './navigation'
 import s from './bot.module.css'
 
@@ -525,7 +525,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
       if(!res.ok && json.detail==='Bot busy')
         throw Error(tr('这个 Bot 正在执行另一个任务，请在群聊或任务列表查看进度。草稿已保留。','This Bot is busy. Check group chats or tasks. Draft kept.'))
       if(!res.ok && json.detail==='No active Cloud Agent sandbox')
-        throw Error(tr('暂没有可用的云端 Agent，请检查会员和云端 Agent 状态。','No available Cloud Agent. Check your plan and agent.'))
+        throw Error(tr('云电脑暂不可用，请检查会员及云电脑状态。','Cloud computer unavailable. Check your plan and computer status.'))
       if(!res.ok && json.detail==='Two cloud runtimes already active')
         throw Error(tr('已有两个云端任务正在运行，请等其中一个完成。','Two cloud tasks are active. Wait for one to finish.'))
       if (!res.ok)
@@ -1381,7 +1381,7 @@ const sharedBots=useSWR<Shared[]>(['shared',request],()=>api('/shared'),{refresh
         if(ssh&&(rules.remote==='deny'||caps?.remote==='deny'))
           throw Error(tr('设置 → 权限已禁止 SSH，消息未发送。','SSH is blocked in Settings → Permissions. Message not sent.'))
         if(cli&&(rules.agent==='deny'||caps?.agent==='deny'))
-          throw Error(tr('设置 → 权限已禁止调用 Agent，消息未发送。','Agent calls are blocked in Settings → Permissions. Message not sent.'))
+          throw Error(tr('本机执行工具已在设置 → 权限中停用，消息未发送。','Local tools are blocked in Settings → Permissions. Message not sent.'))
       }
       const body={
         ...(cli?{local_adapter:cli}:{}),
@@ -1512,7 +1512,7 @@ const sharedBots=useSWR<Shared[]>(['shared',request],()=>api('/shared'),{refresh
     agent: '',
     workspace: '',
   }
-  const destinationName=(target?:Run['action']['target'])=>target&&(standalone?executionLabel(target,tr):target.name)
+  const destinationName=(target?:Run['action']['target'])=>target&&executionLabel(target,tr)
   const agent = directory.data?.agents.find((a) => a.id === b?.agent)
   const detailTab = panel === 'activity' || panel === 'settings' || panel === 'memories' || panel === 'routines' || panel === 'schedule' ? 'activity'
     : panel === 'work' || panel === 'skills' || panel === 'file' || panel === 'studio' || panel === 'pages' ? 'work'
@@ -2098,7 +2098,7 @@ const sharedBots=useSWR<Shared[]>(['shared',request],()=>api('/shared'),{refresh
                       ? tr('团队目标不支持附件', 'Goals cannot include attachments')
                       : teams.data?.length === 0
                         ? tr('暂无可用团队', 'No teams available')
-                        : tr('选择含云 Agent 的团队', 'Choose a team with a Cloud Agent')}
+                        : tr('选择已关联云电脑的团队', 'Choose a team with a cloud computer')}
                   </option>
                   {teams.data?.map((g) => (
                     <option key={g.id} value={g.id}>
@@ -2292,7 +2292,7 @@ const sharedBots=useSWR<Shared[]>(['shared',request],()=>api('/shared'),{refresh
                 {!goal && !localUI && (
                   <label className={s.mode}>
                     {['sandbox','cloud'].includes(execution)?<Cloud size={15}/>:execution === 'agent' ? <Laptop size={15}/> : <Sparkles size={15}/>}
-                    <span>{execution==='sandbox'?labels.sandbox:execution==='team'?tr('多 Bot 协作','Bot team'):execution==='cloud'?labels.cloud_browser:execution === 'direct' ? 'DeepSeek' : execution === 'auto' ? tr('自动', 'Auto') : agent?.name || 'Agent'}</span>
+                    <span>{execution==='sandbox'?labels.sandbox:execution==='team'?tr('多 Bot 协作','Bot team'):execution==='cloud'?labels.cloud_browser:execution === 'direct' ? 'DeepSeek' : execution === 'auto' ? tr('自动', 'Auto') : agent ? executionLabel(agent,tr) : tr('已关联电脑','Linked computer')}</span>
                     <ChevronDown size={13}/>
                     <select aria-label={tr('执行方式', 'Run with')} value={execution}
                       onChange={e => {
@@ -2307,8 +2307,8 @@ const sharedBots=useSWR<Shared[]>(['shared',request],()=>api('/shared'),{refresh
                       <option value="cloud" disabled={!!attachment}>{labels.cloud_browser} · {tr('公开网页，只读','Public pages, read only')}</option>
                       <option value="interactive">{headings.interactive}</option>
                       {getBotBridge()?.computer&&<option value="computer">{headings.computer}</option>}
-                      {!standalone && agent && <option value="agent" disabled={!!attachment}>{agent.name} · {agent.host || tr('派给 Agent', 'Delegate')}</option>}
-                      <option value="settings">{tr('配置执行 Agent…', 'Set up Agent…')}</option>
+                      {!standalone && agent && <option value="agent" disabled={!!attachment}>{executionLabel(agent,tr)}</option>}
+                      <option value="settings">{tr('配置当前 Bot…', 'Configure Bot…')}</option>
                     </select>
                   </label>
                 )}
@@ -2354,7 +2354,7 @@ const sharedBots=useSWR<Shared[]>(['shared',request],()=>api('/shared'),{refresh
         detail={standalone?settings:undefined} back={()=>setSettings(undefined)}
         accountContent={standalone&&settings?<AccountSettings key={settings} open botOnly activePage={settings}
           onClose={()=>setSettings(undefined)} onPageChange={account} selectedAgentId={b?.agent||''}
-          agents={(directory.data?.agents||[]).map(a=>({id:a.id,agent_id:a.id,display_name:a.name,is_primary:a.id===b?.agent}))}/>:null}
+          agents={executionOptions(directory.data?.agents||[],tr).map(([id,label])=>({id,agent_id:id,display_name:label,is_primary:id===b?.agent}))}/>:null}
         user={userName} email={session?.user?.email} paid={!!roster.data?.paid} bots={bots} bot={room?undefined:b}
         ask={ask} access={changeAccess} close={()=>{setSettings(undefined);display(undefined)}} logout={logout}
         panel={next=>{display(undefined);open(next)}} account={next=>{if(!standalone)display(undefined);account(next)}}/>}
@@ -2741,7 +2741,7 @@ const sharedBots=useSWR<Shared[]>(['shared',request],()=>api('/shared'),{refresh
                 <button type="button" className={s.line} onClick={() => open('skills')}>
                   <Bookmark size={17}/>{headings.skills}<ChevronRight size={14}/>
                 </button>
-                {b?.agent&&<WorkspaceTools agentId={b.agent} token={token||undefined} workspaceId={b.workspace} agentName={standalone?b.name:agent?.name}
+                {b?.agent&&<WorkspaceTools agentId={b.agent} token={token||undefined} workspaceId={b.workspace} agentName={b.name}
                   onAttach={!reading&&!busy&&!goal&&!['agent','cloud'].includes(execution)?(name,text,partial)=>{
                     if(append([{name:name.slice(0,160),content:text.slice(0,32000),partial:partial||text.length>32000}]))open(null)
                   }:undefined}/>}
@@ -2762,8 +2762,8 @@ const sharedBots=useSWR<Shared[]>(['shared',request],()=>api('/shared'),{refresh
                 <button className={s.line} onClick={() => open('settings')}>
                   <Laptop size={18} />
                   {standalone ? tr('配置当前 Bot','Configure this Bot') : agent
-                    ? [agent.name, agent.host].filter(Boolean).join(' · ')
-                    : tr('连接 Agent', 'Connect Agent')}
+                    ? executionLabel(agent,tr)
+                    : tr('关联电脑', 'Link computer')}
                   <ChevronRight size={15} />
                 </button>
                 {[...runs].reverse().map((r) =>
@@ -2813,7 +2813,7 @@ const sharedBots=useSWR<Shared[]>(['shared',request],()=>api('/shared'),{refresh
                   {detail.artifact.name}
                 </button>
                 {b?.agent&&b.workspace&&detail.artifact.content&&<WorkspaceTools key={detail.id} agentId={b.agent}
-                  token={token||undefined} workspaceId={b.workspace} agentName={standalone?b.name:agent?.name}
+                  token={token||undefined} workspaceId={b.workspace} agentName={b.name}
                   report={{name:'WTT-'+detail.id.slice(0,12)+'.md',text:detail.artifact.content,
                     workspace:directory.data?.projects.find(p=>p.id===b.workspace)?.name||b.workspace}}/>}
                 <ReviewFile key={detail.id} api={api} bot={id} bots={bots} run={detail} tr={tr} fail={fail} sent={()=>{open('tasks');void refresh()}}/>

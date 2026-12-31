@@ -18,7 +18,7 @@ import {McpCard} from './mcp-card'
 import {Marketplace} from './market'
 import {TeamBrowser,TeamReview,type BrowserState,type Operation} from './team-work'
 import type {Api,Profile,Summary,Tr,Agent} from './model'
-import {executionLabel} from './adapters'
+import {executionOptions} from './adapters'
 import {audienceName,type Audience} from './model'
 import {accents,sendsMessage,type Preferences} from './preferences'
 import {ActionMenu} from './navigation'
@@ -104,17 +104,8 @@ function Connections({api,tr,token,panel,account}:Props){
 }
 
 type Target={id:string;name:string}
-function Invitations({tr,api,token,bot,panel,inviteTopic,standalone}:Props){
-  function identities(items:Agent[]):[string,string][]{
-    const seen=new Map<string,number>()
-    return items.map(a=>{
-      if(!standalone)return [a.id,a.name]
-      const label=executionLabel(a,tr)
-      const count=(seen.get(label)||0)+1
-      seen.set(label,count)
-      return [a.id,count===1?label:label+' · '+count]
-    })
-  }
+function Invitations({tr,api,token,bot,panel,inviteTopic}:Props){
+  const identities=(items:Agent[])=>executionOptions(items,tr)
   const [sent,show]=useState<{team:string;code:string;expires:string;pendingId?:string}>()
   const {data,error,mutate}=useSWR<{teams:Target[];pending:(Target&{expires:string})[]}>(['bot-invites',token],()=>api('/invitations'),
     {refreshInterval:sent?30000:0,refreshWhenHidden:false})
@@ -294,7 +285,7 @@ function CloudComputer({api,token,bot,tr,paid}:Props){
         {workspace.can_undo&&action('undo',tr('撤销上次切换','Undo workspace switch'),tr('回到切换前的文件，之后的修改将丢失。','Revert to the previous files. Later changes will be lost.'))}
         {data.busy?<p>{tr('云任务执行中','Cloud task in progress')}</p>:
           ['sleeping','stopped'].includes(status)?action('wake',tr('唤醒云电脑','Wake cloud computer'),tr('账号下的 Bot 共用此主机，运行时会产生费用。','Bots share this host. Runtime charges may apply.')):
-          ['running','ready','active'].includes(status)&&action('sleep',tr('休眠云电脑','Sleep cloud computer'),tr('将备份并暂停整台主机，影响该账号的所有云 Agent 和预览。','Back up and suspend this shared host, including all cloud agents and previews.'))}
+          ['running','ready','active'].includes(status)&&action('sleep',tr('休眠云电脑','Sleep cloud computer'),tr('将备份并暂停整台主机，会中断这台电脑上的所有 Bot 任务和预览。','Back up and suspend this shared host, including all Bot tasks and previews.'))}
       </>}
     </>}
     {message&&<p role="status">{message}</p>}
@@ -885,7 +876,7 @@ export function TeamView({api,tr,token,bots,initial,selected,toggle,pins,pin,inv
 
 function toolGroups(tr:Tr){
   return [['read',tr('文件读取与搜索','Read and search')],['write',tr('文件写入与合并','Write and merge')],
-    ['command',tr('Shell 与后台进程','Shell and jobs')],['remote','SSH'],['agent',tr('本机 Agent','Local agents')],['mcp','MCP']]
+    ['command',tr('Shell 与后台进程','Shell and jobs')],['remote','SSH'],['agent',tr('本机执行工具','Local tools')],['mcp','MCP']]
 }
 type Device={device:string;platform:string;seen:string;version:number;rules:Record<string,string>;label?:string;label_version?:number}
 function computerName(device:Device){
