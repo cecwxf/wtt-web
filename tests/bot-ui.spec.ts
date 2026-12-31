@@ -437,8 +437,24 @@ test('a device claim is not a human approval when Chat is already allowed',async
   await claim(false)
   await expect(turn.getByRole('button',{name:'Waiting for device'})).toBeVisible()
   await expect(turn.getByText(/Needs your OK|Review on desktop/)).toHaveCount(0)
+  await expect(page.getByRole('button',{name:'View conversation details'}).getByText('Waiting for device')).toBeVisible()
   await claim(true)
   await expect(turn.getByRole('button',{name:'Needs your OK'})).toBeVisible()
+})
+
+test('a second window observes native DSH execution without requesting a second approval',async({page})=>{
+  await prepare(page,false)
+  await page.route(recent,r=>r.fulfill({json:{
+    profile:{id:bot,name:'Atlas',avatar:0,model:'flash',updated:stamp},more:false,routines:[],
+    runs:[{id:'run',status:'approval',created:stamp,updated:stamp,steps:[{name:'desktop_dsh',native:true},{name:'job_output'}],
+      prompt:'Check samples',answer:'',action:{kind:'desktop_tool',text:'Check samples'},artifact:{},tokens:0}],
+  }}))
+  await page.goto('/bot')
+  const turn=page.locator('#bot-turn-run')
+  const status=turn.getByRole('button',{name:'Waiting for device'})
+  await expect(status).toBeVisible()
+  await status.click()
+  await expect(page.getByText(/Needs your OK|Review on desktop/)).toHaveCount(0)
 })
 
 test('Chat wakes a native wait only after an accepted update; delivery is not a permission prompt',async({page})=>{

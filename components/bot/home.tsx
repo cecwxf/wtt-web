@@ -903,9 +903,12 @@ const sharedBots=useSWR<Shared[]>(['shared',request],()=>api('/shared'),{refresh
         (!preferences||preferences==='general')&&!Array.from(drafts.current).some(([key,text])=>key!==id&&text)
     })
   })
-  const automatic=(r:Run)=>(r.id===autoRun||!!r.action.dispatch) && r.action.kind==='desktop_tool'
+  // Native DSH owns the claim even in a second window without the original IPC event.
+  // This only changes presentation. The originating desktop enforces its own rules.
+  const automatic=(r:Run)=>r.action.kind==='desktop_tool' && (r.id===autoRun||!!r.action.dispatch||
+    r.steps.some(step=>step.name==='desktop_dsh'&&step.native))
   // The server's approval phase also covers the short wait for a native claim.
-  const devicePending=(r:Run)=>r.status==='approval'&&automatic(r)&&!ask
+  const devicePending=(r:Run)=>r.status==='approval'&&automatic(r)&&(!ask||r.id!==autoRun)
   const activityLabel=(r:Run)=>devicePending(r)?labels.device_wait:stateLabel(r,labels)
   const accessError=tr('本次任务已中断，请检查执行结果。','This task was interrupted. Check the result.')
   const accessUpdate=useRef({refresh,accessError})
@@ -1667,11 +1670,11 @@ const sharedBots=useSWR<Shared[]>(['shared',request],()=>api('/shared'),{refresh
                 size={28}
                 status={voice.phase !== 'idle' ? voice.phase : last?.status}
                 ambient
-                title={last?stateLabel(last,labels):identity.name}
+                title={last?activityLabel(last):identity.name}
               />
               <span>
                 <b>{identity.name}</b>
-                {live&&<small aria-live="polite">{browserState[last!.id]?.activity || stateLabel(last!,labels)}</small>}
+                {live&&<small aria-live="polite">{browserState[last!.id]?.activity || activityLabel(last!)}</small>}
               </span>
             </button>
           )}
