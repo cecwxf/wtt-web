@@ -209,11 +209,14 @@ function MissionProgress({run,tr}:{run:Run;tr:Tr}){
 function remoteTurn(run:Run){return run.steps.some(s=>s.remote_ssh)}
 function stepLabel(run:Run,key:string,labels:Record<string,string>){
   const names:Record<string,string>={desktop:'ssh',desktop_running:'remote_running',desktop_result:'remote_result',local_agent:'remote_agent',desktop_tool:'remote_shell'}
-  return labels[remoteTurn(run)?names[key]||key:key]||key
+  const device:Record<string,string>={desktop:'device_connected',desktop_running:'device_running',desktop_result:'device_result',local_agent:'device_running',desktop_tool:'device_tool',desktop_dsh:'device_running'}
+  const mapping=remoteTurn(run)?names:run.location?.source?device:undefined
+  return labels[mapping?.[key]||key]||key
 }
 function stateLabel(run: Run, labels: Record<string, string>) {
   if(run.outcome && labels['result_'+run.outcome])return labels['result_'+run.outcome]
   const step = run.steps.at(-1)
+  if(run.location?.source&&run.status==='waiting'&&step?.name==='device_ticket')return labels.device_ticket
   if(remoteTurn(run)&&run.status==='waiting')return labels['remote_'+run.action.remote_state]||labels.remote_running
   if(active(run.status)&&(run.action.crew||run.action.mission)) return labels[run.action.phase==='research'?'mission_research':run.action.phase==='planning'?'team_plan':
     run.action.phase==='replanning'?'team_replan':run.action.phase==='working'?'team_work':run.action.phase==='synthesis'?'team_summary':'team_check']
@@ -224,7 +227,8 @@ function stateLabel(run: Run, labels: Record<string, string>) {
   if(active(run.status) && step?.name.startsWith('browser_'))return labels[step.name]
   if (active(run.status) && step?.name === 'browsing' && step.url)
     return labels.browsing + ' · ' + new URL(step.url).hostname
-  return labels[run.status === 'waiting' ? step?.name || run.status : run.status] || labels[run.status]
+  if(run.status==='waiting'&&step&&labels[step.name])return stepLabel(run,step.name,labels)
+  return labels[run.status]
 }
 
 
@@ -551,6 +555,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const onRosterRecovery=useRef<()=>void>()
   const [receivingTasks,setReceivingTasks]=useState(false)
   const roster = useSWR<Roster>(['bots', chatCache], () => api(''), {
+    ...(receivingTasks?{errorRetryInterval:1500,revalidateOnReconnect:true}:{}),
     refreshInterval: (data) => (data?.bots.some((b) => active(b.status)) ? 5000 : receivingTasks?10000:30000),
     refreshWhenHidden: !!getDesktopBridge()?.standbyBotTask || (prefs.taskAlerts && !!getDesktopBridge()?.notify),
     onSuccess:()=>{
@@ -627,19 +632,35 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     window.addEventListener('wtt-computers',online)
     return ()=>{stopped=true;clearTimeout(timer);window.removeEventListener('online',online);window.removeEventListener('wtt-computers',online)}
   },[token,localUI,api,pet])
-  const pickup=bots.find(b=>reviewDevice&&b.inbox===reviewDevice&&b.status==='waiting'&&b.latest)
+  const inbox=JSON.stringify(bots.filter(b=>reviewDevice&&b.inbox===reviewDevice&&b.status==='waiting'&&b.latest)
+    .map(b=>[b.id,b.latest]))
   const refreshBots=roster.mutate
   useEffect(()=>{
     const bridge=getDesktopBridge()
-    if(!pickup?.latest||!bridge?.receiveBotTask||!token||!standalone)return
-    let disposed=false
-    const accept=()=>void bridge.receiveBotTask!(pickup.id,token,pickup.latest!).then(run=>{
-      if(!disposed&&run)void refreshBots()
-    }).catch(()=>{})
-    accept()
-    const retry=setInterval(accept,8000)
-    return ()=>{disposed=true;clearInterval(retry)}
-  },[pickup?.id,pickup?.latest,refreshBots,standalone,token])
+    if(inbox==='[]'||!receivingTasks||!bridge?.receiveBotTask||!token||!standalone)return
+    const tickets:[string,string][]=JSON.parse(inbox)
+    let disposed=false,busy=false
+    const accept=async()=>{
+      if(disposed||busy||!navigator.onLine)return
+      busy=true
+      try{
+        // The native runtime owns one slot. A stale ticket must not block other Bots.
+        for(const [bot,run] of tickets){
+          if(disposed)return
+          const claimed=await bridge.receiveBotTask!(bot,token,run).catch(()=>undefined)
+          if(claimed){
+            if(!disposed)await refreshBots().catch(()=>{})
+            break
+          }
+        }
+      }finally{busy=false}
+    }
+    const off=bridge.onBotAccess?.(state=>{if(!state.run)void accept()})
+    void accept()
+    const retry=setInterval(accept,4000)
+    window.addEventListener('online',accept)
+    return ()=>{disposed=true;off?.();clearInterval(retry);window.removeEventListener('online',accept)}
+  },[inbox,receivingTasks,refreshBots,standalone,token])
   const computer=useComputer(id,api,localUI,tr,reviewDevice)
   const detected=computer.local
   const available=computer.available
@@ -1038,7 +1059,10 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     r.steps.some(step=>step.name==='desktop_dsh'&&step.native))
   // The server's approval phase also covers the short wait for a native claim.
   const devicePending=(r:Run)=>r.status==='approval'&&automatic(r)&&(!ask||r.id!==autoRun)
-  const activityLabel=(r:Run)=>devicePending(r)?labels.device_wait:stateLabel(r,labels)
+  const activityLabel=(r:Run)=>{
+    const state=devicePending(r)?labels.device_wait:stateLabel(r,labels)
+    return active(r.status)&&r.location?.source&&r.location.host?r.location.host+' · '+state:state
+  }
   useEffect(()=>{
     if(!pet||!chatShown)return
     const frame=requestAnimationFrame(()=>{
@@ -2097,7 +2121,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                         disabled={panel==='live' && active(r.status) && r.steps[0]?.name==='browser_agent'}
                         onClick={() => open('steps', r)}>
                         {(r.status !== 'approval'||devicePending(r)) && <span className={s.pulse} aria-hidden><i/><i/><i/></span>}
-                        {automatic(r)&&!r.action.remote_state
+                        {r.location?.source?activityLabel(r):automatic(r)&&!r.action.remote_state
                           ? r.status==='approval' ? activityLabel(r)
                             : remoteTurn(r)?labels.remote_running:tr('本机执行中','Running locally')
                           : active(r.status) && browserState[r.id]?.activity || stateLabel(r,labels)}
@@ -2236,7 +2260,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                             </button>
                           </div>
                         ) : (
-                          <small>{r.outcome||remoteTurn(r)||devicePending(r)?activityLabel(r):labels[r.steps.at(-1)?.name || r.status]}</small>
+                          <small>{r.outcome||r.location?.source||remoteTurn(r)||devicePending(r)?activityLabel(r):labels[r.steps.at(-1)?.name || r.status]}</small>
                         )}
                       </div>
                     )}

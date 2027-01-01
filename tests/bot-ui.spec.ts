@@ -1385,6 +1385,36 @@ test('Auto shares only the selected personal roster, Local remains default', asy
   expect(body.destinations).toEqual([{bot:other,place:'cloud',agent:'bot'}])
 })
 
+test('account computers skip stale tickets and show the actual executing host',async({page})=>{
+  await prepare(page,false)
+  await page.addInitScript(()=>Object.assign(window,{wttDesktop:{
+    isDesktop:true,platform:'linux',localDsh:true,botDevice:async()=>'receiver',
+    botAdapters:async()=>[],reviewBotTool:async()=>({ok:true}),
+    botReceiver:async()=>({mode:'allow',runtime:{receive:true}}),
+    receiveBotTask:async(_bot:string,_token:string,run:string)=>{
+      const state=document.body.dataset
+      state.pickups=(state.pickups||'')+run+';'
+      if(run==='expired')throw Error('Expired')
+      return run
+    },
+  }}))
+  const profile={id:bot,name:'Atlas',avatar:0,model:'flash',updated:stamp}
+  const row={...profile,status:'waiting',inbox:'receiver'}
+  await page.route('**/bot/devices/register',r=>r.fulfill({json:{ok:true}}))
+  await page.route('**/bot',r=>r.request().resourceType()==='document'?r.fallback():r.fulfill({json:{paid:true,bots:[
+    {...row,latest:'expired'},{...row,id:'second',latest:'next'},{...row,id:'third',latest:'other',inbox:'another-device'},
+  ]}}))
+  await page.route(recent,r=>r.fulfill({json:{profile,more:false,routines:[],runs:[{
+    id:'expired',status:'waiting',created:stamp,updated:stamp,prompt:'Read OS',answer:'',artifact:{},tokens:1,
+    location:{host:'Studio PC',source:'darwin',adapter:'bot'},action:{kind:'desktop_tool',dispatch:{}},
+    steps:[{name:'device_ticket'},{name:'desktop_running'}],
+  }]}}))
+  await page.goto('/bot')
+  await expect(page.locator('body')).toHaveAttribute('data-pickups','expired;next;')
+  await expect(page.getByRole('button',{name:'Studio PC · Running',exact:true})).toBeVisible()
+  await expect(page.getByText('Running locally',{exact:true})).toHaveCount(0)
+})
+
 test('account computers preserve the native sender and pin a remote destination',async({page})=>{
   await page.setViewportSize({width:820,height:700})
   await prepare(page,true,'62180507-270e-4055-a19b-a33993d0628a')
