@@ -1301,6 +1301,62 @@ test('standalone task history labels the execution computer, not its legacy role
   await expect(page.locator('body')).not.toContainText(/研发|agent-hidden/)
 })
 
+test('native model and think level follow the selected computer and disable unavailable agents',async({page},info)=>{
+  await page.setViewportSize({width:820,height:700})
+  await prepare(page,true,'62180507-270e-4055-a19b-a33993d0628a')
+  await page.addInitScript(()=>{
+    Object.assign(window,{wttBotWindow:{
+      botDevice:async()=>'desktop',botAdapters:async()=>['codex','claude','pi','dsh','opencode','agy'],
+      botRemote:async()=>({id:'test-ssh',username:'dev',host:'test',port:22,adapters:['codex']}),
+      botModels:async(_:string,remote:string,agents:string[],refresh:boolean)=>({
+        codex:remote?{current:'remote',models:[{id:'remote',label:'Remote model',efforts:[]}]}:
+          {models:[{id:'fast',label:'Fast',efforts:[]},...refresh?[]:[{id:'pro',label:'Pro',efforts:['low','high'],preferred:'low'}]]},
+        claude:{reason:'login',models:[]},pi:{reason:'empty',models:[]},
+      }),nativeCli:true,sendBotFull:async()=>{},localDsh:true,platform:'linux',
+    }})
+  })
+  await page.route('**/cloud-adapters',route=>route.fulfill({json:{adapters:['codex']}}))
+  await page.route('**/cloud-models',route=>route.fulfill({json:{codex:{current:'cloud',models:[{id:'cloud',label:'Cloud model',efforts:[]}]}}}))
+  await page.goto('/bot')
+  const open=page.getByRole('button',{name:/^Run with:/})
+  const menu=page.getByRole('group',{name:/Run with:/})
+  const click=(name:string)=>menu.getByRole('button',{name,exact:true}).click()
+  const model=menu.getByLabel('Model',{exact:true})
+  const effort=menu.getByLabel('Think level')
+  const ticket=page.locator('footer select[data-local-adapter]')
+  await open.click()
+  await expect(menu.getByRole('button',{name:/Claude Code.*Sign in required/})).toBeDisabled()
+  await expect(menu.getByRole('button',{name:/Pi.*No models/})).toBeDisabled()
+  await click('Codex')
+  await model.selectOption('pro')
+  await expect(effort).toHaveValue('low')
+  await effort.selectOption('high')
+  await expect(ticket).toHaveAttribute('data-model','pro')
+  await expect(ticket).toHaveAttribute('data-effort','high')
+  await page.setViewportSize({width:380,height:560})
+  await expect(effort).toBeInViewport()
+  await page.screenshot({path:info.outputPath('model.png')})
+  await page.setViewportSize({width:820,height:700})
+  await click('Remote')
+  await click('Codex')
+  await expect(ticket).toHaveAttribute('data-model','remote')
+  await expect(ticket).toHaveAttribute('data-effort','')
+  await expect(effort).toHaveCount(0)
+  await click('Cloud')
+  await click('Codex')
+  await expect(model).toHaveValue('cloud')
+  await click('Local')
+  await expect(effort).toHaveValue('high')
+  await page.reload()
+  await open.click()
+  await expect(effort).toHaveValue('high')
+  await click('Check again')
+  await expect(model).toHaveValue('')
+  await expect(ticket).toHaveAttribute('data-model','')
+  await model.selectOption('fast')
+  await expect(ticket).toHaveAttribute('data-effort','')
+})
+
 test('standalone composer separates destinations, agents and one-shot tools',async({page},info)=>{
   await page.setViewportSize({width:820,height:700})
   await prepare(page,true,'62180507-270e-4055-a19b-a33993d0628a')

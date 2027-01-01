@@ -750,8 +750,10 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const sandbox=configured&&computer.place==='cloud'
   const cli=configured&&computer.agent!=='bot'?computer.agent:undefined
   const nativeCli=!!cli&&!sandbox&&!!getBotBridge()?.nativeCli
-  const [cliModel,setCliModel]=useState('')
+  const [legacyModel,setCliModel]=useState('')
   useEffect(()=>setCliModel(''),[id,cli,computer.place,computer.remote?.id])
+  const cliModel=computer.catalogued?computer.model?.id||'':legacyModel
+  const cliEffort=computer.effort
   const executor=computer.missing?computer.names[computer.place]+' · '+tr('请重新选择','Select again'):destination(computer,tr)
   function selectMode(next:string){
     setMode(next)
@@ -772,7 +774,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const events:(VoiceCall|Run)[]=calls.length?[...runs,...calls].sort((a,b)=>
     Date.parse('ended' in a?a.ended:a.created)-Date.parse('ended' in b?b.ended:b.created)):runs
   const last = runs.at(-1)
-  const modelOverride=nativeCli&&cli==='codex'&&(!!cliModel||last?.status==='failed'&&last.answer==='cli_model'&&
+  const modelOverride=!computer.catalogued&&nativeCli&&cli==='codex'&&(!!cliModel||last?.status==='failed'&&last.answer==='cli_model'&&
     remoteTurn(last)===ssh&&last.steps.some(step=>step.name==='local_agent'&&step.adapter==='codex'))
   const resumed=new Set<string>()
   runs.forEach((r,i)=>{
@@ -1460,7 +1462,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     }
     if(ssh&&!computer.remote)return warn(tr('请先配置 SSH 连接','Configure SSH first'))
     if(ssh&&computer.connection&&computer.connection!=='online')return warn(computer.connectionText!)
-    if(cli&&!available.includes(cli))return warn(tr('请重新检测执行器','Check the selected agent again'))
+    if(cli&&(!computer.ready||!available.includes(cli)))return warn(tr('请重新检测执行器','Check the selected agent again'))
     if((ssh||sandbox||cli)&&(/^[\/@]/.test(draft.trimStart())||controlling||quote))
       return warn(tr('请在所选电脑上发送独立任务，不带命令前缀或引用。','Send a standalone task without a prefix or quote.'))
     if(nativeCli&&refs.length)return warn(tr('请单独发送纯文本任务。','Send a plain text task without attachments.'))
@@ -1508,7 +1510,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     if(launch?.bot===id) return
     // Keep the same receipt for a manual retry after both network attempts failed.
     // Attachments and dynamically selected peers may change during submission.
-    const key=JSON.stringify([id,draft,execution,computer.place,ssh&&computer.remote?.id,cli,agentModel,cliModel,
+    const key=JSON.stringify([id,draft,execution,computer.place,ssh&&computer.remote?.id,cli,agentModel,cliModel,cliEffort,
       members,group,notify,monitor,quote?.id,quote?.side,goal])
     const prior=pendingSend.current
     const comparable=!refs.length&&!match&&!dispatch.on&&!pool.on
@@ -1571,7 +1573,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
       }else if(execution==='team'&&dispatch.on){
         runId=await dispatch.send(draft,body.request_id)
       }else if(sandbox&&cli){
-        await api(root+'/cloud-agent','POST',{adapter:cli,prompt:draft,request_id:body.request_id})
+        await api(root+'/cloud-agent','POST',{adapter:cli,...(computer.catalogued?{model:cliModel,effort:cliEffort}:{}),prompt:draft,request_id:body.request_id})
       }else if(!appTurn && (!ask || bridge?.localDsh) && desktop && bridge?.sendBotFull && !draft.trimStart().startsWith('/')){
         runId=await bridge.sendBotFull(id,token,body,pendingPictures?uploads.sendPictures:undefined)
       }else{
@@ -2492,7 +2494,8 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                 {!goal && localUI && <>
                   {/* The native preload checks the selected adapter and SSH destination on every trusted send. */}
                   {(ssh||cli&&!sandbox)&&<select hidden aria-hidden="true" value={cli||'auto'} disabled
-                    data-local-adapter={cli} data-remote-id={ssh?computer.remote?.id:undefined}>
+                    data-local-adapter={cli} data-model={cli?cliModel:undefined} data-effort={cli?cliEffort:undefined}
+                    data-remote-id={ssh?computer.remote?.id:undefined}>
                     <option value={cli||'auto'}>{executor}</option>
                   </select>}
                   {mode!=='auto'?<button type="button" className={s.mode} onClick={()=>selectMode('auto')}
@@ -2561,7 +2564,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                 {(!steering || !!draftText.trim()) && (
                   <button
                     className={s.send}
-                    disabled={voice.active || !hasMessage || busy || !b || reading || pool.missing || (!steering&&((execution==='team'&&(!members.length||dispatch.missing)) || (goal && (!group || !!attachment))))}
+                    disabled={voice.active || !hasMessage || busy || !b || reading || pool.missing || (!steering&&((!!cli&&(!computer.ready||computer.missing)) || (execution==='team'&&(!members.length||dispatch.missing)) || (goal && (!group || !!attachment))))}
                     data-bot-send aria-label={steering?tr('补充当前任务','Update current task'):tr('发送', 'Send')}
                     title={steering?reviewingResult?tr('结果返回后由 Bot 处理','Bot will apply this to the result'):tr('补充当前任务','Update current task'):undefined}
                     onClick={() => void send()}

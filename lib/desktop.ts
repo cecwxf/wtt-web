@@ -198,6 +198,8 @@ export interface DesktopRuntimeState {
     readiness?: 'unverified' | 'verified' | 'authentication_required' | 'configuration_required' | 'execution_failed' }>;
 }
 
+export type CliModel={id:string;label:string;efforts:string[];preferred?:string}
+export type CliCatalog=Record<string,{models:CliModel[];current?:string;reason?:string}>
 export type NativeControl={pid:number;id:number;name:string;kind:string;label:string;checked?:boolean;value:string}
 export type BotDeviceSettings = {version:string;tray:boolean;login?:boolean;acceleration:boolean;restart:boolean;shortcut:string;companion?:boolean;point?:boolean;pointKey?:string;updates?:boolean;pending?:string;awayUpdates?:boolean;updateState?:'checking'|'downloading'|'failed'|'blocked'|'current'|'rollback'|'invalid'|'ready'}
 export type CompanionBridge = {
@@ -243,6 +245,7 @@ export interface WttDesktopBridge {
     entries:{name:string;command:string;args:string[];enabled:boolean}[];legacy:string[];file?:string;tools?:string[]
   }>
   botAdapters?:()=>Promise<string[]>
+  botModels?:(bot:string,remote:string,agents:string[],refresh:boolean)=>Promise<CliCatalog>
   botRemote?:(bot:string,op:'setup'|'detect'|'status'|'probe')=>Promise<{id:string;host:string;username:string;port:number;adapters?:string[];monitor?:boolean;state?:'online'|'offline'|'authorization'|'runtime'}|null>
   recoverBotTask?:(bot:string,token:string,run:string)=>Promise<string|undefined>
   standbyBotTask?:(bot:string,token:string,run:string,peers:string[])=>Promise<void>
@@ -347,7 +350,7 @@ declare global {
     wttDesktop?: WttDesktopBridge;
     wttBotWindow?: {open:(id:string)=>Promise<void>; selectBot?:(id:string)=>Promise<void>;companion?:CompanionBridge} &
       Partial<Pick<WttDesktopBridge,'renewBotSession'|'onBotSession'|'botVault'|'botUpdate'|'botReady'|'onBotUpdate'|'botRegion'|'botRegions'|'botPreferences'|'botRules'|'onBotPreferences'|'openBotWindow'|'synthesizeSpeech'|'botDevice'|'sshCommands'|'localDsh'|'waitForDesktop'|'revokeBotAccess'|
-        'nativeCli'|'botAdapters'|'botMcp'|'botRemote'|'sendBotFull'|'sendBotDispatch'|'primaryDispatch'|'roomAutoDispatch'|'recoverBotTask'|'onBotAccess'|'stopBotTool'|'wakeBotJob'|'reviewBotTool'|'liveBrowser'|'platform'|
+        'nativeCli'|'botModels'|'botAdapters'|'botMcp'|'botRemote'|'sendBotFull'|'sendBotDispatch'|'primaryDispatch'|'roomAutoDispatch'|'recoverBotTask'|'onBotAccess'|'stopBotTool'|'wakeBotJob'|'reviewBotTool'|'liveBrowser'|'platform'|
         'dynamicTools'|'desktopReview'|'unifiedDsh'|'computer'|'resident'|'computerLoop'|'localVision'|'sceneVision'|'deepSeekVision'|'visualGestures'|'canvasBoard'|'diagramEditor'|'goalPlanner'|'visualWorkspace'>>
   }
 }

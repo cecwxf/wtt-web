@@ -1,7 +1,7 @@
-import {useEffect,useRef,useState} from 'react'
+import {Fragment,useEffect,useRef,useState} from 'react'
 import {Check,Cloud,Laptop,Server,RotateCw,Sparkles,Terminal} from 'lucide-react'
 import useSWR from 'swr'
-import {getBotBridge} from '@/lib/desktop'
+import {getBotBridge,type CliCatalog} from '@/lib/desktop'
 import type { Tr,Api,Agent as LinkedComputer } from './model'
 import s from './adapters.module.css'
 
@@ -31,12 +31,13 @@ export function executionOptions(items: LinkedComputer[], tr: Tr): [string,strin
 const places=['local','auto','cloud','remote'] as const
 type Place=typeof places[number]
 type Agent=Adapter|'bot'
-type Selection={place:Place;agents:Record<Exclude<Place,'auto'>,Agent>}
+type Selection={place:Place;agents:Record<Exclude<Place,'auto'>,Agent>;choices?:Record<string,{model:string;effort:string}>}
 export function read(key:string):Selection{
   const def:Selection={place:'local',agents:{local:'bot',cloud:'bot',remote:'bot'}}
   try{
     const val=JSON.parse(localStorage.getItem(key)||'null')
     if(places.includes(val?.place))def.place=val.place
+    if(val?.choices&&typeof val.choices==='object')def.choices=val.choices
     for(const p of places)if(p!=='auto'&&isAdapter(val?.agents?.[p]))def.agents[p]=val.agents[p]
   }catch{}
   return def
@@ -77,9 +78,9 @@ export function useComputer(id:string,api:Api,enabled:boolean,tr:Tr){
   const [link,setLink]=useState<{id:string;state:LinkState}>()
   const retry=useRef<()=>void>(()=>{})
   const rediscover=other.mutate
-  const ready=!!(other.data||other.error)
+  const connected=!!(other.data||other.error)
   useEffect(()=>{
-    if(!remote?.monitor||!ready)return
+    if(!remote?.monitor||!connected)return
     const key=remote.id
     let disposed=false,running=false,misses=0
     let timer:ReturnType<typeof setTimeout>
@@ -124,7 +125,7 @@ export function useComputer(id:string,api:Api,enabled:boolean,tr:Tr){
       window.removeEventListener('online',resume)
       window.removeEventListener('offline',resume)
     }
-  },[id,remote?.id,remote?.monitor,ready,rediscover])
+  },[id,remote?.id,remote?.monitor,connected,rediscover])
   const connection:LinkState|undefined=remote?.monitor?(link?.id===remote.id?link.state:'checking'):undefined
   const connectionText=connection&&({
     online:tr('远端已连接','Remote connected'),checking:tr('正在检查连接','Checking connection'),
@@ -132,15 +133,44 @@ export function useComputer(id:string,api:Api,enabled:boolean,tr:Tr){
     authorization:tr('请检查 SSH 密钥和主机指纹','Check SSH key and host identity'),
   })[connection]
   const detected=place==='local'||place==='auto'?local:other
-  const available=detected.error?[]:detected.data||[]
+  const installed=detected.error?[]:detected.data||[]
+  const [inspect,setInspect]=useState(false)
+  const catalogued=!!bridge?.botModels&&place!=='auto'
+  const target=place==='remote'?remote?.id||'':place
+  const choiceKey=target+':'+agent
+  const show=inspect||agent!=='bot'
+  const discover=(refresh=false)=>place==='cloud'?api<CliCatalog>('/'+id+'/cloud-models'):
+    bridge!.botModels!(id,remote?.id||'',installed,refresh)
+  const models=useSWR(enabled&&id&&catalogued&&show&&installed.length&&target?
+    ['bot-models',api,id,target,installed]:null,()=>discover(),{...options,dedupingInterval:60000})
+  const catalog:CliCatalog=(!models.error&&models.data)||{}
+  function reason(a:Agent){
+    if(a==='bot'||!catalogued||catalog[a]?.models.length)return ''
+    if(models.isLoading||!models.data&&!models.error)return tr('检测中…','Checking…')
+    if(catalog[a]?.reason==='login')return tr('未登录','Sign in required')
+    if(catalog[a]?.reason==='empty')return tr('无可用模型','No models')
+    return tr('检测失败','Check failed')
+  }
+  const available=installed.filter(a=>!catalogued||!!catalog[a]?.models.length)
   const missing=agent!=='bot'&&!available.includes(agent)
+  const entry=agent==='bot'?undefined:catalog[agent]
+  const saved=config.choices?.[choiceKey]
+  const model=entry?.models.find(m=>m.id===(saved?.model||entry.current))
+  const effort=model?.efforts.length?saved?.effort||model.preferred||'':''
+  const ready=!catalogued||agent==='bot'||!!model&&(!effort||model.efforts.includes(effort))
+  const selectModel=(model:string,effort='')=>save({...config,choices:{...config.choices,[choiceKey]:{model,effort}}})
   const names={local:tr('本机','Local'),auto:tr('自动','Auto'),cloud:tr('云端','Cloud'),remote:tr('远端','Remote')}
-  return {place,agent,available,remote,local,names,missing,connection,connectionText,sshReady:!!bridge?.botRemote,
-    busy:detected.isValidating||ssh.isValidating,opening,setupError,
+  return {place,agent,available,installed,remote,local,names,missing,connection,connectionText,sshReady:!!bridge?.botRemote,
+    catalogued,entry,model,effort,ready,reason,selectModel,setInspect,
+    busy:detected.isValidating||ssh.isValidating||models.isValidating,opening,setupError,
     failed:!!(detected.error||ssh.error||setupError),
     choose:(place:Place)=>{error(false);save({...config,place})},
     select:(a:Agent)=>save({...config,agents:{...config.agents,[place]:a}}),
-    refresh:async()=>{error(false);try{if(place==='remote')await ssh.mutate();await detected.mutate()}catch{error(true)}finally{if(place==='remote')retry.current()}},
+    refresh:async()=>{error(false);try{
+      if(place==='remote'&&(await ssh.mutate())?.id!==remote?.id)return
+      const next=await detected.mutate()
+      if(catalogued&&next?.length&&next.join()===installed.join())await models.mutate(discover(true),{revalidate:false})
+    }catch{error(true)}finally{if(place==='remote')retry.current()}},
     setup:async()=>{
       if(opening)return
       setOpening(true)
@@ -165,6 +195,29 @@ export function AdapterOptions({available,files=false}:{available:string[];files
 }
 export function ExecutionSettings({tr,c,change,pick,files=false}:{tr:Tr;c:ReturnType<typeof useComputer>;change:()=>void;pick?:()=>void;files?:boolean}){
   const refresh=tr('重新检测','Check again')
+  const {setInspect}=c
+  const selection=useRef<HTMLDivElement>(null)
+  useEffect(()=>{
+    if(pick)selection.current?.scrollIntoView({block:'nearest'})
+  },[c.agent,c.place,c.model?.id,c.entry])
+  const controls=c.entry&&c.entry.models.length>0&&<div className={s.options} ref={selection}>
+      <label>{tr('模型','Model')}
+        <select value={c.model?.id||''} aria-label={tr('模型','Model')} title={c.model?.label}
+          onChange={e=>c.selectModel(e.target.value)}>
+          {!c.model&&<option disabled value="">{tr('选择模型','Select model')}</option>}
+          {c.entry.models.map(m=><option key={m.id} value={m.id}>{m.label}{c.entry!.models.some(o=>o!==m&&o.label===m.label)?' · '+m.id:''}</option>)}
+        </select>
+      </label>
+      {c.model&&c.model.efforts.length>0&&<label>{tr('思考强度','Think level')}
+        <select aria-label={tr('思考强度','Think level')} value={c.ready?c.effort:''}
+          onChange={e=>c.selectModel(c.model!.id,e.target.value)}>
+          {!c.model.preferred&&<option value="">{tr('默认','Default')}</option>}
+          {!c.ready&&<option disabled value="">{tr('请重新选择','Select again')}</option>}
+          {c.model.efforts.map(v=><option key={v} value={v}>{v}</option>)}
+        </select>
+      </label>}
+    </div>
+  useEffect(()=>{setInspect(true);return ()=>setInspect(false)},[setInspect])
   return <div className={s.settings}>
     <div className={s.tabs}>{places.map((p,i)=>{
       const Icon=[Laptop,Sparkles,Cloud,Server][i]
@@ -179,23 +232,26 @@ export function ExecutionSettings({tr,c,change,pick,files=false}:{tr:Tr;c:Return
       <div>{tr('执行器','Run with')}
         <button type="button" disabled={c.busy} aria-label={refresh} title={refresh} onClick={()=>void c.refresh()}><RotateCw size={14}/></button>
       </div>
-      {(['bot',...adapterKeys.filter(k=>c.available.includes(k))] as Agent[]).map(k=>
-        <button key={k} type="button" aria-pressed={c.agent===k} disabled={files&&k!=='bot'}
-          onClick={()=>{c.select(k);change();pick()}}>
+      {(['bot',...adapterKeys.filter(k=>c.installed.includes(k))] as Agent[]).map(k=>
+        <Fragment key={k}><button type="button" aria-pressed={c.agent===k} disabled={!!c.reason(k)||files&&k!=='bot'}
+          onClick={()=>{c.select(k);change();if(!c.catalogued||k==='bot')pick()}}>
           {k==='bot'?<Sparkles size={15}/>:<Terminal size={15}/>}
           {k==='bot'?'WTT Bot':adapters[k]}
+          {c.reason(k)&&<small>{c.reason(k)}</small>}
           {c.agent===k&&<Check size={15}/>}
-        </button>)}
+        </button>{c.agent===k&&controls}</Fragment>)}
     </div>:<div className={s.row}>
       <label>{tr('执行器','Run with')}
         <select value={c.missing?'':c.agent} onChange={e=>{c.select(e.target.value as Agent);change()}}>
           {c.missing&&<option disabled value="">{c.busy?tr('检测中…','Checking…'):tr('请重新选择','Select again')}</option>}
           <option value="bot">WTT Bot</option>
-          <AdapterOptions available={c.available}/>
+          {adapterKeys.filter(k=>c.installed.includes(k)).map(k=>
+            <option key={k} value={k} disabled={!!c.reason(k)}>{adapters[k]}{c.reason(k)&&' · '+c.reason(k)}</option>)}
         </select>
       </label>
       <button type="button" disabled={c.busy} title={refresh} onClick={()=>void c.refresh()}><RotateCw size={15}/></button>
     </div>}
+    {!pick&&controls}
     {c.connection&&c.connection!=='online'?<small role="status">{c.connectionText}</small>:c.failed&&<small role="status">{c.place==='cloud'?tr('未能检测，请确认云端电脑已唤醒。','Check that your cloud computer is awake.'):tr('连接失败，请重新检测。','Connection failed. Check again.')}</small>}
   </div>
 }
