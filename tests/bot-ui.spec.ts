@@ -1824,6 +1824,49 @@ test('manual retry after two gateway failures preserves the task key until confi
   expect(sent[3]).not.toBe(sent[0])
 })
 
+test('native receipt unlocks typing before history and avoids duplicate launch reads',async({page})=>{
+  await prepare(page,false)
+  let release!:()=>void
+  const pending=new Promise<void>(done=>{release=done})
+  let reads=0
+  await page.addInitScript(()=>{
+    const listeners=new Set<(state:unknown)=>void>()
+    Object.assign(window,{wttBotWindow:{
+      botDevice:async()=>'desktop',botAdapters:async()=>[],platform:'win32',localDsh:true,
+      onBotAccess:(cb:(state:unknown)=>void)=>{listeners.add(cb);return ()=>listeners.delete(cb)},
+      sendBotFull:async(bot:string)=>{
+        listeners.forEach(cb=>cb({bot,run:'received',allowed:true}))
+        return 'received'
+      },
+    }})
+  })
+  await page.route(recent,async route=>{
+    if(!reads++)return route.fallback()
+    await pending
+    return route.fulfill({json:{profile:{id:bot,name:'Atlas',avatar:0,updated:stamp},more:false,routines:[],
+      runs:[{id:'received',status:'done',created:stamp,updated:stamp,prompt:'Check receipt',answer:'Complete',
+        steps:[],action:{},artifact:{},tokens:0}]}})
+  })
+  await page.goto('/bot')
+  const input=page.locator('[data-bot-input]')
+  await input.fill('Check receipt')
+  const start=Date.now()
+  await page.locator('[data-bot-send]').click()
+  try{
+    await expect(page.locator('article[data-state=accepted]')).toBeVisible({timeout:1500})
+    await expect(input).toBeEnabled()
+    console.log('IPC receipt to editable (including click and Playwright):',Date.now()-start,'ms')
+    await input.fill('Next question')
+    await expect(page.locator('[data-bot-send]')).toBeDisabled()
+    await expect.poll(()=>reads).toBe(2)
+  }finally{release()}
+  await expect(page.getByText('Complete',{exact:true})).toBeVisible()
+  await expect(page.locator('article[data-state=accepted]')).toHaveCount(0)
+  await expect(input).toHaveValue('Next question')
+  await expect(page.locator('[data-bot-send]')).toBeEnabled()
+  expect(reads).toBe(2)
+})
+
 test('outgoing message appears before the response and failed send restores the draft',async({page})=>{
   await prepare(page,false)
   let release!:()=>void

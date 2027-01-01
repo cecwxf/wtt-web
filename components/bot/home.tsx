@@ -466,7 +466,8 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const [error, warn] = useState('')
   const [dismissedProblem,dismissProblem] = useState<unknown>()
   const [busy, lock] = useState(false)
-  const [sending,setSending]=useState<{bot:string;request:string;prompt:string;files:Reference[]}>()
+  const [sending,setSending]=useState<{bot:string;request:string;prompt:string;files:Reference[];receipt?:string}>()
+  const submittingNative=useRef('')
   const [reconnect,setReconnect]=useState<string>()
   const [reviewId,reviewing]=useState('')
   const [access,setAccess]=useState<{bot:string;run:string}>()
@@ -822,6 +823,11 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const events:(VoiceCall|Run)[]=calls.length?[...runs,...calls].sort((a,b)=>
     Date.parse('ended' in a?a.ended:a.created)-Date.parse('ended' in b?b.ended:b.created)):runs
   const last = runs.at(-1)
+  const awaitingHistory=!!sending?.receipt&&sending.bot===id&&
+    !runs.some(r=>r.id===sending.receipt||r.request_id===sending.request)
+  useEffect(()=>{
+    if(sending?.receipt&&!awaitingHistory)setSending(undefined)
+  },[awaitingHistory,sending])
   const modelOverride=!computer.catalogued&&nativeCli&&cli==='codex'&&(!!cliModel||last?.status==='failed'&&last.answer==='cli_model'&&
     remoteTurn(last)===ssh&&last.steps.some(step=>step.name==='local_agent'&&step.adapter==='codex'))
   const resumed=new Set<string>()
@@ -1121,7 +1127,10 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
       if(state.ask)setAsk(true)
       if(state.recovering)warn(tr('连接中断，正在检查任务断点。','Connection lost. Checking the last checkpoint.'))
       if(state.error)warn(accessUpdate.current.accessError)
-      void accessUpdate.current.refresh().catch(()=>{})
+      // launch() publishes before the IPC receipt. The sender already refreshes
+      // this turn; a second mutate would invalidate the first history read.
+      if(!state.run||submittingNative.current!==id)
+        void accessUpdate.current.refresh().catch(()=>{})
     })
     return ()=>{
       off()
@@ -1431,13 +1440,14 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     params.delete('bot_template')
     router.replace(location.pathname + (params.size ? '?' + params : ''))
   }
-  async function act(fn: () => Promise<void>) {
+  async function act(fn: () => Promise<void>,background=false) {
     if (busy) return
     warn('')
     lock(true)
     try {
       await fn()
-      await refresh()
+      if(background)void refresh().catch(fail)
+      else await refresh()
     } catch (e) {
       fail(e)
     } finally {
@@ -1484,7 +1494,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     ['auto','direct','sandbox'].includes(execution)
   const hasMessage=!!draftText.trim()||referenceOnly
   async function send(queueHere=false) {
-    if(!hasMessage||reading||busy||!b||voice.active)return
+    if(!hasMessage||reading||busy||awaitingHistory||!b||voice.active)return
     if(queueHere&&!canQueueHere)return
     reveal()
     aim(false)
@@ -1575,6 +1585,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     latest()
     const prompt=referenceOnly?tr('请概括所附内容。','Summarize the attached content.'):draft
     setSending({bot:id,request:requestId,prompt,files:refs})
+    let accepted=false
     await act(async () => {
       const bridge=getBotBridge()
       const local=!appTurn&&(!quote || (quote.side==='prompt'?bridge?.selectBot:bridge?.openBotWindow))&&!goal&&['auto','direct'].includes(execution)
@@ -1638,21 +1649,26 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
       }else if(execution==='team'&&dispatch.on){
         runId=await dispatch.send(draft,body.request_id)
       }else if(!appTurn && (!ask || bridge?.localDsh) && desktop && bridge?.sendBotFull && !draft.trimStart().startsWith('/')){
-        runId=await bridge.sendBotFull(id,token,body,pendingPictures?uploads.sendPictures:undefined)
+        submittingNative.current=id
+        try{
+          runId=await bridge.sendBotFull(id,token,body,pendingPictures?uploads.sendPictures:undefined)
+        }finally{submittingNative.current=''}
       }else{
         if(pendingPictures){
           const ready=await readyPictures()
           body.attachment=ready[0]
           body.files=ready.slice(1)
         }
-        await api(root + '/send','POST',body)
+        const result=await api<Run>(root + '/send','POST',body)
+        if(result.status)runId=result.id
       }
       pendingSend.current=undefined
       drafts.current.delete(id)
       if(currentChat.current!==id)return
       if(runId){
         setCardTurn({id:runId,after:0})
-        setSending(prev=>prev?.request===requestId?{...prev,request:runId!}:prev)
+        accepted=true
+        setSending(prev=>prev?.request===requestId?{...prev,receipt:runId}:prev)
       }
       clearQuote()
       if(localUI&&currentChat.current===id)setMode('auto')
@@ -1662,8 +1678,8 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
       setNotify('');setMonitor('0:1')
       setRefs([])
       pin.current = true
-    })
-    setSending(undefined)
+    },true)
+    if(!accepted)setSending(undefined)
     composer.current?.focus()
   }
   const [cardTurn,setCardTurn]=useState<{id?:string;request?:string;after:number}>()
@@ -2297,11 +2313,12 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                 </div>
               </article>
             ))}
-          {sending&&sending.bot===id&&!runs.some(r=>r.request_id===sending.request||r.id===sending.request)&&
-            <article data-state="sending" aria-busy="true">
+          {sending&&sending.bot===id&&!runs.some(r=>r.request_id===sending.request||r.id===sending.receipt)&&
+            <article data-state={sending.receipt?'accepted':'sending'} aria-busy="true">
               <div className={s.question}>{sending.files.map(f=>f.context?
                 <WindowCard key={f.name} item={f.context} icon={f.icon} tr={tr}/>:<small key={f.name}>{f.name}</small>)}
-                {displayPrompt(sending.prompt)}<small role="status">{otherDesktop?tr('等待另一台电脑完成…','Waiting for the other computer…'):tr('发送中…','Sending…')}</small>
+                {displayPrompt(sending.prompt)}<small role="status">{sending.receipt?tr('已接收','Accepted'):
+                  otherDesktop?tr('等待另一台电脑完成…','Waiting for the other computer…'):tr('发送中…','Sending…')}</small>
               </div>
             </article>}
           {!live&&id===primary&&proactive&&!!followUps.length&&<details className={s.reminders}>
@@ -2478,7 +2495,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                   maxLength={execution==='cloud'?1207:undefined}
                   placeholder={pointHint?tr('悬停在任意内容上，点击即可选择','Hover over anything, click to select'):bar?tr('问点什么…','Ask anything…'):steering&&redirect?tr('补充要求，在原会话继续…','Redirect in this session…'):steering&&last?.action.interactive?tr('补充表单要求，先预览…','Preview form edits…'):steering&&reviewingResult?tr('补充要求，Bot 将在结果返回后处理…','Update how Bot handles the result…'):
                     controlling||steering?tr('补充当前任务…','Update current task…'):execution==='cloud'?tr('只读公开网页 · https://','Public pages only · https://'):b ? tr('发消息给 ', 'Message ') + b.name : tr('发消息给 WTT Bot','Message WTT Bot')}
-                  value={sending&&sending.bot===id?'':draftText}
+                  value={sending&&sending.bot===id&&!sending.receipt?'':draftText}
                   readOnly={voice.dictating}
                   disabled={!canType}
                   onChange={(e) => {write(prefix+e.target.value)}}
@@ -2629,7 +2646,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                 {(!steering || !!draftText.trim()) && (
                   <button
                     className={s.send}
-                    disabled={voice.active || !hasMessage || busy || !b || reading || pool.missing || (!steering&&((!!cli&&(!computer.ready||computer.missing)) || (execution==='team'&&(!members.length||dispatch.missing)) || (goal && (!group || !!attachment))))}
+                    disabled={voice.active || !hasMessage || busy || awaitingHistory || !b || reading || pool.missing || (!steering&&((!!cli&&(!computer.ready||computer.missing)) || (execution==='team'&&(!members.length||dispatch.missing)) || (goal && (!group || !!attachment))))}
                     data-bot-send aria-label={steering?tr('补充当前任务','Update current task'):tr('发送', 'Send')}
                     title={steering?reviewingResult?tr('结果返回后由 Bot 处理','Bot will apply this to the result'):tr('补充当前任务','Update current task'):undefined}
                     onClick={() => void send()}
