@@ -35,6 +35,20 @@ async function prepare(page: Page, dark: boolean, extraBot?: string) {
   })
 }
 
+test('the assistant reply stands alone; prior activity is still accessible',async({page})=>{
+  await prepare(page,false)
+  await page.route(recent,route=>route.fulfill({json:{
+    profile:{id:bot,name:'Atlas',avatar:0,model:'flash',updated:stamp},more:false,routines:[],
+    runs:[{id:'one',status:'done',outcome:'review',prompt:'What changed?',answer:'Saved the document. Preview was unavailable.',
+      steps:[{name:'desktop_result',outcome:'ok'},{name:'needs_review'}],created:stamp,updated:stamp,action:{},artifact:{},tokens:12}]
+  }}))
+  await page.goto('/bot')
+  await expect(page.getByText('Saved the document. Preview was unavailable.')).toBeVisible()
+  await expect(page.getByText('Check result',{exact:true})).toHaveCount(0)
+  await page.getByTitle('View activity',{exact:true}).first().click()
+  await expect(page.getByText(/Check result · 12 tokens/)).toBeVisible()
+})
+
 for(const [platform,dark] of [['darwin',false],['win32',true],['linux',false]] as const)
 test('companion keeps drafts and sends both picks to the chosen Bot: '+platform,async({page})=>{
   const second='55df4751-0588-40cc-bd8f-5482bfae3620'
