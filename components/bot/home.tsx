@@ -790,7 +790,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     return ()=>clearTimeout(timer)
   },[candidates,warm,standalone,room,live,b])
   const steering=(live||last?.status==='sleeping'&&!!last.action.cloud)&&!controlling
-  const otherDesktop=!!(live&&last?.status!=='approval'&&reviewDevice&&getBotBridge()?.waitForDesktop&&
+  const otherDesktop=!!(live&&(last?.status!=='approval'||last.action.kind==='desktop_tool')&&reviewDevice&&getBotBridge()?.waitForDesktop&&
     last?.steps.some(s=>s.name==='desktop_dsh'&&s.device&&s.device!==reviewDevice))
   const canQueueHere=otherDesktop&&!controlling&&configured&&!ssh&&!cli&&!sandbox&&!goal&&!quote&&
     !refs.length&&!draft.trimStart().startsWith('/')&&!notify
