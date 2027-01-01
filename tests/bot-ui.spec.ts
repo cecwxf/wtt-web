@@ -1658,6 +1658,24 @@ test('Chat opens the OAuth provider selected by the model',async({page})=>{
   await expect(page.getByRole('dialog',{name:'Connect apps'}).getByText('Canva').first()).toBeVisible()
 })
 
+test('cloud settings are passive until the first cloud task',async({page})=>{
+  await prepare(page,false)
+  await page.setViewportSize({width:1100,height:740})
+  let pending=false
+  await page.route('**/bot/*/cloud-computer',route=>{
+    expect(route.request().method()).toBe('GET')
+    return route.fulfill({json:{host:null,status:pending?'starting':'on_demand',workspace:{}}})
+  })
+  await page.goto('/bot')
+  await page.getByRole('button',{name:'Settings',exact:true}).click()
+  const dialog=page.getByRole('dialog',{name:'WTT Bot settings'})
+  await dialog.getByRole('button',{name:'Computer',exact:true}).click()
+  await expect(dialog.getByText('Created on first cloud task')).toBeVisible()
+  pending=true
+  await dialog.getByText('Host status').click()
+  await expect(dialog.getByText('Creating',{exact:true})).toBeVisible()
+})
+
 test('Chat preserves free text and explicit sandbox without client app routing',async({page})=>{
   await prepare(page,false)
   await page.setViewportSize({width:1100,height:740})

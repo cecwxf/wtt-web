@@ -261,7 +261,9 @@ function CloudComputer({api,token,bot,tr,paid}:Props){
   }
   return <Group name={tr('我的云端电脑','My cloud computer')}>
     <LinkRow label={tr('主机状态','Host status')} detail={error?tr('重试','Retry'):!data?'…':!data.host?
-      tr('未开通','Not provisioned'):labels[status]||status} go={()=>{setConfirm(undefined);note('');void mutate()}}/>
+      status==='starting'?tr('正在创建','Creating'):status==='on_demand'?
+        tr('首次云端任务时自动创建','Created on first cloud task'):tr('未开通','Not provisioned'):
+      labels[status]||status} go={()=>{setConfirm(undefined);note('');void mutate()}}/>
     {data?.host&&['running','ready','active'].includes(status)&&(data.connected===false?
       data.busy?<Row label={tr('终端','Terminal')}>{tr('离线','Offline')}</Row>:
         action('wake',tr('终端离线 · 重新连接','Terminal offline · Reconnect'),tr('唤醒已有云端电脑，运行时会产生费用。','Wake the existing cloud computer. Runtime charges may apply.')):
