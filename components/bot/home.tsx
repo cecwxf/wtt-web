@@ -509,9 +509,11 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const offlineLabel=tr('暂时无法连接服务，请稍后刷新。','Service temporarily unavailable. Refresh in a moment.')
   const fail = useCallback((err: unknown) => {
     const message=err instanceof Error?err.message:retryLabel
+    if(message.includes('Another desktop is busy. Draft kept.'))
+      return warn(tr('另一台电脑仍在执行，草稿已保留。','Another computer is still working. Your draft was kept.'))
     warn(/Desktop (?:task unavailable: 5\d\d|transport unavailable|response incomplete)/.test(message)
       ?offlineLabel:message)
-  }, [retryLabel,offlineLabel])
+  }, [retryLabel,offlineLabel,tr])
   const request=useBotRequest()
   const api: Api = useCallback(
     async (path: string, method = 'GET', body?: unknown) => {
@@ -788,6 +790,10 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     return ()=>clearTimeout(timer)
   },[candidates,warm,standalone,room,live,b])
   const steering=(live||last?.status==='sleeping'&&!!last.action.cloud)&&!controlling
+  const otherDesktop=!!(live&&last?.status!=='approval'&&reviewDevice&&getBotBridge()?.waitForDesktop&&
+    last?.steps.some(s=>s.name==='desktop_dsh'&&s.device&&s.device!==reviewDevice))
+  const canQueueHere=otherDesktop&&!controlling&&configured&&!ssh&&!cli&&!sandbox&&!goal&&!quote&&
+    !refs.length&&!draft.trimStart().startsWith('/')&&!notify
   const peers=bots.filter(x=>x.id!==id&&!x.hidden&&!active(x.status)&&!['deferred','sleeping'].includes(x.status||''))
   const match=(!localUI||computer.place==='auto')&&id===primary&&!room&&!live&&!controlling&&mode==='auto'&&execution==='auto'&&
     !goal&&!appTurn&&!quote&&!refs.length&&!notify&&!!peers.length&&shouldMatch(draft)
@@ -1416,11 +1422,12 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const referenceOnly=!!attachment&&!draft.trim()&&!steering&&!controlling&&!ssh&&!cli&&
     ['auto','direct','sandbox'].includes(execution)
   const hasMessage=!!draftText.trim()||referenceOnly
-  async function send() {
+  async function send(queueHere=false) {
     if(!hasMessage||reading||busy||!b||voice.active)return
+    if(queueHere&&!canQueueHere)return
     reveal()
     aim(false)
-    if(steering&&last){
+    if(!queueHere&&steering&&last){
       if(busy||reading||!draft.trim()||voice.active||includesSshPassword())return
       if(refs.length||quote||/^[\/@]/.test(draft.trimStart())||draft.length>12000)
         return warn(tr('请单独发送 12000 字以内的文字补充。','Send an update as plain text up to 12,000 characters.'))
@@ -1482,14 +1489,14 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
       open('computer')
       return
     }
-    if(live && !controlling && draft.trim())return
+    if(live && !queueHere && !controlling && draft.trim())return
     if(controlling && running && draft.trim()){
       if(attachment || goal || !running.task.revise(draft)) return warn(tr('只能追加文字，总指令不超过 1200 字','Text updates only, 1200 characters total'))
       write('')
       drafts.current.delete(id)
       return
     }
-    if (live || (goal && (!group || attachment)) || (execution === 'agent' && attachment)) return
+    if ((live&&!queueHere) || (goal && (!group || attachment)) || (execution === 'agent' && attachment)) return
     if(execution==='cloud' && (attachment || !draft.includes('https://')))return warn(tr('请输入公开 HTTPS 网址，不要添加附件','Include a public HTTPS URL without attachments'))
     if(launch?.bot===id) return
     // Keep the same receipt for a manual retry after both network attempts failed.
@@ -1533,7 +1540,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
         prompt,
         reply_to:quote?.id,
         reply_side:quote?.side,
-        mode: configured&&computer.place!=='auto'&&execution==='auto'&&!goal&&!draft.trimStart().startsWith('/')?'direct':execution,
+        mode: queueHere||configured&&computer.place!=='auto'&&execution==='auto'&&!goal&&!draft.trimStart().startsWith('/')?'direct':execution,
         ...(execution==='agent' && agent?.adapter==='codex' && !b.workspace && agentModel.trim()
           ? {agent_model:agentModel.trim()} : {}),
         members:execution==='team'?members:[],
@@ -2221,7 +2228,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
             <article data-state="sending" aria-busy="true">
               <div className={s.question}>{sending.files.map(f=>f.context?
                 <WindowCard key={f.name} item={f.context} icon={f.icon} tr={tr}/>:<small key={f.name}>{f.name}</small>)}
-                {displayPrompt(sending.prompt)}<small role="status">{tr('发送中…','Sending…')}</small>
+                {displayPrompt(sending.prompt)}<small role="status">{otherDesktop?tr('等待另一台电脑完成…','Waiting for the other computer…'):tr('发送中…','Sending…')}</small>
               </div>
             </article>}
           {!live&&id===primary&&proactive&&!!followUps.length&&<details className={s.reminders}>
@@ -2514,7 +2521,11 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                     </select>
                   </label>
                 )}
-                {live && !ssh && !cli && !quote && singleLocal && !['agent','cloud','team','sandbox'].includes(execution) && draft.trim() && !goal && !draft.trim().startsWith('/') &&
+                {canQueueHere&&draft.trim()?<button type="button" data-bot-send className={s.icon}
+                  title={tr('本机排队 · 另一台电脑完成后执行','Queue here after the other computer finishes')}
+                  aria-label={tr('本机排队','Queue on this computer')} disabled={busy||reading||voice.active}
+                  onClick={()=>void send(true)}><ListPlus/></button>:
+                  live && !ssh && !cli && !quote && singleLocal && !['agent','cloud','team','sandbox'].includes(execution) && draft.trim() && !goal && !draft.trim().startsWith('/') &&
                   icon(tr('加入队列 · 独立执行','Queue Bot task'),<ListPlus/>,()=>void queue())}
                 </div>
                 <div className={s.composerControls}>

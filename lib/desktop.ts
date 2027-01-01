@@ -251,6 +251,7 @@ export interface WttDesktopBridge {
   synthesizeSpeech?:(text:string,voice:string,rate:number)=>Promise<Uint8Array>
   sshCommands?:boolean
   localDsh?:boolean
+  waitForDesktop?:boolean
   revokeBotAccess?:(bot:string,stopJobs?:boolean)=>Promise<void>
   sendBotFull?:(bot:string,token:string,body:object,upload?:()=>Promise<{name:string;upload_id:string}[]>)=>Promise<string>
   sendBotDispatch?:(target:string,token:string,body:object)=>Promise<string>
@@ -344,7 +345,7 @@ declare global {
   interface Window {
     wttDesktop?: WttDesktopBridge;
     wttBotWindow?: {open:(id:string)=>Promise<void>; selectBot?:(id:string)=>Promise<void>;companion?:CompanionBridge} &
-      Partial<Pick<WttDesktopBridge,'renewBotSession'|'onBotSession'|'botVault'|'botUpdate'|'botReady'|'onBotUpdate'|'botRegion'|'botRegions'|'botPreferences'|'botRules'|'onBotPreferences'|'openBotWindow'|'synthesizeSpeech'|'botDevice'|'sshCommands'|'localDsh'|'revokeBotAccess'|
+      Partial<Pick<WttDesktopBridge,'renewBotSession'|'onBotSession'|'botVault'|'botUpdate'|'botReady'|'onBotUpdate'|'botRegion'|'botRegions'|'botPreferences'|'botRules'|'onBotPreferences'|'openBotWindow'|'synthesizeSpeech'|'botDevice'|'sshCommands'|'localDsh'|'waitForDesktop'|'revokeBotAccess'|
         'botAdapters'|'botMcp'|'botRemote'|'sendBotFull'|'sendBotDispatch'|'primaryDispatch'|'roomAutoDispatch'|'recoverBotTask'|'onBotAccess'|'stopBotTool'|'wakeBotJob'|'reviewBotTool'|'liveBrowser'|'platform'|
         'dynamicTools'|'desktopReview'|'unifiedDsh'|'computer'|'resident'|'computerLoop'|'localVision'|'sceneVision'|'deepSeekVision'|'visualGestures'|'canvasBoard'|'diagramEditor'|'goalPlanner'|'visualWorkspace'>>
   }
