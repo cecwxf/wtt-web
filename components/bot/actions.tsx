@@ -67,9 +67,9 @@ export function Conversations({bots,tr,current,busy,pick,change,fail,filter,aski
     return <div key={b.id} className={s.botRow} onContextMenu={e=>show(e,b)}>
       <button aria-current={b.id===current} data-state={status==='approval'?'approval':active(status)?'live':status}
         disabled={busy} onClick={()=>pick(b.id)}>
-        <Face index={b.avatar} status={status} size={36} title={label}/>
+        <Face index={b.avatar} status={status} size={36} title={active(status)?label:b.name}/>
         <span><b>{b.hidden && <EyeOff size={12}/>} {b.name} {b.primary&&<Star size={12} fill="currentColor" aria-label={tr('主 Bot','Primary Bot')}/>}</b>
-        <small>{active(status)||status==='failed'?label:/^Browser · \d+$/.test(b.preview||'')?
+        <small>{active(status)?label:status==='failed'?labels[b.preview||'']||tr('查看对话','View chat'):/^Browser · \d+$/.test(b.preview||'')?
           tr('已完成表单分析','Form reviewed'):(b.preview||'DeepSeek').replace(/[*#`>_]/g,'')}</small></span>
         <time>{clock(b.updated,tr)}{(b.marked || (b.unread && b.id!==current)) && <i aria-label={tr('未读','Unread')}/>}</time>
       </button>

@@ -567,8 +567,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     for(const bot of bots){
       if(bot.hidden||!bot.latest||!previous.has(bot.id)||previous.get(bot.id)===bot.latest||!['failed','done'].includes(bot.status||''))continue
       void api<{show:boolean;review:boolean}>('/assistant/notifications/'+bot.latest,'POST',{}).then(res=>{
-        if(res.show&&!disposed&&!document.hasFocus())return desktop.notify('WTT Bot',res.review?
-          tr('有任务需要核实','A task needs review'):tr('后台任务已结束','Background task ended'))
+        if(res.show&&!disposed&&!document.hasFocus())return desktop.notify('WTT Bot',tr('后台任务有新消息','New background activity'))
       }).catch(()=>{})
     }
     return ()=>{disposed=true}
@@ -587,6 +586,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const proactive=roster.data?.proactive===true
   const suggestions=useSWR<Suggestion[]>(chatShown&&primary&&proactive&&!room&&id===primary?['bot-tips',token,id]:null,
     ()=>api('/assistant/suggestions'),{refreshInterval:120000})
+  const followUps=suggestions.data?.filter(item=>item.kind!=='review'&&item.kind!=='retry')??[]
   const [proposal,setProposal]=useState<{bot:string;text:string}>()
   const [teaching,teach]=useState(false)
   async function assistantChange(change:{primary?:string;dismiss?:string;proactive?:boolean}){
@@ -1882,7 +1882,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                 size={28}
                 status={voice.phase !== 'idle' ? voice.phase : last&&devicePending(last)?'waiting':last?.status}
                 ambient
-                title={last?activityLabel(last):identity.name}
+                title={last&&live?activityLabel(last):identity.name}
               />
               <span>
                 <b>{identity.name}</b>
@@ -2026,7 +2026,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                 <div className={s.reply} data-state={devicePending(r)?'waiting':r.status}>
                   <button
                     className={s.avatar}
-                    title={r.outcome?stateLabel(r,labels):stepLabel(r,r.steps.at(-1)?.name || r.status,labels)}
+                    title={tr('查看执行详情','View activity')}
                     onClick={() => open('steps', r)}
                   >
                     <Face index={b.avatar} status={devicePending(r)?'waiting':r.status} size={34} motion={r.id === lastId} />
@@ -2037,9 +2037,6 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                       setAnswerMenu({rid:r.id,point:anchor(e)})
                   }}>
                     <MissionProgress run={r} tr={tr}/>
-                    {r.outcome && <button className={s.activity} data-active={false} onClick={()=>open('steps',r)}>
-                      {stateLabel(r,labels)}
-                    </button>}
                     {active(r.status) && (
                       <button className={s.activity} data-active={active(r.status)}
                         disabled={panel==='live' && active(r.status) && r.steps[0]?.name==='browser_agent'}
@@ -2087,7 +2084,10 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                     {resumed.has(r.id) ? <small>{labels.dsh_checkpoint}</small> : r.status === 'failed' ? (
                       <div className={s.row}>
                         {interruptedBeforeExecution(r)?tr('任务未启动，请重试。','Task did not start. Please retry.'):
-                          r.action.computer ? tr('本机任务未完成，已验证 ','Computer task incomplete. Verified steps: ')+r.steps.filter(s=>s.name==='computer_verified').length : labels[r.answer] || labels.failed}
+                          r.answer==='incomplete'&&r.steps.some(step=>step.name==='desktop_result')?
+                            <button className={s.taskLink} onClick={()=>open('steps',r)}>
+                              {tr('操作记录已保留，但没有生成最终回复。查看详情','Activity saved without a final reply. View details')}<ChevronRight size={14}/>
+                            </button>:labels[r.answer] || tr('没有收到回复，请稍后重试。','No reply received. Please try again.')}
                         {['connector_scope','connector_billing','connector_auth'].includes(r.answer)&&r.action.app&&
                           <button type="button" className={s.taskLink} onClick={()=>{setReconnect(r.action.app);open('apps')}}>
                             <Plug size={15}/>{tr('重新授权','Reconnect')}</button>}
@@ -2101,7 +2101,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                     ) : r.status === 'cancelled' ? (
                       <small>{labels.cancelled}</small>
                     ) : r.action.computer ? (
-                      r.status==='done'&&<small>{tr('已回读验证','Verified')} · {r.steps.filter(s=>s.name==='computer_verified').length}</small>
+                      r.status==='done'&&!r.answer&&<small>{tr('已回读验证','Verified')} · {r.steps.filter(s=>s.name==='computer_verified').length}</small>
                     ) : r.action.interactive ? (
                       r.status==='done'&&<small>{tr('云端会话已结束','Cloud session ended')}</small>
                     ) : r.steps[0]?.name==='browser_agent' && !r.answer ? (
@@ -2217,13 +2217,13 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                 {displayPrompt(sending.prompt)}<small role="status">{tr('发送中…','Sending…')}</small>
               </div>
             </article>}
-          {!live&&id===primary&&proactive&&!!suggestions.data?.length&&<details className={s.reminders}>
-            <summary><Star size={14}/>{tr('待跟进','Follow-ups')} · {suggestions.data.length}</summary>
-            {suggestions.data.map(tip=>{
+          {!live&&id===primary&&proactive&&!!followUps.length&&<details className={s.reminders}>
+            <summary><Star size={14}/>{tr('待跟进','Follow-ups')} · {followUps.length}</summary>
+            {followUps.map(tip=>{
             const target=bots.find(item=>item.id===tip.bot)
             if(!target)return null
             return <div className={s.tip} key={tip.key}>
-              <Star size={14}/><span><strong>{target.name}</strong> · {tip.kind==='ci'?tr('CI 检查未通过','CI needs attention'):tip.kind==='schedule'?tr('经常重复，设为例行任务？','Make this a routine?'):tip.kind==='approval'?tr('等待确认','Awaiting approval'):tip.kind==='review'?labels.needs_review:tr('任务未完成','Task unfinished')}
+              <Star size={14}/><span><strong>{target.name}</strong> · {tip.kind==='ci'?tr('CI 检查未通过','CI needs attention'):tip.kind==='schedule'?tr('经常重复，设为例行任务？','Make this a routine?'):tr('等待确认','Awaiting approval')}
                 <small>{tip.text}</small></span>
               <button onClick={()=>{
                 if(tip.kind!=='schedule')return visitJob(tip.bot,tip.run)
