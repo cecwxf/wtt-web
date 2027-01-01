@@ -37,8 +37,9 @@ export function read(key:string):Selection{
   try{
     const val=JSON.parse(localStorage.getItem(key)||'null')
     if(places.includes(val?.place))def.place=val.place
-    if(val?.choices&&typeof val.choices==='object')def.choices=val.choices
-    for(const p of places)if(p!=='auto'&&isAdapter(val?.agents?.[p]))def.agents[p]=val.agents[p]
+    if(val?.choices&&typeof val.choices==='object')def.choices=Object.fromEntries(
+      Object.entries(val.choices as NonNullable<Selection['choices']>).filter(([k])=>!k.startsWith('cloud:')))
+    for(const p of ['local','remote'] as const)if(isAdapter(val?.agents?.[p]))def.agents[p]=val.agents[p]
   }catch{}
   return def
 }
@@ -72,9 +73,8 @@ export function useComputer(id:string,api:Api,enabled:boolean,tr:Tr){
       ...options,shouldRetryOnError:true,errorRetryCount:5,errorRetryInterval:1000,
     })
   const remote=place==='remote'?ssh.data:null
-  const other=useSWR(enabled&&id&&(place==='cloud'||remote)?['bot-detected',id,api,place,remote?.id]:null,
-    async()=>place==='cloud'?(await api<{adapters:string[]}>('/'+id+'/cloud-adapters')).adapters:
-      (await bridge?.botRemote?.(id,'detect'))?.adapters||[],options)
+  const other=useSWR(enabled&&id&&remote?['bot-detected',id,api,place,remote?.id]:null,
+    async()=>(await bridge?.botRemote?.(id,'detect'))?.adapters||[],options)
   const [link,setLink]=useState<{id:string;state:LinkState}>()
   const retry=useRef<()=>void>(()=>{})
   const rediscover=other.mutate
@@ -135,12 +135,11 @@ export function useComputer(id:string,api:Api,enabled:boolean,tr:Tr){
   const detected=place==='local'||place==='auto'?local:other
   const installed=detected.error?[]:detected.data||[]
   const [inspect,setInspect]=useState(false)
-  const catalogued=!!bridge?.botModels&&place!=='auto'
+  const catalogued=!!bridge?.botModels&&(place==='local'||place==='remote')
   const target=place==='remote'?remote?.id||'':place
   const choiceKey=target+':'+agent
   const show=inspect||agent!=='bot'
-  const discover=(refresh=false)=>place==='cloud'?api<CliCatalog>('/'+id+'/cloud-models'):
-    bridge!.botModels!(id,remote?.id||'',installed,refresh)
+  const discover=(refresh=false)=>bridge!.botModels!(id,remote?.id||'',installed,refresh)
   const models=useSWR(enabled&&id&&catalogued&&show&&installed.length&&target?
     ['bot-models',api,id,target,installed]:null,()=>discover(),{...options,dedupingInterval:60000})
   const catalog:CliCatalog=(!models.error&&models.data)||{}
@@ -165,7 +164,7 @@ export function useComputer(id:string,api:Api,enabled:boolean,tr:Tr){
     busy:detected.isValidating||ssh.isValidating||models.isValidating,opening,setupError,
     failed:!!(detected.error||ssh.error||setupError),
     choose:(place:Place)=>{error(false);save({...config,place})},
-    select:(a:Agent)=>save({...config,agents:{...config.agents,[place]:a}}),
+    select:(a:Agent)=>(place==='local'||place==='remote')&&save({...config,agents:{...config.agents,[place]:a}}),
     refresh:async()=>{error(false);try{
       if(place==='remote'&&(await ssh.mutate())?.id!==remote?.id)return
       const next=await detected.mutate()
@@ -222,13 +221,13 @@ export function ExecutionSettings({tr,c,change,pick,files=false}:{tr:Tr;c:Return
     <div className={s.tabs}>{places.map((p,i)=>{
       const Icon=[Laptop,Sparkles,Cloud,Server][i]
       return <button type="button" key={p} aria-pressed={c.place===p}
-        onClick={()=>{c.choose(p);change();if(p==='auto')pick?.()}}><Icon size={15}/>{c.names[p]}</button>
+        onClick={()=>{c.choose(p);change();if(p==='auto'||p==='cloud')pick?.()}}><Icon size={15}/>{c.names[p]}</button>
     })}</div>
     {c.place==='remote'&&<button className={s.ssh} type="button" disabled={!c.sshReady||c.opening} onClick={()=>void c.setup()}>
       <RemoteDot c={c}/>
       {c.opening?tr('正在配置 SSH…','Configuring SSH…'):c.remote?c.remote.username+'@'+c.remote.host+':'+c.remote.port:c.sshReady?tr('配置 SSH 连接','Configure SSH'):tr('请先升级桌面版','Update the desktop app')}</button>}
     {c.place==='remote'&&c.setupError&&<small role="alert">{tr('未能打开 SSH 配置，请回到当前 Bot 窗口重试。','Could not open SSH settings. Focus this Bot window and try again.')}</small>}
-    {c.place==='auto'?null:pick?<div className={s.agents}>
+    {c.place==='auto'||c.place==='cloud'?null:pick?<div className={s.agents}>
       <div>{tr('执行器','Run with')}
         <button type="button" disabled={c.busy} aria-label={refresh} title={refresh} onClick={()=>void c.refresh()}><RotateCw size={14}/></button>
       </div>
@@ -252,6 +251,6 @@ export function ExecutionSettings({tr,c,change,pick,files=false}:{tr:Tr;c:Return
       <button type="button" disabled={c.busy} title={refresh} onClick={()=>void c.refresh()}><RotateCw size={15}/></button>
     </div>}
     {!pick&&controls}
-    {c.connection&&c.connection!=='online'?<small role="status">{c.connectionText}</small>:c.failed&&<small role="status">{c.place==='cloud'?tr('未能检测，请确认云端电脑已唤醒。','Check that your cloud computer is awake.'):tr('连接失败，请重新检测。','Connection failed. Check again.')}</small>}
+    {c.connection&&c.connection!=='online'?<small role="status">{c.connectionText}</small>:c.place!=='cloud'&&c.failed&&<small role="status">{tr('连接失败，请重新检测。','Connection failed. Check again.')}</small>}
   </div>
 }

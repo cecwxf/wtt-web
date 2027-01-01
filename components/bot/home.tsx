@@ -749,7 +749,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const ssh=configured&&computer.place==='remote'
   const sandbox=configured&&computer.place==='cloud'
   const cli=configured&&computer.agent!=='bot'?computer.agent:undefined
-  const nativeCli=!!cli&&!sandbox&&!!getBotBridge()?.nativeCli
+  const nativeCli=!!cli&&!!getBotBridge()?.nativeCli
   const [legacyModel,setCliModel]=useState('')
   useEffect(()=>setCliModel(''),[id,cli,computer.place,computer.remote?.id])
   const cliModel=computer.catalogued?computer.model?.id||'':legacyModel
@@ -808,7 +808,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const adapterStep=last?.steps.find(s=>['local_agent','cloud_agent'].includes(s.name)&&s.adapter)
   const redirect=!!adapterStep&&['dsh','agy','opencode'].includes(adapterStep.adapter||'')
   const liveCli=!!adapterStep&&(redirect||['codex','claude','pi'].includes(adapterStep.adapter||''))
-  const reviewingResult=!liveCli&&(last?.action.selected_cli||last?.action.cloud_cli||last?.action.consult)
+  const reviewingResult=!liveCli&&(last?.action.selected_cli||last?.action.consult)
   const uploads=useUploads(root,api,tr,refs,setRefs,warn,!!b&&!room&&!busy&&!controlling&&!goal&&!['agent','cloud'].includes(execution))
   const switchedWindows=useRef<{root:string;refs:Reference[]}>()
   useEffect(()=>{
@@ -1572,8 +1572,6 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
           backups:Object.fromEntries(peers.filter(p=>!members.includes(p.id)).map(p=>[p.id,members]))}:body)
       }else if(execution==='team'&&dispatch.on){
         runId=await dispatch.send(draft,body.request_id)
-      }else if(sandbox&&cli){
-        await api(root+'/cloud-agent','POST',{adapter:cli,...(computer.catalogued?{model:cliModel,effort:cliEffort}:{}),prompt:draft,request_id:body.request_id})
       }else if(!appTurn && (!ask || bridge?.localDsh) && desktop && bridge?.sendBotFull && !draft.trimStart().startsWith('/')){
         runId=await bridge.sendBotFull(id,token,body,pendingPictures?uploads.sendPictures:undefined)
       }else{
@@ -2467,7 +2465,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                         <FileText size={15}/>{tr('个人知识库','Knowledge base')}
                       </button>}
                       <button type="button" onClick={() => {close();open('skills')}}><Bookmark size={15}/>{headings.skills}</button>
-                {!live&&!(sandbox&&cli)&&<label  title={tr('本次任务通知','Task notification')}>
+                {!live&&<label  title={tr('本次任务通知','Task notification')}>
                   <Bell size={15}/>{tr('任务通知','Notify')}
                   <select aria-label={tr('本次任务通知','Task notification')} value={notify} onChange={e=>setNotify(e.target.value)}>
                     <option value="">{tr('不通知','No alerts')}</option><option value="wechat">{tr('微信私聊','WeChat DM')}</option>
@@ -2493,7 +2491,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                 {notify&&<button type="button" className={s.mode} aria-label={tr('取消通知','Clear notification')} onClick={()=>setNotify('')}><Bell size={14}/>{notify==='wechat'?tr('微信','WeChat'):tr('飞书','Feishu')}<X size={12}/></button>}
                 {!goal && localUI && <>
                   {/* The native preload checks the selected adapter and SSH destination on every trusted send. */}
-                  {(ssh||cli&&!sandbox)&&<select hidden aria-hidden="true" value={cli||'auto'} disabled
+                  {(ssh||cli)&&<select hidden aria-hidden="true" value={cli||'auto'} disabled
                     data-local-adapter={cli} data-model={cli?cliModel:undefined} data-effort={cli?cliEffort:undefined}
                     data-remote-id={ssh?computer.remote?.id:undefined}>
                     <option value={cli||'auto'}>{executor}</option>

@@ -59,7 +59,6 @@ export type Run = {
     coordinated?:boolean
     durable?:boolean
     partial?:boolean
-    cloud_cli?:boolean
     consult?:string
     remote_state?:string
     github?:{repository:string;kind:string;title:string;url:string;branch?:string;number?:number;conclusion?:string}

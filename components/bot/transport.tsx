@@ -10,7 +10,7 @@ const Transport=createContext<BotRequest|null>(null)
 // Replay only serialized submissions with server-side deduplication, never a tool action.
 function keyedSubmission(path:string,options:RequestInit){
   if(options.method!=='POST'||typeof options.body!=='string'||
-    !/^\/(?:rooms\/[^/]+\/send|[^/]+\/(?:send|preview|cloud-agent))$/.test(path))return false
+    !/^\/(?:rooms\/[^/]+\/send|[^/]+\/(?:send|preview))$/.test(path))return false
   try{
     const id=JSON.parse(options.body)?.request_id
     return typeof id==='string'&&!!id
