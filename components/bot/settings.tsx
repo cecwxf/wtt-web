@@ -56,6 +56,34 @@ function Choice<T extends string>({label,value,change,items,disabled,detail}:{la
     </select><ChevronDown size={15}/>
   </div></Row>
 }
+function ComputerSharing({id,tr}:{id:string;tr:Tr}){
+  const bridge=getBotBridge()
+  const {data,mutate,error}=useSWR(['bot-receiving',id],async()=>bridge?.botReceiver?.())
+  const profiles=useSWR(['bot-profiles-settings',id],async()=>await bridge?.botSSHProfiles?.(id,'list')||[])
+  const [busy,lock]=useState(false)
+  const [failed,fail]=useState(false)
+  async function edit(mode?:string,profile?:string){
+    if(busy)return
+    lock(true);fail(false)
+    try{
+      if(mode)await mutate(bridge!.botReceiver!(mode),{revalidate:false})
+      else{
+        await bridge!.botSSHProfiles!(id,profile?'manage':'add',profile)
+        await profiles.mutate()
+      }
+      window.dispatchEvent(new Event('wtt-computers'))
+    }catch{fail(true)}finally{lock(false)}
+  }
+  return <Group name={tr('跨设备执行','Cross-device execution')}>
+    <Choice label={tr('接收同账号任务','Tasks from my devices')} disabled={busy||!data}
+      items={[[ 'off',tr('关闭','Off')],['ask',tr('需要授权','Ask')],['allow',tr('允许','Allow')]]}
+      value={data?.mode||'off'} change={mode=>void edit(mode)}/>
+    {profiles.data?.map(p=><LinkRow key={p.id} label={p.username+'@'+p.host+':'+p.port}
+      detail={'SSH '+p.id.slice(0,8)} go={()=>void edit(undefined,p.id)}/>)}
+    <LinkRow label={tr('添加 SSH 电脑','Add SSH computer')} go={()=>void edit()}/>
+    {(error||profiles.error||failed)&&<small role="alert">{tr('请检查桌面端连接后重试','Check the desktop connection and retry')}</small>}
+  </Group>
+}
 function LinkRow({label,go,detail}:{label:ReactNode;go:()=>void;detail?:string}){
   return <button className={s.link} type="button" onClick={go}><span>{label}</span>{detail&&<small>{detail}</small>}<ChevronRight size={16}/></button>
 }
@@ -1047,6 +1075,7 @@ export default function BotSettings(props:Props){
         </>}
         {page==='devices'&&<>
           {bot&&props.computer}
+          {bot&&getBotBridge()?.botReceiver&&<ComputerSharing key={bot.id} id={bot.id} tr={tr}/>}
           <Group name={tr('这台电脑','This computer')}>
             {getBotBridge()?.sendBotFull&&<Choice label={tr('本机执行','Local execution')} value={ask?'ask':'allow'}
               items={[[ 'ask',tr('需要授权','Ask each time')],['allow',tr('允许','Allow')]]} change={value=>access(value==='ask')}/>}

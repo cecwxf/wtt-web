@@ -13,6 +13,7 @@ export type Summary = Pick<Profile, 'id' | 'name' | 'role' | 'avatar'> & {
   primary?: boolean
   teamRunning?: boolean
   deviceClaim?: boolean
+  inbox?:string
   latest?: string
   status?: string
   preview?: string
@@ -35,6 +36,7 @@ export type Run = {
   updates?:import('./steering').Update[]
   id: string
   request_id?:string
+  location?:{host?:string;source?:string;device?:string;adapter?:string;place?:string}
   reaction?:string
   quote?:{id:string;text:string;side?:'prompt'|'answer'}
   prompt: string

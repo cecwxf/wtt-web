@@ -1385,6 +1385,43 @@ test('Auto shares only the selected personal roster, Local remains default', asy
   expect(body.destinations).toEqual([{bot:other,place:'cloud',agent:'bot'}])
 })
 
+test('account computers preserve the native sender and pin a remote destination',async({page})=>{
+  await page.setViewportSize({width:820,height:700})
+  await prepare(page,true,'62180507-270e-4055-a19b-a33993d0628a')
+  await page.addInitScript(()=>Object.assign(window,{wttBotWindow:{
+    botDevice:async()=>'sender',botAdapters:async()=>[],botReceiver:async()=>({mode:'off',runtime:{receive:false}}),
+    reviewBotTool:async()=>({ok:true}),sendBotFull:async()=>{},localDsh:true,platform:'darwin',
+  }}))
+  await page.route('**/bot/devices/register',r=>r.fulfill({json:{ok:true}}))
+  await page.route('**/bot/devices/computers',r=>r.fulfill({json:[
+    {device:'sender',host:'Origin',online:true,receive:true},
+    {device:'target',host:'Studio PC',online:true,receive:true,adapters:['codex']},
+    {device:'offline',host:'Laptop',online:false},
+  ]}))
+  let submitted
+  await page.route('**/bot/*/dispatch-computer',r=>{
+    submitted=r.request().postDataJSON().computer
+    return r.fulfill({json:{id:'turn'}})
+  })
+  await page.goto('/bot')
+  const menu=page.getByRole('group',{name:/Run with:/})
+  const click=(name:string)=>menu.getByRole('button',{name,exact:true}).click()
+  await page.getByRole('button',{name:'Run with: Local · WTT Bot'}).click()
+  await expect(menu.getByText('Origin')).toHaveCount(0)
+  await expect(menu.getByRole('button',{name:/Laptop/})).toBeDisabled()
+  await click('Studio PC')
+  await click('Codex')
+  await page.reload()
+  await expect(page.getByRole('button',{name:'Run with: Studio PC · Codex'})).toBeVisible()
+  const input=page.locator('[data-bot-input]:not([data-login-input])')
+  await input.fill('show hostname')
+  await page.getByRole('button',{name:'Send',exact:true}).click()
+  await expect.poll(()=>submitted).toEqual({origin:'sender',platform:'darwin',device:'target',adapter:'codex'})
+  await page.getByRole('button',{name:'Run with: Studio PC · Codex'}).click()
+  await click('Local')
+  await expect(page.getByRole('button',{name:'Run with: Local · WTT Bot'})).toBeVisible()
+})
+
 test('standalone composer separates destinations, agents and one-shot tools',async({page},info)=>{
   await page.setViewportSize({width:820,height:700})
   await prepare(page,true,'62180507-270e-4055-a19b-a33993d0628a')

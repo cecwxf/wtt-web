@@ -1,7 +1,7 @@
 import {Fragment,useEffect,useRef,useState} from 'react'
 import {Check,Cloud,Laptop,Server,RotateCw,Sparkles,Terminal} from 'lucide-react'
 import useSWR from 'swr'
-import {getBotBridge,type CliCatalog} from '@/lib/desktop'
+import {getBotBridge,type CliCatalog,type BotComputer} from '@/lib/desktop'
 import type { Tr,Api,Agent as LinkedComputer } from './model'
 import s from './adapters.module.css'
 
@@ -31,24 +31,27 @@ export function executionOptions(items: LinkedComputer[], tr: Tr): [string,strin
 const places=['local','auto','cloud','remote'] as const
 type Place=typeof places[number]
 type Agent=Adapter|'bot'
-type Selection={place:Place;agents:Record<Exclude<Place,'auto'>,Agent>;choices?:Record<string,{model:string;effort:string}>}
+type Peer={device:string;host:string;profile?:string;adapter:Agent}
+type Selection={place:Place;other?:Peer;agents:Record<Exclude<Place,'auto'>,Agent>;choices?:Record<string,{model:string;effort:string}>}
 export function read(key:string):Selection{
   const def:Selection={place:'local',agents:{local:'bot',cloud:'bot',remote:'bot'}}
   try{
     const val=JSON.parse(localStorage.getItem(key)||'null')
     if(places.includes(val?.place))def.place=val.place
+    if(def.place==='local'&&val?.other?.device&&typeof val.other.host==='string'&&
+       (val.other.adapter==='bot'||isAdapter(val.other.adapter)))def.other=val.other
     if(val?.choices&&typeof val.choices==='object')def.choices=Object.fromEntries(
       Object.entries(val.choices as NonNullable<Selection['choices']>).filter(([k])=>!k.startsWith('cloud:')))
     for(const p of ['local','remote'] as const)if(isAdapter(val?.agents?.[p]))def.agents[p]=val.agents[p]
   }catch{}
   return def
 }
-export function useComputer(id:string,api:Api,enabled:boolean,tr:Tr){
+export function useComputer(id:string,api:Api,enabled:boolean,tr:Tr,current=''){
   const key='wtt.bot.computers.'+id
   const [stored,set]=useState(()=>({key,value:read(key)}))
   const config=key===stored.key?stored.value:read(key)
   const place=config.place
-  const agent=place==='auto'?'bot':config.agents[place]
+  const agent=place==='auto'||config.other?'bot':config.agents[place]
   useEffect(()=>{
     const sync=(e:StorageEvent)=>{if(e.key===key)set({key,value:read(key)})}
     window.addEventListener('storage',sync)
@@ -135,7 +138,17 @@ export function useComputer(id:string,api:Api,enabled:boolean,tr:Tr){
   const detected=place==='local'||place==='auto'?local:other
   const installed=detected.error?[]:detected.data||[]
   const [inspect,setInspect]=useState(false)
-  const catalogued=!!bridge?.botModels&&(place==='local'||place==='remote')
+  const directory=useSWR<BotComputer[]>(enabled&&inspect&&current&&bridge?.botReceiver?['bot-computers',api]:null,
+    ()=>api('/devices/computers'),{...options,refreshInterval:15000})
+  const profiles=useSWR(enabled&&inspect&&bridge?.botSSHProfiles&&id?['bot-profiles',api,id]:null,
+    async()=>await bridge?.botSSHProfiles?.(id,'list')||[],options)
+  useEffect(()=>{
+    if(!inspect)return
+    const refresh=()=>{void profiles.mutate();void directory.mutate();void ssh.mutate()}
+    window.addEventListener('wtt-computers',refresh)
+    return ()=>window.removeEventListener('wtt-computers',refresh)
+  },[inspect,profiles.mutate,directory.mutate,ssh.mutate])
+  const catalogued=!config.other&&!!bridge?.botModels&&(place==='local'||place==='remote')
   const target=place==='remote'?remote?.id||'':place
   const choiceKey=target+':'+agent
   const show=inspect||agent!=='bot'
@@ -163,7 +176,17 @@ export function useComputer(id:string,api:Api,enabled:boolean,tr:Tr){
     catalogued,entry,model,effort,ready,reason,selectModel,setInspect,
     busy:detected.isValidating||ssh.isValidating||models.isValidating,opening,setupError,
     failed:!!(detected.error||ssh.error||setupError),
-    choose:(place:Place)=>{error(false);save({...config,place})},
+    other:config.other,computers:(directory.data||[]).filter(d=>d.device!==current),profiles:profiles.data||[],
+    chooseComputer:(other:Peer)=>{error(false);save({...config,place:'local',other})},
+    selectSSH:async(profile:string)=>{
+      try{
+        await bridge!.botSSHProfiles!(id,'select',profile)
+        save({...config,place:'remote',other:undefined})
+        await ssh.mutate()
+        error(false)
+      }catch{error(true)}
+    },
+    choose:(place:Place)=>{error(false);save({...config,place,other:undefined})},
     select:(a:Agent)=>(place==='local'||place==='remote')&&save({...config,agents:{...config.agents,[place]:a}}),
     refresh:async()=>{error(false);try{
       if(place==='remote'&&(await ssh.mutate())?.id!==remote?.id)return
@@ -176,6 +199,7 @@ export function useComputer(id:string,api:Api,enabled:boolean,tr:Tr){
       error(false)
       try{
         await bridge?.botRemote?.(id,'setup')
+        window.dispatchEvent(new Event('wtt-computers'))
         const saved=await ssh.mutate()
         if(saved&&saved.id===remote?.id)retry.current()
       }
@@ -220,14 +244,38 @@ export function ExecutionSettings({tr,c,change,pick,files=false}:{tr:Tr;c:Return
   return <div className={s.settings}>
     <div className={s.tabs}>{places.map((p,i)=>{
       const Icon=[Laptop,Sparkles,Cloud,Server][i]
-      return <button type="button" key={p} aria-pressed={c.place===p}
+      return <button type="button" key={p} aria-pressed={!c.other&&c.place===p}
         onClick={()=>{c.choose(p);change();if(p==='auto'||p==='cloud')pick?.()}}><Icon size={15}/>{c.names[p]}</button>
     })}</div>
+    {c.place==='remote'&&c.profiles.length>0&&<div className={s.agents}>
+      {c.profiles.map(p=><button key={p.id} type="button" aria-pressed={c.remote?.id===p.id}
+        onClick={()=>{void c.selectSSH(p.id);change()}}><Server size={15}/>{p.username}@{p.host}:{p.port}</button>)}
+    </div>}
     {c.place==='remote'&&<button className={s.ssh} type="button" disabled={!c.sshReady||c.opening} onClick={()=>void c.setup()}>
       <RemoteDot c={c}/>
       {c.opening?tr('正在配置 SSH…','Configuring SSH…'):c.remote?c.remote.username+'@'+c.remote.host+':'+c.remote.port:c.sshReady?tr('配置 SSH 连接','Configure SSH'):tr('请先升级桌面版','Update the desktop app')}</button>}
     {c.place==='remote'&&c.setupError&&<small role="alert">{tr('未能打开 SSH 配置，请回到当前 Bot 窗口重试。','Could not open SSH settings. Focus this Bot window and try again.')}</small>}
-    {c.place==='auto'||c.place==='cloud'?null:pick?<div className={s.agents}>
+    {c.place==='local'&&(c.computers.length>0||c.other)&&<div className={s.agents}>
+      <div>{tr('其他电脑','Other computers')}</div>
+      {c.computers.map(d=><Fragment key={d.device}>
+        <button type="button" disabled={!d.receive} aria-pressed={c.other?.device===d.device&&!c.other.profile}
+          onClick={()=>{c.chooseComputer({device:d.device,host:d.host,adapter:'bot'});change()}}>
+          <i className={s.dot} data-connection={d.online?'online':'offline'}/>{d.host}
+          {!d.receive&&<small>{d.online?tr('未开启接收','Receiving off'):tr('离线','Offline')}</small>}
+        </button>
+        {d.receive&&d.remotes?.map(p=><button key={p.id} type="button" disabled={files}
+          aria-pressed={c.other?.device===d.device&&c.other.profile===p.id}
+          onClick={()=>{c.chooseComputer({device:d.device,profile:p.id,host:p.label+' · '+d.host,adapter:'bot'});change();pick?.()}}>
+          <Server size={15}/>{p.label} · {d.host}</button>)}
+      </Fragment>)}
+      {c.other&&!c.computers.some(d=>d.device===c.other?.device)&&<button type="button" disabled>{c.other.host}</button>}
+    </div>}
+    {c.other?<div className={s.agents}><div>{c.other.host}</div>
+      {(['bot',...adapterKeys.filter(k=>!c.other?.profile&&c.computers.find(d=>d.device===c.other?.device)?.adapters?.includes(k))] as Agent[]).map(k=>
+        <button type="button" key={k} disabled={files&&k!=='bot'} aria-pressed={c.other?.adapter===k}
+          onClick={()=>{c.chooseComputer({...c.other!,adapter:k});change();pick?.()}}>
+          {k==='bot'?<Sparkles size={15}/>:<Terminal size={15}/>}{k==='bot'?'WTT Bot':adapters[k]}</button>)}
+    </div>:c.place==='auto'||c.place==='cloud'?null:pick?<div className={s.agents}>
       <div>{tr('执行器','Run with')}
         <button type="button" disabled={c.busy} aria-label={refresh} title={refresh} onClick={()=>void c.refresh()}><RotateCw size={14}/></button>
       </div>

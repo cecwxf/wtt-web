@@ -549,8 +549,9 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     [request,tr,offlineLabel],
   )
   const onRosterRecovery=useRef<()=>void>()
+  const [receivingTasks,setReceivingTasks]=useState(false)
   const roster = useSWR<Roster>(['bots', chatCache], () => api(''), {
-    refreshInterval: (data) => (data?.bots.some((b) => active(b.status)) ? 5000 : 30000),
+    refreshInterval: (data) => (data?.bots.some((b) => active(b.status)) ? 5000 : receivingTasks?10000:30000),
     refreshWhenHidden: !!getDesktopBridge()?.standbyBotTask || (prefs.taskAlerts && !!getDesktopBridge()?.notify),
     onSuccess:()=>{
       warn(previous=>previous===offlineLabel?'':previous)
@@ -609,8 +610,11 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
         if(stopped)return
         if(device){
           const review=!!bridge?.reviewBotTool&&!!bridge?.localDsh
-          await api('/devices/register','POST',{device,platform:bridge?.platform,...(review?{review:true}:{})})
+          const receiving=await bridge?.botReceiver?.().catch(()=>undefined)
+          if(stopped)return
+          await api('/devices/register','POST',{device,platform:bridge?.platform,...(review?{review:true}:{}),runtime:receiving?.runtime})
           if(!stopped&&review)setReviewDevice(device)
+          if(!stopped)setReceivingTasks(!!receiving?.runtime.receive)
           if(!stopped&&review)timer=setTimeout(()=>void register(),45000)
           return
         }
@@ -620,9 +624,23 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     const online=()=>void register()
     online()
     window.addEventListener('online',online)
-    return ()=>{stopped=true;clearTimeout(timer);window.removeEventListener('online',online)}
+    window.addEventListener('wtt-computers',online)
+    return ()=>{stopped=true;clearTimeout(timer);window.removeEventListener('online',online);window.removeEventListener('wtt-computers',online)}
   },[token,localUI,api,pet])
-  const computer=useComputer(id,api,localUI,tr)
+  const pickup=bots.find(b=>reviewDevice&&b.inbox===reviewDevice&&b.status==='waiting'&&b.latest)
+  const refreshBots=roster.mutate
+  useEffect(()=>{
+    const bridge=getDesktopBridge()
+    if(!pickup?.latest||!bridge?.receiveBotTask||!token||!standalone)return
+    let disposed=false
+    const accept=()=>void bridge.receiveBotTask!(pickup.id,token,pickup.latest!).then(run=>{
+      if(!disposed&&run)void refreshBots()
+    }).catch(()=>{})
+    accept()
+    const retry=setInterval(accept,8000)
+    return ()=>{disposed=true;clearInterval(retry)}
+  },[pickup?.id,pickup?.latest,refreshBots,standalone,token])
+  const computer=useComputer(id,api,localUI,tr,reviewDevice)
   const detected=computer.local
   const available=computer.available
   const config=localUI&&id?<ExecutionSettings tr={tr} c={computer} change={()=>{setMode('auto');setNotify('')}}/>:null
@@ -746,7 +764,8 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const configured=localUI&&mode==='auto'&&!appTurn
   const dispatch=useDispatch('team',id,members,token||'',tr,mode==='team'&&!room)
   const steer=useSteer(api)
-  const ssh=configured&&computer.place==='remote'
+  const other=configured?computer.other:undefined
+  const ssh=configured&&!other&&computer.place==='remote'
   const sandbox=configured&&computer.place==='cloud'
   const cli=configured&&computer.agent!=='bot'?computer.agent:undefined
   const nativeCli=!!cli&&!!getBotBridge()?.nativeCli
@@ -754,7 +773,8 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   useEffect(()=>setCliModel(''),[id,cli,computer.place,computer.remote?.id])
   const cliModel=computer.catalogued?computer.model?.id||'':legacyModel
   const cliEffort=computer.effort
-  const executor=computer.missing?computer.names[computer.place]+' · '+tr('请重新选择','Select again'):destination(computer,tr)
+  const executor=computer.other?computer.other.host+' · '+(isAdapter(computer.other.adapter)?adapters[computer.other.adapter]:'WTT Bot'):
+    computer.missing?computer.names[computer.place]+' · '+tr('请重新选择','Select again'):destination(computer,tr)
   function selectMode(next:string){
     setMode(next)
     setNotify('')
@@ -799,7 +819,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const steering=(live||last?.status==='sleeping'&&!!last.action.cloud)&&!controlling
   const otherDesktop=!!(live&&(last?.status!=='approval'||last.action.kind==='desktop_tool')&&reviewDevice&&getBotBridge()?.waitForDesktop&&
     last?.steps.some(s=>s.name==='desktop_dsh'&&s.device&&s.device!==reviewDevice))
-  const canQueueHere=otherDesktop&&!controlling&&configured&&!ssh&&!cli&&!sandbox&&!goal&&!quote&&
+  const canQueueHere=otherDesktop&&!controlling&&configured&&!other&&!ssh&&!cli&&!sandbox&&!goal&&!quote&&
     !refs.length&&!draft.trimStart().startsWith('/')&&!notify
   const peers=bots.filter(x=>x.id!==id&&!x.hidden&&!active(x.status)&&!['deferred','sleeping'].includes(x.status||''))
   const nativeAuto=localUI&&computer.place==='auto'&&!!getBotBridge()?.primaryDispatch
@@ -1461,6 +1481,9 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
       if(currentChat.current===id)composer.current?.focus()
       return
     }
+    if(other&&(notify||goal||draft.trimStart().startsWith('/')||controlling||!reviewDevice||
+        (other.profile||other.adapter!=='bot')&&(refs.length||quote||draft.length>8000)))
+      return warn(tr('请检查所选电脑和消息，SSH 或外部执行器仅接收独立文本任务。','Check your computer and task. SSH and CLI accept standalone text only.'))
     if(ssh&&!computer.remote)return warn(tr('请先配置 SSH 连接','Configure SSH first'))
     if(ssh&&computer.connection&&computer.connection!=='online')return warn(computer.connectionText!)
     if(cli&&(!computer.ready||!available.includes(cli)))return warn(tr('请重新检测执行器','Check the selected agent again'))
@@ -1511,7 +1534,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     if(launch?.bot===id) return
     // Keep the same receipt for a manual retry after both network attempts failed.
     // Attachments and dynamically selected peers may change during submission.
-    const key=JSON.stringify([id,draft,execution,computer.place,ssh&&computer.remote?.id,cli,agentModel,cliModel,cliEffort,
+    const key=JSON.stringify([id,draft,execution,computer.place,other,ssh&&computer.remote?.id,cli,agentModel,cliModel,cliEffort,
       members,group,notify,monitor,quote?.id,quote?.side,goal])
     const prior=pendingSend.current
     const comparable=!refs.length&&!match&&!dispatch.on&&!pool.on
@@ -1563,7 +1586,16 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
       // Dispatch can also become a local run with a native request ID.
       let runId:string|undefined
       pendingSend.current=comparable?{key,request:requestId}:undefined
-      if(pool.on&&pool.entries.length){
+      if(other){
+        if(!desktop||desktop!==reviewDevice)throw Error(tr('发起设备已改变','Sending device changed'))
+        const pictures=pendingPictures?await readyPictures():localFiles
+        const dispatched=await api<Run>(root+'/dispatch-computer','POST',{
+          request_id:requestId,prompt,reply_to:body.reply_to,reply_side:body.reply_side,
+          attachment:pictures[0],files:pictures.slice(1),sources:body.sources,
+          computer:{origin:desktop,platform:bridge?.platform,device:other.device,adapter:other.adapter,profile:other.profile},
+        })
+        runId=dispatched.id
+      }else if(pool.on&&pool.entries.length){
         runId=await pool.send(draft,body.request_id)
       }else if(match&&!bridge?.localDsh){
         const {members}=await api<{members:string[]}>(root+'/match-workers','POST',{
@@ -2029,6 +2061,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                       <Clock3 size={13} /> {labels[r.steps.find(step => step.name === 'webhook')?.source || (r.steps.some(step => step.name === 'webhook') ? 'webhook' : 'routine')]}
                     </small>
                   )}
+                  {r.location?.source&&r.location.host&&<small><Laptop size={13}/>{r.location.host} · {r.location.adapter==='bot'?'WTT Bot':r.location.adapter}</small>}
                   {r.action.computer&&getBotBridge()?.resident&&r.id===lastId?
                     <button className={s.taskLink} onClick={()=>open('computer')}><Laptop size={14}/>{headings.computer}<ChevronRight size={14}/></button>:
                     r.steps[0]?.name === 'form_plan' ? labels.form_plan : browserState[r.id]?.goal ||
