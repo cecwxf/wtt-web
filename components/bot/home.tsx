@@ -749,6 +749,9 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const ssh=configured&&computer.place==='remote'
   const sandbox=configured&&computer.place==='cloud'
   const cli=configured&&computer.agent!=='bot'?computer.agent:undefined
+  const nativeCli=!!cli&&!sandbox&&!!getBotBridge()?.nativeCli
+  const [cliModel,setCliModel]=useState('')
+  useEffect(()=>setCliModel(''),[id,cli,computer.place,computer.remote?.id])
   const executor=computer.missing?computer.names[computer.place]+' · '+tr('请重新选择','Select again'):destination(computer,tr)
   function selectMode(next:string){
     setMode(next)
@@ -769,6 +772,8 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const events:(VoiceCall|Run)[]=calls.length?[...runs,...calls].sort((a,b)=>
     Date.parse('ended' in a?a.ended:a.created)-Date.parse('ended' in b?b.ended:b.created)):runs
   const last = runs.at(-1)
+  const modelOverride=nativeCli&&cli==='codex'&&(!!cliModel||last?.status==='failed'&&last.answer==='cli_model'&&
+    remoteTurn(last)===ssh&&last.steps.some(step=>step.name==='local_agent'&&step.adapter==='codex'))
   const resumed=new Set<string>()
   runs.forEach((r,i)=>{
     const prior=runs[i-1]
@@ -933,6 +938,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     refreshInterval:run=>run?.steps.at(-1)?.name==='cloud_sleep'?30000:run && (active(run.status)||run.status==='deferred')?2500:0,
   })
   const detail = focus ? focused || extra.data : last
+  const detailAgent=detail?.steps.find(step=>step.name==='local_agent'||step.name==='cloud_agent')?.adapter
   const linkedQuote = useRef(false)
   useEffect(()=>{
     if(linkedQuote.current||!detail?.action.github||detail.status!=='done'||!detail.answer||!focus)return
@@ -1457,7 +1463,8 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     if(cli&&!available.includes(cli))return warn(tr('请重新检测执行器','Check the selected agent again'))
     if((ssh||sandbox||cli)&&(/^[\/@]/.test(draft.trimStart())||controlling||quote))
       return warn(tr('请在所选电脑上发送独立任务，不带命令前缀或引用。','Send a standalone task without a prefix or quote.'))
-    if((cli||ssh)&&(refs.length||draft.length>8000))
+    if(nativeCli&&refs.length)return warn(tr('请单独发送纯文本任务。','Send a plain text task without attachments.'))
+    if(!nativeCli&&(cli||ssh)&&(refs.length||draft.length>8000))
       return warn(tr('此执行方式仅支持 8000 字以内的纯文本任务。','This selection accepts plain text up to 8,000 characters.'))
     if(draft.length>250000 && Array.from(draft).length>250000)
       return warn(tr('超过 25 万字，请分段发送。原文已保留。','Over 250,000 characters. Split this message. Your draft is intact.'))
@@ -1501,7 +1508,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     if(launch?.bot===id) return
     // Keep the same receipt for a manual retry after both network attempts failed.
     // Attachments and dynamically selected peers may change during submission.
-    const key=JSON.stringify([id,draft,execution,computer.place,ssh&&computer.remote?.id,cli,agentModel,
+    const key=JSON.stringify([id,draft,execution,computer.place,ssh&&computer.remote?.id,cli,agentModel,cliModel,
       members,group,notify,monitor,quote?.id,quote?.side,goal])
     const prior=pendingSend.current
     const comparable=!refs.length&&!match&&!dispatch.on&&!pool.on
@@ -2285,6 +2292,9 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                   <button onClick={()=>{open('live');running.task.accept()}}>{tr('确认','Confirm')}</button>
                 </div>}
               </div>}
+              {modelOverride&&<input className={s.goal} data-cli-model="" aria-label={tr('Codex 模型','Codex model')}
+                placeholder={tr('Codex 模型 · 留空跟随执行电脑','Codex model · Blank uses CLI default')}
+                maxLength={100} value={cliModel} onChange={e=>setCliModel(e.target.value)}/>}
               {execution==='agent' && agent?.adapter==='codex' && !b?.workspace &&
                 <input className={s.goal} aria-label={tr('本次 Codex 模型','Codex model for this task')}
                   placeholder={tr('Codex 模型 · 默认跟随本机','Codex model · Local default')}
@@ -2875,7 +2885,9 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                   </div>
                 ))}
                 <small>
-                  {detail.steps.some(step=>step.name==='dsh'||step.name==='desktop_dsh') && 'DSH · '}DeepSeek {detail.model} · {detail.tokens} tokens
+                  {detailAgent&&isAdapter(detailAgent)?adapters[detailAgent]:<>
+                    {detail.steps.some(step=>step.name==='dsh'||step.name==='desktop_dsh') && 'DSH · '}DeepSeek {detail.model} · {detail.tokens} tokens
+                  </>}
                 </small>
                 {standalone&&detail.action.topic&&detail.action.result&&<Markdown text={detail.action.result}/>}
                 {!standalone&&detail.action.topic && (
