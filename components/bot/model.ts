@@ -262,7 +262,7 @@ export const stages = (tr: Tr): Record<string, string> => ({
   cloud_agent:tr('云电脑执行','Running on cloud computer'),
   cloud_login:tr('云端工具未登录或授权已失效，请在云电脑终端中登录。','Sign in to the tool in My cloud computer → Terminal.'),
   cloud_timeout:tr('云端工具超时，请检查终端中的执行状态。','Cloud tool timed out. Check its status in the terminal.'),
-  interrupted:tr('任务已中断，7 天内可在原设备发送“继续上次任务”。','Interrupted. Send “resume last task” on the original device within 7 days.'),
+  interrupted:tr('任务已中断。7 天内发送“继续上次任务”。涉及本机文件时请使用原设备。','Interrupted. Send “resume last task” within 7 days. Use the original computer for local files.'),
   dsh_child:tr('子任务正在使用工具','Subtask using tool'),
   dsh_join:tr('子任务已返回结果','Subtask returned results'),
   dsh_child_compact:tr('压缩子任务会话','Compacting subtask session'),
