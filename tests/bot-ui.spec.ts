@@ -1229,6 +1229,40 @@ test('Chat wakes a native wait only after an accepted update; delivery is not a 
   await expect(input).toHaveValue('')
 })
 
+test('silent native turns reconcile a missed completion without resubmitting',async({page})=>{
+  await prepare(page,false)
+  await page.addInitScript(()=>{
+    Object.assign(window,{wttBotWindow:{
+      botDevice:async()=>'desktop',botAdapters:async()=>[],botRemote:async()=>null,
+      localDsh:true,platform:'darwin',
+      onBotAccess:(cb:(data:unknown)=>void)=>{
+        const receive=(event:Event)=>cb((event as CustomEvent).detail)
+        window.addEventListener('test-access',receive)
+        return ()=>window.removeEventListener('test-access',receive)
+      },
+    }})
+  })
+  const run={id:'silent',status:'thinking',prompt:'Check totals',answer:'',updated:stamp,created:stamp,
+    steps:[{name:'desktop_dsh',native:true}],action:{},artifact:{},tokens:0}
+  let reads=0
+  await page.route(recent,r=>r.fulfill({json:{
+    profile:{id:bot,name:'Atlas',avatar:0,model:'flash',updated:stamp},more:false,routines:[],runs:[run],
+  }}))
+  await page.route('**/bot/'+bot+'/runs/silent',r=>{
+    expect(r.request().method()).toBe('GET')
+    reads++
+    Object.assign(run,{status:'done',answer:'Reconciled totals'})
+    return r.fulfill({json:run})
+  })
+  await page.goto('/bot')
+  await expect(page.locator('#bot-turn-silent')).toBeVisible()
+  await page.evaluate(bot=>window.dispatchEvent(new CustomEvent('test-access',{detail:{bot,run:'silent'}})),bot)
+  await page.waitForTimeout(1100)
+  expect(reads).toBe(0)
+  await expect(page.getByText('Reconciled totals')).toBeVisible({timeout:11000})
+  expect(reads).toBe(1)
+})
+
 test('desktop errors do not change the selected tool permission',async({page})=>{
   await prepare(page,false)
   await page.addInitScript(()=>{

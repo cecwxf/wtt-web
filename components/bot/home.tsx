@@ -1178,6 +1178,9 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   },[standalone,id,token,foreground,recoveryTargets,refresh,updateRoster])
   const sleeping=last?.steps.at(-1)?.name==='cloud_sleep'
   const awaitingReceipt=last?.updates?.at(-1)?.state==='received'
+  const nativeClaim=!!last && devicePending(last)
+  const localEventStream=lastId===autoRun&&!last?.action.remote_state&&!awaitingReceipt
+  const lastUpdate=localEventStream?last?.updated:undefined
   const rosterRevision=useRef('')
   useEffect(() => {
     if (room || !b?.id) return
@@ -1196,7 +1199,10 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
       void updateTimeline().catch(fail)
   },[room,id,summary?.latest,summary?.status,summary?.updated,info,timeline.isValidating,lastId,lastStatus,updateTimeline,fail])
   useEffect(() => {
-    if (!lastId || !live || (lastId===autoRun&&!last?.action.remote_state&&!awaitingReceipt) || lastStatus === 'approval') return
+    if (!lastId || !live || (lastStatus === 'approval' && !nativeClaim)) return
+    // IPC normally refreshes local turns. Reconcile a silent stream even in
+    // a background window; the final event may race a pending history fetch.
+    const reconcile=localEventStream||nativeClaim
     let disposed = false
     let timer: ReturnType<typeof setTimeout>
     async function poll() {
@@ -1206,10 +1212,11 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
           const run = await api<Run>(root + '/runs/' + lastId)
           if (disposed) return
           await updateTimeline(
-            (old) => old && { ...old, runs: old.runs.map((r) => (r.id === run.id ? run : r)) },
+            (old) => old && { ...old, runs: old.runs.map((r) =>
+              r.id === run.id && active(r.status) && !(Date.parse(run.updated)<Date.parse(r.updated)) ? run : r) },
             false,
           )
-          if (!active(run.status) || run.status === 'approval') {
+          if (!active(run.status) || (run.status === 'approval' && !nativeClaim)) {
             void refresh()
             return
           }
@@ -1217,15 +1224,15 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
           if (!disposed) fail(e)
         }
       }
-      if (!disposed) timer = setTimeout(poll, sleeping ? 30000 : document.hidden ? 10000 : !chatShown ? 5000 :
+      if (!disposed) timer = setTimeout(poll, sleeping ? 30000 : reconcile||document.hidden ? 10000 : !chatShown ? 5000 :
         last?.action.remote_state==='streaming'?800:lastStatus === 'waiting' ? 2600 : 800)
     }
-    timer = setTimeout(poll, 600)
+    timer = setTimeout(poll, reconcile ? 6000 : 600)
     return () => {
       disposed = true
       clearTimeout(timer)
     }
-  }, [root, lastId, lastStatus, live, api, fail, refresh, updateTimeline,sleeping,autoRun,last?.action.remote_state,awaitingReceipt,standalone,chatShown])
+  }, [root, lastId, lastStatus, live, api, fail, refresh, updateTimeline,sleeping,localEventStream,nativeClaim,lastUpdate,last?.action.remote_state,standalone,chatShown])
   function open(next: Panel, run?: Run) {
     if(next!=='apps'){setReconnect(undefined);setAppPicker(undefined)}
     teach(false);setProposal(undefined)
