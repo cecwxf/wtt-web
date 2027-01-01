@@ -988,6 +988,43 @@ for(const cancel of [false,true])test('upload does not replay after '+(cancel?'c
   expect(puts).toBe(1)
 })
 
+test('Bot restores a rejected first roster request before showing a login error',async({page})=>{
+  await prepare(page,false)
+  const session={userId:'alice',mobileWebSessionId:'first',accessToken:'first',
+    accessTokenExpiresAt:Date.now()+3600000,expires:'2099-01-01'}
+  await page.route('**/api/auth/session',r=>r.fulfill({json:session}))
+  await page.addInitScript(session=>{
+    let notify:((session:unknown)=>void)|undefined
+    Object.assign(window,{wttDesktop:{isDesktop:true,
+      onBotSession:(fn:typeof notify)=>{notify=fn;return()=>{notify=undefined}},
+      renewBotSession:async(user:string,id:string,rejected:boolean)=>{
+        if(user!==session.userId||id!==session.mobileWebSessionId||!rejected)return
+        document.body.dataset.renewals=String(Number(document.body.dataset.renewals||0)+1)
+        await new Promise(resolve=>setTimeout(resolve,200))
+        const next={...session,accessToken:'second',mobileWebSessionId:'second',accessTokenExpiresAt:Date.now()+7200000}
+        notify?.(next)
+        return next
+      },
+    }})
+    new MutationObserver(()=>{
+      if(document.body?.innerText.includes('Invalid or expired token'))document.body.dataset.authFlash='yes'
+    }).observe(document,{childList:true,subtree:true})
+  },session)
+  const reads:string[]=[]
+  await page.route('**/api/wtt/bot**',async r=>{
+    const auth=r.request().headers().authorization
+    if(new URL(r.request().url()).pathname.endsWith('/bot'))reads.push(auth)
+    if(auth!=='Bearer first')return r.fallback()
+    await new Promise(resolve=>setTimeout(resolve,100))
+    return r.fulfill({status:401,json:{detail:'Invalid or expired token'}})
+  })
+  await page.goto('/bot')
+  await expect(page.locator('[data-bot-stream]')).toContainText('The desktop build passed',{timeout:4000})
+  await expect(page.locator('body')).not.toHaveAttribute('data-auth-flash','yes')
+  await expect(page.locator('body')).toHaveAttribute('data-renewals','1')
+  expect(reads).toEqual(['Bearer first','Bearer second'])
+})
+
 test('Bot rotates an expired child in place, preserving drafts and retrying only authentication failures',async({page})=>{
   await prepare(page,false)
   const session={userId:'alice',user:{name:'Alice'},mobileWebSessionId:'first',accessToken:'first',

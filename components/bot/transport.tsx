@@ -10,7 +10,7 @@ const Transport=createContext<BotRequest|null>(null)
 // Replay only serialized submissions with server-side deduplication, never a tool action.
 function keyedSubmission(path:string,options:RequestInit){
   if(options.method!=='POST'||typeof options.body!=='string'||
-    !/^\/(?:rooms\/[^/]+\/send|[^/]+\/(?:send|preview))$/.test(path))return false
+    !/^\/(?:rooms\/[^/]+\/send|[^/]+\/(?:send|preview|dispatch-computer))$/.test(path))return false
   try{
     const id=JSON.parse(options.body)?.request_id
     return typeof id==='string'&&!!id
@@ -55,12 +55,17 @@ export function BotTransport({token,user,session,children}:{
   token:string;user?:string;session?:string;children:ReactNode
 }){
   const current=useRef({token,session})
+  const renewal=useRef<{start:typeof current.current;done:Promise<void>}>()
   const mounted=useRef(true)
   useEffect(()=>{
     mounted.current=true
     return ()=>{mounted.current=false}
   },[])
-  useEffect(()=>{current.current={token,session}},[token,session])
+  useEffect(()=>{
+    // The first SWR reads can precede this effect. Preserve their identity
+    // until the credential really changes, or a cold-start 401 skips renewal.
+    if(current.current.token!==token||current.current.session!==session)current.current={token,session}
+  },[token,session])
   const request=useCallback<BotRequest>(async(path,options={})=>{
     const send=(access:string)=>{
       const headers=new Headers(options.headers)
@@ -74,9 +79,17 @@ export function BotTransport({token,user,session,children}:{
     if(response.status!==401||!start.session||!user||!mounted.current||options.signal?.aborted||
        (await response.clone().json().catch(()=>null))?.detail!=='Invalid or expired token')return response
     if(current.current===start){
-      const next=await getBotBridge()?.renewBotSession?.(user,start.session,true).catch(()=>undefined)
-      if(current.current===start&&mounted.current&&next?.userId===user&&next.accessToken&&next.mobileWebSessionId)
-        current.current={token:next.accessToken,session:next.mobileWebSessionId}
+      if(renewal.current?.start!==start){
+        const child=start.session
+        const done=(async()=>{
+          const next=await getBotBridge()?.renewBotSession?.(user,child,true).catch(()=>undefined)
+          if(current.current===start&&mounted.current&&next?.userId===user&&next.accessToken&&next.mobileWebSessionId)
+            current.current={token:next.accessToken,session:next.mobileWebSessionId}
+        })()
+        renewal.current={start,done}
+      }
+      try{await renewal.current.done}
+      finally{if(renewal.current?.start===start)renewal.current=undefined}
     }
     if(!mounted.current||options.signal?.aborted||current.current.token===start.token)return response
     return send(current.current.token)
