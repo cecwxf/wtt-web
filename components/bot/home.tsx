@@ -802,9 +802,10 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const canQueueHere=otherDesktop&&!controlling&&configured&&!ssh&&!cli&&!sandbox&&!goal&&!quote&&
     !refs.length&&!draft.trimStart().startsWith('/')&&!notify
   const peers=bots.filter(x=>x.id!==id&&!x.hidden&&!active(x.status)&&!['deferred','sleeping'].includes(x.status||''))
-  const match=(!localUI||computer.place==='auto')&&id===primary&&!room&&!live&&!controlling&&mode==='auto'&&execution==='auto'&&
+  const nativeAuto=localUI&&computer.place==='auto'&&!!getBotBridge()?.primaryDispatch
+  const match=(nativeAuto||!localUI&&id===primary)&&!room&&!live&&!controlling&&mode==='auto'&&execution==='auto'&&
     !goal&&!appTurn&&!quote&&!refs.length&&!notify&&!!peers.length&&shouldMatch(draft)
-  const pool=useDispatch('primary',id,peers.map(x=>x.id),token||'',tr,match&&localUI&&!!getBotBridge()?.primaryDispatch)
+  const pool=useDispatch('primary',id,peers.slice(0,19).map(x=>x.id),token||'',tr,match&&nativeAuto)
   const adapterStep=last?.steps.find(s=>['local_agent','cloud_agent'].includes(s.name)&&s.adapter)
   const redirect=!!adapterStep&&['dsh','agy','opencode'].includes(adapterStep.adapter||'')
   const liveCli=!!adapterStep&&(redirect||['codex','claude','pi'].includes(adapterStep.adapter||''))
@@ -2328,7 +2329,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                 </label>)}
               </div>}
               {execution==='team'&&<DispatchBar state={dispatch} bots={bots} tr={tr} disabled={busy}/>}
-              {pool.on&&<DispatchBar state={pool} bots={peers} tr={tr} disabled={busy}/>}
+              {pool.on&&pool.entries.length>0&&<DispatchBar state={pool} bots={peers} tr={tr} disabled={busy}/>}
               {execution==='cloud'&&<label className={s.schedule}><Clock3 size={14}/>
                 <select value={monitor} aria-label={tr('检查频率','Frequency')} onChange={e=>setMonitor(e.target.value)}>
                   <option value="0:1">{tr('检查一次','Once')}</option>

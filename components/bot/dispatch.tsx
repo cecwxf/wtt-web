@@ -70,7 +70,7 @@ export function DispatchBar({state,bots,tr,disabled,access}:{
 }){
   if(!state.on||!state.entries.length)return null
   return <div className={s.members} data-dispatch-kind={state.kind} data-dispatch-target={state.target}>
-    {state.kind==='primary'&&<small>{tr('自动匹配','Auto-match')}</small>}
+    {state.kind==='primary'&&<small>{tr('可协作','Available')}</small>}
     {state.upgrade&&<small role="alert">{tr('请升级桌面版以同时使用自动和指定电脑','Update the desktop app to mix Auto and pinned computers')}</small>}
     {access&&!state.autoOnly&&<label data-access={access.ask?'ask':'allow'}>
       <select disabled={disabled} aria-label={tr('本机权限','Local permissions')} value={access.ask?'ask':'allow'}

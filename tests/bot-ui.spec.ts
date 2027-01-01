@@ -1357,6 +1357,34 @@ test('native model and think level follow the selected computer and disable unav
   await expect(ticket).toHaveAttribute('data-effort','')
 })
 
+test('Auto shares only the selected personal roster, Local remains default', async({page})=>{
+  const other='62180507-270e-4055-a19b-a33993d0628a'
+  await prepare(page,false,other)
+  await page.addInitScript((other)=>{
+    localStorage.setItem('wtt.bot.computers.'+other,JSON.stringify({place:'cloud'}))
+    Object.assign(window,{wttBotWindow:{
+      botDevice:async()=>'desktop',botAdapters:async()=>[],botRemote:async()=>null,
+      localDsh:true,platform:'darwin',primaryDispatch:true,
+      sendBotFull:async()=>{},sendBotDispatch:async(_bot:string,_token:string,body:unknown)=>{
+        document.body.dataset.dispatched=JSON.stringify(body)
+        return 'task'
+      }
+    }})
+  },other)
+  await page.goto('/bot')
+  const input=page.getByPlaceholder('Message Atlas')
+  await input.fill('Compare these two designs')
+  const routes=page.locator('[data-dispatch-kind="primary"]')
+  await expect(routes).toHaveCount(0)
+  await page.getByRole('button',{name:'Run with: Local · WTT Bot'}).click()
+  await page.getByRole('button',{name:'Auto',exact:true}).click()
+  await expect(routes).toContainText('Nova · Cloud')
+  await page.getByRole('button',{name:'Send',exact:true}).click()
+  await expect(page.locator('body')).toHaveAttribute('data-dispatched',/Compare these two designs/)
+  const body=JSON.parse(await page.locator('body').getAttribute('data-dispatched')||'{}')
+  expect(body.destinations).toEqual([{bot:other,place:'cloud',agent:'bot'}])
+})
+
 test('standalone composer separates destinations, agents and one-shot tools',async({page},info)=>{
   await page.setViewportSize({width:820,height:700})
   await prepare(page,true,'62180507-270e-4055-a19b-a33993d0628a')
