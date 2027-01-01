@@ -1026,6 +1026,56 @@ for(const cancel of [false,true])test('upload does not replay after '+(cancel?'c
   expect(puts).toBe(1)
 })
 
+test('standalone desktop Chat uses the native API origin and separates slow renewal from read timeouts',async({page})=>{
+  await prepare(page,false)
+  await page.clock.install()
+  const session={userId:'alice',mobileWebSessionId:'first',accessToken:'first',
+    accessTokenExpiresAt:Date.now()+3600000,expires:'2099-01-01'}
+  await page.route('**/api/auth/session',r=>r.fulfill({json:session}))
+  await page.addInitScript(session=>{
+    Object.assign(window,{wttBotWindow:{platform:'win32',localDsh:true,onBotSession:()=>()=>{},
+      renewBotSession:async()=>{
+        document.body.dataset.slowRenew='yes'
+        await new Promise(resolve=>setTimeout(resolve,12000))
+        return {...session,accessToken:'renewed',mobileWebSessionId:'next'}
+      },
+    }})
+  },session)
+  let relayed=0
+  const reads:string[]=[]
+  await page.route('**/api/wtt/bot**',r=>{relayed++;return r.fulfill({status:502})})
+  await page.route('https://www.waxbyte.com/bot**',r=>{
+    const path=new URL(r.request().url()).pathname
+    const profile={id:bot,name:'Atlas',avatar:0,model:'flash',updated:stamp}
+    const headers={'access-control-allow-origin':'*'}
+    if(path==='/bot/'+bot){
+      const bearer=r.request().headers().authorization
+      reads.push(bearer)
+      if(bearer==='Bearer first')return r.fulfill({headers,status:401,json:{detail:'Invalid or expired token'}})
+      return r.fulfill({headers,json:{profile,routines:[],runs:[],more:false}})
+    }
+    return r.fulfill({headers,json:path==='/bot'?{paid:true,bots:[profile]}:[]})
+  })
+  await page.goto('/bot',{waitUntil:'domcontentloaded'})
+  await expect(page.locator('body')).toHaveAttribute('data-slow-renew','yes')
+  const input=page.locator('[data-bot-input]:not([data-login-input])')
+  await input.fill('Draft during renewal')
+  await page.clock.fastForward(12500)
+  await expect(page.locator('[data-bot-send]')).toBeEnabled()
+  await expect(input).toHaveValue('Draft during renewal')
+  await expect(page.getByText(/Service temporarily unavailable/)).toHaveCount(0)
+  expect(reads).toEqual(['Bearer first','Bearer renewed'])
+  expect(relayed).toBe(0)
+})
+
+test('Chat reports an HTTP rejection instead of a misleading connection failure',async({page})=>{
+  await prepare(page,false)
+  await page.route(recent,r=>r.fulfill({status:403,body:'Forbidden'}))
+  await page.goto('/bot')
+  await expect(page.getByRole('alert').filter({hasText:'WTT · 403'})).toBeVisible()
+  await expect(page.getByText(/Service temporarily unavailable/)).toHaveCount(0)
+})
+
 test('Bot restores a rejected first roster request before showing a login error',async({page})=>{
   await prepare(page,false)
   const session={userId:'alice',mobileWebSessionId:'first',accessToken:'first',

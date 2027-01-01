@@ -1,11 +1,19 @@
 'use client'
 
 import {createContext, useCallback, useContext, useEffect, useRef, type ReactNode} from 'react'
-import {CLIENT_WTT_API_BASE} from '@/lib/api/base-url'
+import {CLIENT_WTT_API_BASE, DEFAULT_PUBLIC_WTT_API_ORIGIN} from '@/lib/api/base-url'
 import {getBotBridge} from '@/lib/desktop'
 
-export type BotRequest = (path:string, options?:RequestInit)=>Promise<Response>
+export type BotRequest = (path:string, options?:RequestInit, renewing?:(waiting:boolean)=>void)=>Promise<Response>
 const Transport=createContext<BotRequest|null>(null)
+
+// Only the standalone desktop has this combination of native capabilities.
+// Use the same pinned API as its execution process, not the Next.js relay.
+function directChat(session:string|undefined,path:string){
+  const bridge=getBotBridge()
+  return !!(session&&bridge?.localDsh&&bridge.onBotSession&&bridge.renewBotSession&&
+    /^\/bot(?:\/|$)/.test(path))
+}
 
 // Replay only serialized submissions with server-side deduplication, never a tool action.
 function keyedSubmission(path:string,options:RequestInit){
@@ -30,15 +38,26 @@ export async function requestBotJson(request:BotRequest,path:string,options:Requ
     const controller=bounded?new AbortController():undefined
     const cancel=()=>controller?.abort()
     if(controller)options.signal?.addEventListener('abort',cancel)
-    const timer=controller&&setTimeout(cancel,options.method==='GET'||heartbeat?10000:25000)
+    const budget=options.method==='GET'||heartbeat?10000:25000
+    let timer:ReturnType<typeof setTimeout>|undefined
+    const deadline=(renewing:boolean)=>{
+      clearTimeout(timer)
+      if(controller)timer=setTimeout(cancel,renewing?60000:budget)
+    }
+    deadline(false)
     let res:Response|undefined
     try{
-      res=await request('/bot'+path,controller?{...options,signal:controller.signal}:options)
+      res=await request('/bot'+path,controller?{...options,signal:controller.signal}:options,deadline)
       if([502,503,504].includes(res.status)){
         if(attempt>=retries)return {res,json:null}
         throw Error(offline)
       }
-      const json=await res.json()
+      // An HTTP rejection with a non-JSON body is not an offline client.
+      if(!res.ok){
+        const json=await res.json().catch(()=>null)
+        return {res,json:json??{detail:'WTT · '+res.status}}
+      }
+      const json=res.status===204?null:await res.json()
       if(submission&&res.ok&&(!json||typeof json!=='object'))throw Error(offline)
       return {res,json}
     }catch(error){
@@ -69,18 +88,25 @@ export function BotTransport({token,user,session,children}:{
     // until the credential really changes, or a cold-start 401 skips renewal.
     if(current.current.token!==token||current.current.session!==session)current.current={token,session}
   },[token,session])
-  const request=useCallback<BotRequest>(async(path,options={})=>{
+  const request=useCallback<BotRequest>(async(path,options={},renewing)=>{
+    const start=current.current
+    const direct=directChat(start.session,path)
     const send=(access:string)=>{
       const headers=new Headers(options.headers)
       headers.set('Authorization','Bearer '+access)
+      if(direct)return fetch(DEFAULT_PUBLIC_WTT_API_ORIGIN+path,{
+        ...options,cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',headers,
+      })
       return fetch(CLIENT_WTT_API_BASE+path,{cache:'no-store',...options,headers})
     }
-    const start=current.current
     const response=await send(start.token)
     // Only WTT's pre-handler rejection is safe to retry. A connector's own
     // 401, an ambiguous write or a cancelled transfer must never be replayed.
     if(response.status!==401||!start.session||!user||!mounted.current||options.signal?.aborted||
        (await response.clone().json().catch(()=>null))?.detail!=='Invalid or expired token')return response
+    // A native renewal can span multiple network calls. Its duration must
+    // not consume the next fetch's timeout or cause another concurrent send.
+    renewing?.(true)
     if(current.current===start){
       if(renewal.current?.start!==start){
         const child=start.session
@@ -94,6 +120,7 @@ export function BotTransport({token,user,session,children}:{
       try{await renewal.current.done}
       finally{if(renewal.current?.start===start)renewal.current=undefined}
     }
+    renewing?.(false)
     if(!mounted.current||options.signal?.aborted||current.current.token===start.token)return response
     return send(current.current.token)
   },[user])
