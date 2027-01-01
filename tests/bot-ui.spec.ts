@@ -257,6 +257,44 @@ test('Wayland companion opens without a modal and stages only the selected porta
   expect(sends[0]).toMatchObject({attachment:{upload_id:'portal'},files:[]})
 })
 
+test('quiet Windows dictation retains one character, punctuation and the existing draft',async({page})=>{
+  await prepare(page,false)
+  await page.addInitScript(()=>{
+    navigator.mediaDevices.getUserMedia=async()=>{
+      const ctx=new AudioContext({sampleRate:48000})
+      const output=ctx.createMediaStreamDestination()
+      const tone=ctx.createOscillator()
+      const gain=ctx.createGain()
+      gain.gain.value=.007
+      tone.connect(gain).connect(output)
+      await ctx.resume()
+      tone.start(ctx.currentTime+.1)
+      tone.stop(ctx.currentTime+.55)
+      output.stream.getAudioTracks()[0].addEventListener('ended',()=>void ctx.close())
+      return output.stream
+    }
+  })
+  const sizes:number[]=[]
+  await page.route('**/bot/'+bot+'/speech',route=>{
+    sizes.push(route.request().postDataBuffer()?.length||0)
+    return route.fulfill({json:{text:['好','收到。',''][sizes.length-1]}})
+  })
+  await page.goto('/bot')
+  const mic=page.getByRole('button',{name:'Start voice input',exact:true})
+  const input=page.locator('[data-bot-input]')
+  await mic.click()
+  await expect(input).toHaveValue('好')
+  await input.fill('前后')
+  await input.evaluate((element:HTMLTextAreaElement)=>element.setSelectionRange(1,1))
+  await mic.click()
+  await expect(input).toHaveValue('前收到。后')
+  await mic.click()
+  await expect(page.getByText(/No speech recognized/)).toBeVisible()
+  await expect(input).toHaveValue('前收到。后')
+  expect(sizes).toHaveLength(3)
+  expect(sizes.every(n=>n>=6400&&n%3200===0)).toBe(true)
+})
+
 for(const cancel of [false,true])test('companion voice keeps a crop local until speech and respects hangup: '+cancel,async({page})=>{
   await prepare(page,false)
   await page.setViewportSize({width:494,height:64})
@@ -1371,7 +1409,16 @@ test('native model and think level follow the selected computer and disable unav
   await page.setViewportSize({width:380,height:560})
   await expect(effort).toBeInViewport()
   await page.screenshot({path:info.outputPath('model.png')})
+  await page.keyboard.press('Escape')
+  const inline=page.locator('[data-agent-options="composer"]')
+  await expect(inline.getByLabel('Model',{exact:true})).toHaveValue('pro')
+  await expect(inline.getByLabel('Think level')).toHaveValue('high')
+  await inline.getByLabel('Think level').selectOption('low')
+  await expect(ticket).toHaveAttribute('data-effort','low')
+  await inline.getByLabel('Think level').selectOption('high')
+  await page.screenshot({path:info.outputPath('inline-model.png')})
   await page.setViewportSize({width:820,height:700})
+  await open.click()
   await click('Remote')
   await click('Codex')
   await expect(ticket).toHaveAttribute('data-model','remote')
@@ -1664,6 +1711,41 @@ test('App filters separate anonymous tools, sign-in and unavailable providers', 
   await expect(dialog.getByText('GitHub',{exact:true})).toBeVisible()
   await expect(dialog.getByText('Slack',{exact:true})).toHaveCount(0)
   await expect(dialog.getByText('Microsoft Learn')).toHaveCount(0)
+})
+
+test('Chat reconciles a running task after a disconnect and gateway interruption',async({page})=>{
+  await prepare(page,false)
+  const run={id:'run',status:'waiting',created:stamp,updated:stamp,steps:[],prompt:'Check samples',answer:'',action:{},artifact:{},tokens:0}
+  let reads=0,sends=0
+  await page.route(recent,r=>r.fulfill({json:{
+    profile:{id:bot,name:'Atlas',avatar:0,model:'flash',updated:stamp},more:false,routines:[],runs:[run],
+  }}))
+  await page.route('**/bot/'+bot+'/send',r=>{sends++;return r.abort()})
+  await page.route('**/bot/'+bot+'/runs/run',r=>{
+    if(++reads===1)return r.abort('connectionreset')
+    if(reads===2)return r.fulfill({status:502,body:'Unavailable'})
+    Object.assign(run,{status:'done',answer:'Sample check completed'})
+    return r.fulfill({json:run})
+  })
+  await page.goto('/bot')
+  await expect(page.getByText('Sample check completed')).toBeVisible()
+  await expect(page.getByText(/Service temporarily unavailable/)).toHaveCount(0)
+  expect(reads).toBe(3)
+  expect(sends).toBe(0)
+})
+
+test('Chat tolerates two temporary gateway errors without resending or dropping a draft',async({page})=>{
+  await prepare(page,false)
+  let reads=0,sends=0
+  await page.route(recent,r=>++reads<3?r.fulfill({status:503,body:'Unavailable'}):r.fallback())
+  await page.route('**/bot/'+bot+'/send',r=>{sends++;return r.abort()})
+  await page.goto('/bot')
+  await page.locator('[data-bot-input]').fill('Keep me')
+  await expect(page.locator('[data-bot-send]')).toBeEnabled()
+  await expect(page.locator('[data-bot-input]')).toHaveValue('Keep me')
+  await expect(page.getByText(/Service temporarily unavailable/)).toHaveCount(0)
+  expect(reads).toBe(3)
+  expect(sends).toBe(0)
 })
 
 for(const path of ['**/api/wtt/bot',recent])test('Chat recovers a stalled first read: '+path,async({page})=>{

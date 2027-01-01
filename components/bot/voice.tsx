@@ -76,6 +76,12 @@ export function useBotVoice(props:Props) {
   }
   function fail(e:unknown){stop();latest.current.fail(typeof e==='string'?new Error(e):e)}
   function captureFailed(error:unknown) {
+    if(error instanceof Error){
+      if(error.message==='Microphone idle'||error.message==='Microphone disconnected')
+        return fail(tr('没有收到麦克风声音，请检查输入设备和音量。','No microphone signal. Check your input device and volume.'))
+      if(error.message.startsWith('Voice transcription failed')||error.name==='TimeoutError'||error instanceof TypeError)
+        return fail(tr('语音识别暂时不可用，请检查网络后重试。','Transcription unavailable. Check your connection and try again.'))
+    }
     fail(microphoneError(error,tr)||error)
   }
   async function say(answer:string){
@@ -129,7 +135,7 @@ export function useBotVoice(props:Props) {
         if(!current())return
         if(next==='listening'&&state.call&&!state.callId)state.callId=crypto.randomUUID()
         move(next)
-      },latest.current.microphone)
+      },latest.current.microphone,state.call)
     void stream.start()
   }
   function resume(){
@@ -222,13 +228,17 @@ export function useBotVoice(props:Props) {
       return
     }
     move('idle')
-    if(text){
-      latest.current.setValue((state.base.slice(0,state.from)+text+state.base.slice(state.to)).slice(0,input.current?.maxLength||12000))
-      requestAnimationFrame(()=>{
-        input.current?.focus()
-        input.current?.setSelectionRange(state.from+text.length,state.from+text.length)
-      })
-    }
+    if(!text)return fail(tr('未识别到语音，请靠近麦克风再试一次。','No speech recognized. Move closer to the microphone and try again.'))
+    // A textarea without maxlength reports -1. Never truncate the existing draft.
+    const limit=input.current?.maxLength??-1
+    const value=state.base.slice(0,state.from)+text+state.base.slice(state.to)
+    if(limit>=0&&value.length>limit)
+      return fail(tr('文字超过输入上限，已保留原草稿。','Text exceeds the limit. Your original draft was kept.'))
+    latest.current.setValue(value)
+    requestAnimationFrame(()=>{
+      input.current?.focus()
+      input.current?.setSelectionRange(state.from+text.length,state.from+text.length)
+    })
   }
   const handler=useRef(handle)
   handler.current=handle

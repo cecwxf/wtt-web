@@ -14,7 +14,10 @@
 .settings .options {display:grid;gap:4px;min-width:0;border-top:1px solid var(--line);padding-top:5px}
 .settings .options label {display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px;min-width:0;padding:4px 6px}
 .settings .options label select {min-width:0;width:62%;max-width:62%;font:inherit;color:inherit;border:1px solid var(--line);background:var(--field);border-radius:5px;padding:5px;text-overflow:ellipsis}
-.options option {color:CanvasText;background:Canvas}
+.options option,.inlineOptions option {color:CanvasText;background:Canvas}
+.inlineOptions {display:flex;flex-wrap:wrap;align-items:center;gap:5px 12px;font-size:12px;padding:4px 6px;min-width:0}
+.inlineOptions label {display:flex;align-items:center;gap:6px;white-space:nowrap;min-width:0;max-width:100%}
+.inlineOptions select,.inlineOptions button {font:inherit;color:inherit;background:var(--field);border:1px solid var(--line);border-radius:6px;padding:4px 6px;cursor:pointer;min-width:0;max-width:17em;text-overflow:ellipsis}
 .settings .agents button:disabled {opacity:.5;cursor:not-allowed}
 .settings:has(.agents) {gap:7px;padding:0}
 .agents>div:first-child {display:flex;align-items:center;justify-content:space-between;color:var(--quiet);font-size:12px;padding-inline-start:8px}

@@ -97,7 +97,7 @@ import { RoomChat, type Room } from './room'
 import {destination,DispatchBar,useDispatch,shouldMatch} from './dispatch'
 import {Updates,useSteer} from './steering'
 import { NewBotDialog, ProfileForm, RoutineForm, WebhookDetails } from './forms'
-import {adapterKeys,adapters,executionLabel,executionOptions,ExecutionSettings,useComputer,isAdapter,RemoteDot,read as computerSettings} from './adapters'
+import {adapterKeys,adapters,executionLabel,executionOptions,ExecutionSettings,AgentModelControls,useComputer,isAdapter,RemoteDot,read as computerSettings} from './adapters'
 import { ActionMenu, ResizeRail } from './navigation'
 import s from './bot.module.css'
 
@@ -345,7 +345,7 @@ export default function BotHome({standalone=false}:{standalone?:boolean}={}) {
 function useRecentChat(token:string, id:string, api:Api, background=false) {
   return useSWR<Timeline>(id ? ['bot',token,id] : null, () => api('/'+id+'?limit=8'),
     background ? {revalidateIfStale:false, revalidateOnFocus:false, revalidateOnReconnect:false,
-      shouldRetryOnError:false} : {})
+      shouldRetryOnError:false} : {errorRetryInterval:2000,revalidateOnReconnect:true})
 }
 
 // Use the same SWR key as the visible chat so clicking mid-fetch joins the request.
@@ -555,7 +555,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const onRosterRecovery=useRef<()=>void>()
   const [receivingTasks,setReceivingTasks]=useState(false)
   const roster = useSWR<Roster>(['bots', chatCache], () => api(''), {
-    ...(receivingTasks?{errorRetryInterval:1500,revalidateOnReconnect:true}:{}),
+    errorRetryInterval:receivingTasks?1500:2000,revalidateOnReconnect:true,
     refreshInterval: (data) => (data?.bots.some((b) => active(b.status)) ? 5000 : receivingTasks?10000:30000),
     refreshWhenHidden: !!getDesktopBridge()?.standbyBotTask || (prefs.taskAlerts && !!getDesktopBridge()?.notify),
     onSuccess:()=>{
@@ -607,9 +607,12 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   useEffect(()=>{
     const bridge=getBotBridge()
     if(!localUI||!token||!bridge?.botDevice||pet)return
-    let stopped=false, timer:ReturnType<typeof setTimeout>|undefined
+    let stopped=false, registering=false, pending=false, timer:ReturnType<typeof setTimeout>|undefined
     async function register(attempt=0){
+      if(registering){pending=true;return}
+      registering=true
       clearTimeout(timer)
+      timer=undefined
       try{
         const device=await bridge?.botDevice?.()
         if(stopped)return
@@ -624,7 +627,11 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
           return
         }
       }catch{/* Account binding can finish after the page becomes interactive. */}
-      if(!stopped)timer=setTimeout(()=>void register(Math.min(6,attempt+1)),attempt<6?Math.min(8000,600*2**attempt):45000)
+      finally{
+        registering=false
+        if(pending&&!stopped){pending=false;clearTimeout(timer);timer=setTimeout(()=>void register(),0)}
+      }
+      if(!stopped&&timer===undefined)timer=setTimeout(()=>void register(Math.min(6,attempt+1)),attempt<6?Math.min(8000,600*2**attempt):45000)
     }
     const online=()=>void register()
     online()
@@ -1004,12 +1011,12 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     const receipts=await uploads.sendPictures()
     return localFiles.map(x=>receipts.find(r=>r.name===x.name)||x)
   }
-  const voice=useBotVoice({bot:!room && roster.data?.paid ? id || '' : '',chatCache,tr,api,input:composer,value:draft,microphone:prefs.microphone,
+  const voice=useBotVoice({bot:!room && roster.data?.paid ? id || '' : '',chatCache,tr,api,input:composer,value:draftText,microphone:prefs.microphone,
     blocked:busy||reading||controlling,
     callBlocked:!!live||!!quote||!!draft||!!refs.length&&!screenAttachment||!!owner||!['auto','direct'].includes(execution),
     selection:screenAttachment,prepareSelection:pendingPictures?readyPictures:undefined,
     consumed:file=>setRefs(items=>items.filter(x=>x.name!==file.name||x.upload_id!==file.upload_id||x.context!==file.window)),
-    setValue:text=>{write(text)},refresh,fail,clearError:()=>warn(''),runs})
+    setValue:text=>{write(prefix+text)},refresh,fail,clearError:()=>warn(''),runs})
   useEffect(()=>{
     if(pet&&!chatShown&&voice.active)voice.stop()
   },[pet,chatShown,voice.active,voice.stop])
@@ -1270,6 +1277,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
         try {
           const run = await api<Run>(root + '/runs/' + lastId)
           if (disposed) return
+          warn(previous=>previous===offlineLabel?'':previous)
           await updateTimeline(
             (old) => old && { ...old, runs: old.runs.map((r) =>
               r.id === run.id && active(r.status) && !(Date.parse(run.updated)<Date.parse(r.updated)) ? run : r) },
@@ -1291,7 +1299,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
       disposed = true
       clearTimeout(timer)
     }
-  }, [root, lastId, lastStatus, live, api, fail, refresh, updateTimeline,sleeping,localEventStream,nativeClaim,lastUpdate,last?.action.remote_state,standalone,chatShown])
+  }, [root, lastId, lastStatus, live, api, fail, refresh, updateTimeline,sleeping,localEventStream,nativeClaim,lastUpdate,last?.action.remote_state,standalone,chatShown,offlineLabel])
   function open(next: Panel, run?: Run) {
     if(next!=='apps'){setReconnect(undefined);setAppPicker(undefined)}
     teach(false);setProposal(undefined)
@@ -2430,6 +2438,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                 {icon(tr('移除引用','Remove quote'),<X/>,clearQuote)}
               </div>}
               {voice.bar}
+              {cli&&computer.catalogued&&!voice.active&&!goal&&<AgentModelControls c={computer} tr={tr} inline/>}
               <div className={s.composeLine} hidden={voice.call}>
               <div className={s.input}>
                 <input

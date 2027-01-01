@@ -19,20 +19,23 @@ function keyedSubmission(path:string,options:RequestInit){
 
 export async function requestBotJson(request:BotRequest,path:string,options:RequestInit,offline:string){
   const submission=keyedSubmission(path,options)
-  const retry=submission||(options.method==='GET'&&(path===''||path.endsWith('?limit=8')||/^\/[^/?]+\?before=/.test(path)))
-  const bounded=retry||(options.method==='GET'&&/^\/[^/]+\/runs\/[^/]+$/.test(path))||
+  const chatRead=options.method==='GET'&&(['','/directory','/skills','/teams','/rooms','/devices/computers'].includes(path)||
+    path.endsWith('?limit=8')||/^\/[^/?]+\?before=/.test(path)||/^\/[^/]+\/runs\/[^/]+$/.test(path))
+  const retries=chatRead?2:submission?1:0
+  const heartbeat=options.method==='POST'&&path==='/devices/register'
+  const bounded=retries>0||heartbeat||
     (['GET','DELETE'].includes(options.method||'GET')&&/^\/[^/]+\/preview(?:\?|$)/.test(path))
   for(let attempt=0;;attempt++){
     options.signal?.throwIfAborted()
     const controller=bounded?new AbortController():undefined
     const cancel=()=>controller?.abort()
     if(controller)options.signal?.addEventListener('abort',cancel)
-    const timer=controller&&setTimeout(cancel,options.method==='GET'?10000:25000)
+    const timer=controller&&setTimeout(cancel,options.method==='GET'||heartbeat?10000:25000)
     let res:Response|undefined
     try{
       res=await request('/bot'+path,controller?{...options,signal:controller.signal}:options)
       if([502,503,504].includes(res.status)){
-        if(!retry||attempt)return {res,json:null}
+        if(attempt>=retries)return {res,json:null}
         throw Error(offline)
       }
       const json=await res.json()
@@ -40,12 +43,12 @@ export async function requestBotJson(request:BotRequest,path:string,options:Requ
       return {res,json}
     }catch(error){
       if(!bounded||options.signal?.aborted)throw error
-      if(!retry||attempt||!navigator.onLine||(res&&!res.ok&&![502,503,504].includes(res.status)))throw Error(offline)
+      if(attempt>=retries||!navigator.onLine||(res&&!res.ok&&![502,503,504].includes(res.status)))throw Error(offline)
     }finally{
       clearTimeout(timer)
       options.signal?.removeEventListener('abort',cancel)
     }
-    await new Promise(resolve=>setTimeout(resolve,400))
+    await new Promise(resolve=>setTimeout(resolve,attempt===0?400:1200))
   }
 }
 

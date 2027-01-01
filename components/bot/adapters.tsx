@@ -63,10 +63,11 @@ export function useComputer(id:string,api:Api,enabled:boolean,tr:Tr,current=''){
   }
   const bridge=getBotBridge()
   const options={revalidateOnFocus:false,shouldRetryOnError:false,keepPreviousData:false}
+  const localOptions={...options,shouldRetryOnError:true,errorRetryCount:2,errorRetryInterval:1500}
   const local=useSWR(enabled?['bot-installed',api]:null,async()=>{
     const found=await bridge?.botAdapters?.()||[]
     return found.filter(k=>isAdapter(k)&&(k!=='dsh'||!!bridge?.botRemote))
-  },options)
+  },localOptions)
   const [setupError,error]=useState(false)
   const [opening,setOpening]=useState(false)
   // After restart the page may be ready before the desktop has attached the account.
@@ -136,7 +137,7 @@ export function useComputer(id:string,api:Api,enabled:boolean,tr:Tr,current=''){
     authorization:tr('请检查 SSH 密钥和主机指纹','Check SSH key and host identity'),
   })[connection]
   const detected=place==='local'||place==='auto'?local:other
-  const installed=detected.error?[]:detected.data||[]
+  const installed=detected.data||[]
   const [inspect,setInspect]=useState(false)
   const directory=useSWR<BotComputer[]>(enabled&&inspect&&current&&bridge?.botReceiver?['bot-computers',api]:null,
     ()=>api('/devices/computers'),{...options,refreshInterval:15000})
@@ -154,8 +155,8 @@ export function useComputer(id:string,api:Api,enabled:boolean,tr:Tr,current=''){
   const show=inspect||agent!=='bot'
   const discover=(refresh=false)=>bridge!.botModels!(id,remote?.id||'',installed,refresh)
   const models=useSWR(enabled&&id&&catalogued&&show&&installed.length&&target?
-    ['bot-models',api,id,target,installed]:null,()=>discover(),{...options,dedupingInterval:60000})
-  const catalog:CliCatalog=(!models.error&&models.data)||{}
+    ['bot-models',api,id,target,installed]:null,()=>discover(),{...(place==='local'?localOptions:options),dedupingInterval:60000})
+  const catalog:CliCatalog=models.data||{}
   function reason(a:Agent){
     if(a==='bot'||!catalogued||catalog[a]?.models.length)return ''
     if(models.isLoading||!models.data&&!models.error)return tr('检测中…','Checking…')
@@ -216,14 +217,16 @@ export function AdapterOptions({available,files=false}:{available:string[];files
     <option key={key} value={key} disabled={files}>{adapters[key]}</option>
   )}</>
 }
-export function ExecutionSettings({tr,c,change,pick,files=false}:{tr:Tr;c:ReturnType<typeof useComputer>;change:()=>void;pick?:()=>void;files?:boolean}){
-  const refresh=tr('重新检测','Check again')
-  const {setInspect}=c
+export function AgentModelControls({tr,c,inline=false,picker=false}:{tr:Tr;c:ReturnType<typeof useComputer>;inline?:boolean;picker?:boolean}){
   const selection=useRef<HTMLDivElement>(null)
   useEffect(()=>{
-    if(pick)selection.current?.scrollIntoView({block:'nearest'})
-  },[c.agent,c.place,c.model?.id,c.entry])
-  const controls=c.entry&&c.entry.models.length>0&&<div className={s.options} ref={selection}>
+    if(picker)selection.current?.scrollIntoView({block:'nearest'})
+  },[picker,c.agent,c.place,c.model?.id,c.entry])
+  if(!c.entry?.models.length)return inline?<div className={s.inlineOptions}>
+    <span>{!c.busy&&isAdapter(c.agent)&&!c.installed.includes(c.agent)?tr('未检测到 Agent','Agent not detected'):c.reason(c.agent)}</span>
+    {!c.busy&&<button type="button" onClick={()=>void c.refresh()}>{tr('重新检测','Check again')}</button>}
+  </div>:null
+  return <div className={inline?s.inlineOptions:s.options} data-agent-options={inline?'composer':'menu'} ref={selection}>
       <label>{tr('模型','Model')}
         <select value={c.model?.id||''} aria-label={tr('模型','Model')} title={c.model?.label}
           onChange={e=>c.selectModel(e.target.value)}>
@@ -240,6 +243,11 @@ export function ExecutionSettings({tr,c,change,pick,files=false}:{tr:Tr;c:Return
         </select>
       </label>}
     </div>
+}
+export function ExecutionSettings({tr,c,change,pick,files=false}:{tr:Tr;c:ReturnType<typeof useComputer>;change:()=>void;pick?:()=>void;files?:boolean}){
+  const refresh=tr('重新检测','Check again')
+  const {setInspect}=c
+  const controls=<AgentModelControls tr={tr} c={c} picker={!!pick}/>
   useEffect(()=>{setInspect(true);return ()=>setInspect(false)},[setInspect])
   return <div className={s.settings}>
     <div className={s.tabs}>{places.map((p,i)=>{

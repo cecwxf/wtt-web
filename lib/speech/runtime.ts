@@ -84,7 +84,8 @@ export function workletSource() {
           this.output.push(merged[index] * (1 - fraction) + merged[index + 1] * fraction);
           this.position += this.ratio;
         }
-        var consumed = Math.floor(this.position);
+        // Carry overshoot into the next input block (e.g. 128 samples at 48 kHz).
+        var consumed = Math.min(merged.length, Math.floor(this.position));
         this.pending = merged.slice(consumed);
         this.position -= consumed;
         while (this.output.length >= 1600) {
