@@ -1415,6 +1415,19 @@ test('account computers skip stale tickets and show the actual executing host',a
   await expect(page.getByText('Running locally',{exact:true})).toHaveCount(0)
 })
 
+test('account computers show a pending SSH claim instead of asking the sender to approve it',async({page})=>{
+  await prepare(page,false)
+  await page.route(recent,r=>r.fulfill({json:{profile:{id:bot,name:'Atlas',avatar:0,model:'flash',updated:stamp},
+    more:false,routines:[],runs:[{
+      id:'ssh',status:'approval',created:stamp,updated:stamp,prompt:'Read OS',answer:'',artifact:{},tokens:1,
+      location:{host:'SSH via Mac',source:'linux',adapter:'bot'},action:{kind:'desktop_tool',tool:'remote_shell'},
+      steps:[{name:'device_ticket',remote_ssh:true},{name:'remote_shell'}],
+    }]}}))
+  await page.goto('/bot')
+  await expect(page.getByRole('button',{name:'SSH via Mac · Waiting for device',exact:true})).toBeVisible()
+  await expect(page.getByText('Review on desktop',{exact:true})).toHaveCount(0)
+})
+
 test('account computers preserve the native sender and pin a remote destination',async({page})=>{
   await page.setViewportSize({width:820,height:700})
   await prepare(page,true,'62180507-270e-4055-a19b-a33993d0628a')

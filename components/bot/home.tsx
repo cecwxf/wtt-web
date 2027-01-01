@@ -1055,7 +1055,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   })
   // Native DSH owns the claim even in a second window without the original IPC event.
   // This only changes presentation. The originating desktop enforces its own rules.
-  const automatic=(r:Run)=>r.action.kind==='desktop_tool' && (r.id===autoRun||!!r.action.dispatch||
+  const automatic=(r:Run)=>r.action.kind==='desktop_tool' && (r.id===autoRun||!!r.action.dispatch||!!r.location?.source||
     r.steps.some(step=>step.name==='desktop_dsh'&&step.native))
   // The server's approval phase also covers the short wait for a native claim.
   const devicePending=(r:Run)=>r.status==='approval'&&automatic(r)&&(!ask||r.id!==autoRun)
