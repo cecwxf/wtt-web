@@ -1,0 +1,36 @@
+{
+  "privacy": {
+    "zh": [
+      "WTT Bot 隐私政策 · 测试版",
+      "WTT 使用手机号或第三方登录标识来识别账号并同步会员状态。商店处理付款，WTT 核验订单号、订阅状态和有效期，不收集银行卡资料。",
+      "对话、记忆、上传的文件及任务回执可能保存在 WTT 服务、已选择的设备或云电脑。即使本机执行，模型推理也需联网。经你同意，WTT 将对话、相关历史、文件片段和工具结果交由 DeepSeek 或所选模型处理，在线语音会交由 Cloudflare 处理。服务提供方可能在你所在地区之外处理数据。",
+      "相机、麦克风、照片、联系人、位置、日历及通知按功能请求。你可以在系统设置关闭权限。共享内容对所选受众可见。连接外部服务时，相关数据按操作发送至该服务。请谨慎授权。",
+      "你可在设置撤回本机 AI 授权、注销账号或联系支持。账号数据在服务所需期间保留；核实注销后删除相关个人数据，依法保留的账务、争议与安全记录除外。外部服务中的副本与他人拥有的数据需分别处理。举报会提交所选内容的摘要和标识供人工处理。",
+      "账户与隐私请求：www.wtt.sh/bot-account"
+    ],
+    "en": [
+      "WTT Bot Privacy Policy · Preview",
+      "WTT uses your phone or sign-in provider identifier to manage your account. Stores handle payment. WTT verifies order references, subscription status and expiry, not card details.",
+      "Conversations, memory, uploads and task results may persist on WTT, selected devices and cloud computers. Local execution still requires online inference. With consent, conversation context, relevant file excerpts and tool results go to DeepSeek or the chosen model. Cloudflare processes online speech. Processing may occur outside your country.",
+      "Camera, microphone, photos, contacts, location, calendar and notifications are requested when needed. Revoke permissions in device settings. Shared content is visible to the selected audience. Connected services receive data for requested operations.",
+      "Withdraw AI consent or request deletion in Settings. We retain account data while needed for service. After verification we remove associated personal data except legally required billing, dispute and security records. Copies held by third parties and data owned by others require separate handling. Reports include selected excerpts and references for review.",
+      "Account and privacy requests: www.wtt.sh/bot-account"
+    ]
+  },
+  "terms": {
+    "zh": [
+      "WTT Bot 用户协议 · 测试版",
+      "仅使用你拥有或获授权的账号、数据和设备。不得发布违法、侵权、骚扰、仇恨、性剥削、欺诈或危害他人的内容。用户应对共享的内容及执行权限负责。",
+      "AI 结果可能出错。执行、分享或发布前请核实。可在消息菜单举报不当回复，或在共享 Bot 列表举报和屏蔽发布者。违规内容可被移除，账号可能被限制。",
+      "Pro 月订阅以商店展示的本地价格自动续费。在下次扣费前通过对应商店管理或取消。删除应用或注销 WTT 不会取消订阅。恢复购买需使用原 WTT 和商店账号。",
+      "支持与账号申请：www.wtt.sh/bot-account"
+    ],
+    "en": [
+      "WTT Bot Terms of Use · Preview",
+      "Use only accounts, devices and data you are authorized to access. Illegal, infringing, abusive, hateful, exploitative, fraudulent and harmful content is prohibited. You are responsible for what you share and authorize.",
+      "AI can make mistakes. Check results before executing or publishing. Report answers in the message menu and report or block publishers in Shared Bots. Violations may result in removal or suspension.",
+      "Pro renews monthly at the local price shown by the store. Manage or cancel through that store before renewal. Removing the app or deleting WTT does not cancel billing. Restore with the original WTT and store accounts.",
+      "Support and account requests: www.wtt.sh/bot-account"
+    ]
+  }
+}
