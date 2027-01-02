@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, ArrowUp, Users, Square, Reply as ReplyIcon, Forward, Paperclip, X } from 'lucide-react'
 import useSWR,{useSWRConfig} from 'swr'
 import {continuesTask,routeMessage} from './room-routing'
+import {withoutChatPassword} from './private-login'
 import {useChatScroll} from './chat-scroll'
 import {useBotRequest} from './transport'
 import Markdown from './markdown'
@@ -146,6 +147,10 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access, upda
   }
   async function send() {
     if (!canSend) return
+    if(withoutChatPassword(draft)!==undefined){
+      fail(tr('群聊不会转发密码。请在桌面私聊中使用本机 SSH 登录。','Passwords are not shared with a group. Use local SSH in a private desktop chat.'))
+      return
+    }
     if(current){
       lock(true);fail('')
       try{

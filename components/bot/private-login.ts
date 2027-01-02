@@ -1,7 +1,6 @@
-// Keep marked SSH credentials out of the prompt. Return a draft for review,
-// never a replacement instruction to dispatch automatically.
+// Only detect a possible secret. The native bridge parses the actual send gesture.
 export function withoutChatPassword(text: string): string | undefined {
-  if (!/(?:\bssh(?:pass)?\b|登录|登陆|远程|(?:\d{1,3}\.){3}\d{1,3})/i.test(text)) return
+  if (!/(?:ssh|登录|登陆|远程|(?:\d{1,3}\.){3}\d{1,3}|(?:密码|口令|\bpassword\b|\bpasswd\b)\s*[:：=])/i.test(text)) return
   const cleaned = text
     .replace(/ssh:\/\/([^/\s:]+):[^\s]*@/gi, 'ssh://$1@')
     .replace(/\bsshpass\s+-p\s*(?:"(?:\\.|[^"\\])*"|'[^']*'|[^\r\n]*)/gi, '')
