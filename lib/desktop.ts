@@ -211,7 +211,7 @@ export type CompanionBridge = {
   portalPicker?:boolean
   pointHere?:(lang:string)=>Promise<string[]|undefined>
   windowDrafts?:boolean
-  referenceHere?:(lang:string,localDraft?:boolean)=>Promise<{images?:string[];portal?:boolean;captureFailed?:boolean;context?:(import('../components/bot/model').WindowReference&{icon?:string})|null}|undefined>
+  referenceHere?:(lang:string,localDraft?:boolean)=>Promise<{images?:string[];portal?:boolean;captureFailed?:boolean;blocked?:boolean;context?:(import('../components/bot/model').WindowReference&{icon?:string})|null}|undefined>
   cancelPoint?:()=>Promise<void>
   action:(action:'ready'|'chat'|'bar'|'expand'|'point'|'fold'|'main'|'menu'|'start'|'move'|'end')=>Promise<void>
   onView:(cb:(expanded:boolean,pick:boolean,bar?:boolean)=>void)=>()=>void
@@ -230,6 +230,7 @@ export interface WttDesktopBridge {
   botReady?:()=>void
   onBotUpdate?:(cb:(event:'probe'|'refresh'|'check')=>boolean)=>()=>void
   botRegion?:(lang:string,global?:boolean)=>Promise<string|undefined>
+  botPoint?:CompanionBridge['referenceHere']
   botRegions?:(lang:string,global:boolean,remaining:number)=>Promise<string[]|undefined>
   botPreferences?:(key?:string,value?:boolean|string)=>Promise<BotDeviceSettings>
   botRules?:(bot:string,group?:string,rule?:string)=>Promise<Record<string,string>>
@@ -359,7 +360,7 @@ declare global {
   interface Window {
     wttDesktop?: WttDesktopBridge;
     wttBotWindow?: {open:(id:string)=>Promise<void>; selectBot?:(id:string)=>Promise<void>;companion?:CompanionBridge} &
-      Partial<Pick<WttDesktopBridge,'botReceiver'|'botSSHProfiles'|'renewBotSession'|'onBotSession'|'botVault'|'botUpdate'|'botReady'|'onBotUpdate'|'botRegion'|'botRegions'|'botPreferences'|'botRules'|'onBotPreferences'|'openBotWindow'|'synthesizeSpeech'|'botDevice'|'sshCommands'|'privateSshDraft'|'localDsh'|'waitForDesktop'|'revokeBotAccess'|
+      Partial<Pick<WttDesktopBridge,'botReceiver'|'botSSHProfiles'|'renewBotSession'|'onBotSession'|'botVault'|'botUpdate'|'botReady'|'onBotUpdate'|'botRegion'|'botRegions'|'botPoint'|'botPreferences'|'botRules'|'onBotPreferences'|'openBotWindow'|'synthesizeSpeech'|'botDevice'|'sshCommands'|'privateSshDraft'|'localDsh'|'waitForDesktop'|'revokeBotAccess'|
         'nativeCli'|'botModels'|'botAdapters'|'botMcp'|'botRemote'|'sendBotFull'|'sendBotDispatch'|'primaryDispatch'|'roomAutoDispatch'|'roomAttachments'|'roomThreads'|'recoverBotTask'|'onBotAccess'|'stopBotTool'|'wakeBotJob'|'reviewBotTool'|'liveBrowser'|'platform'|
         'dynamicTools'|'desktopReview'|'unifiedDsh'|'computer'|'resident'|'computerLoop'|'localVision'|'sceneVision'|'deepSeekVision'|'visualGestures'|'canvasBoard'|'diagramEditor'|'goalPlanner'|'visualWorkspace'>>
   }

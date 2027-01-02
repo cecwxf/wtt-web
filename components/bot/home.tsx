@@ -906,24 +906,26 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
       addReference({app:tr('链接','Link'),url:url.href})
     }catch{return}
   }
-  async function point(global=false,quick?:AbortSignal){
+  async function point(global=false,quick?:AbortSignal,multi=false){
     if(!(quick?selectionAllowed:canSelect))return warn(tr('请先打开空闲的 Bot 私聊','Open an idle Bot chat first'))
     setSelecting(true)
     try{
       if(refs.length>=20)return warn(tr('每条消息最多 20 个附件','Maximum 20 files per message'))
       const bridge=getBotBridge()
       const lang=tr('zh','en')
-      const pick=quick&&pet?.referenceHere?await pet.referenceHere(lang,!!pet.windowDrafts):undefined
+      const native=!quick&&!multi&&bridge?.botPoint&&document.hasFocus()?bridge.botPoint:undefined
+      const pick=native?await native(lang):quick&&pet?.referenceHere?await pet.referenceHere(lang,!!pet.windowDrafts):undefined
       if(quick?.aborted||currentChat.current!==id)return
+      if(pick?.blocked)return warn(tr('不能引用密码输入框，请选择其他内容。','Password fields cannot be selected. Choose another item.'))
       if(pick?.captureFailed)return warn(pet?.portalPicker
         ?tr('无法读取所选窗口，请检查系统窗口共享和 PipeWire','Window unavailable. Check window sharing and PipeWire.')
         :tr('无法截取选区，请检查录屏权限或缩小选区','Check screen capture permissions or select a smaller area.'))
-      if(pick?.context===null)return warn(tr('无法读取引用，可拖入链接或拖动截图','No reference available. Drop a link or drag to capture.'))
+      if(pick?.context===null)return warn(tr('未能定位该窗口。请重新点选，也可拖动框选或选择整屏。','Window not found. Try again, drag an area or choose Full screen.'))
       if(pick?.context&&!pick.images?.length){
         return addReference(pick.context,true)
       }
       const source=pick?.context?windowItem(pick.context):undefined
-      const images=quick?(pet?.referenceHere?pick?.images:await pet?.pointHere?.(lang)):bridge?.botRegions?await bridge.botRegions(lang,global,20-refs.length):
+      const images=native?pick?.images:quick?(pet?.referenceHere?pick?.images:await pet?.pointHere?.(lang)):bridge?.botRegions?await bridge.botRegions(lang,global,20-refs.length):
         [await bridge?.botRegion?.(lang,global)]
       if(!images?.length||quick?.aborted||currentChat.current!==id)return
       const stamp=Date.now()
@@ -935,7 +937,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
       files.forEach(file=>screenPicks.current.add(file))
       if(files.length+refs.length+Number(!!source)>20)return warn(tr('每条消息最多 20 个附件','Maximum 20 files per message'))
       const autoVoice=files.length&&prefs.pointVoice&&!refs.length&&!draft&&!quote&&!live
-      if(quick&&pet?.windowDrafts&&files.length){
+      if((native||quick&&pet?.windowDrafts)&&files.length){
         if(append([...(source?[source]:[]),...files.map(file=>({name:file.name,content:'',kind:'image',size:file.size,preview:file,localPicture:file}))])){
           if(autoVoice)pointFiles.current=source?[source.context,...files]:files
           composer.current?.focus()
@@ -2503,7 +2505,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                   rows={1}
                   ref={composer}
                   maxLength={execution==='cloud'?1207:undefined}
-                  placeholder={pointHint?tr('悬停在任意内容上，点击即可选择','Hover over anything, click to select'):bar?tr('问点什么…','Ask anything…'):steering&&redirect?tr('补充要求，在原会话继续…','Redirect in this session…'):steering&&last?.action.interactive?tr('补充表单要求，先预览…','Preview form edits…'):steering&&reviewingResult?tr('补充要求，Bot 将在结果返回后处理…','Update how Bot handles the result…'):
+                  placeholder={pointHint?tr('悬停点选窗口，或拖动框选','Click a window or drag an area'):bar?tr('问点什么…','Ask anything…'):steering&&redirect?tr('补充要求，在原会话继续…','Redirect in this session…'):steering&&last?.action.interactive?tr('补充表单要求，先预览…','Preview form edits…'):steering&&reviewingResult?tr('补充要求，Bot 将在结果返回后处理…','Update how Bot handles the result…'):
                     controlling||steering?tr('补充当前任务…','Update current task…'):execution==='cloud'?tr('只读公开网页 · https://','Public pages only · https://'):b ? tr('发消息给 ', 'Message ') + b.name : tr('发消息给 WTT Bot','Message WTT Bot')}
                   value={sending&&sending.bot===id&&!sending.receipt?'':draftText}
                   readOnly={voice.dictating}
@@ -2552,6 +2554,8 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                       </>}
                       {standalone&&getBotBridge()?.botRegion&&<button type="button" disabled={!canSelect}
                         onClick={()=>{close();void point()}}><ScanLine size={15}/>{tr('划选屏幕提问','Point and Chat')}</button>}
+                      {standalone&&getBotBridge()?.botPoint&&<button type="button" disabled={!canSelect}
+                        onClick={()=>{close();void point(false,undefined,true)}}><ScanLine size={15}/>{tr('多区域截图','Capture multiple areas')}</button>}
                       <button type="button" onClick={()=>{close();open('studio')}}><Cloud size={15}/>{headings.studio}</button>
                       <button type="button" onClick={()=>{close();open('work')}}><FileText size={15}/>{tr('资料库','Library')}</button>
                       <button type="button" onClick={()=>{close();open('apps')}}><Plug size={15}/>{headings.apps}</button>
