@@ -6,7 +6,11 @@ import {adapters,adapterKeys} from './adapters'
 import type {Api,Binding,Profile,Schedule,Tr} from './model'
 import s from './binding.module.css'
 
-const builtin:CliModel[]=[{id:'flash',label:'DeepSeek Flash',efforts:[]},{id:'pro',label:'DeepSeek V4 Pro',efforts:[]}]
+const builtin:CliModel[]=[{id:'flash',label:'DeepSeek Flash'},{id:'pro',label:'DeepSeek V4 Pro'}]
+  .map(m=>({...m,efforts:['low','high','max'],preferred:'high'}))
+function compatibleEffort(model:CliModel|undefined,effort?:string|null){
+  return effort&&model?.efforts.includes(effort)?effort:model?.preferred||''
+}
 type Props={api:Api;tr:Tr;current:string;initial:Pick<Profile,'name'|'role'|'model'|'avatar'>&Partial<Profile>
   copy?:{skills:string[];routines:Schedule[]};home?:Binding;close:()=>void;finish:(id:string,draft?:string)=>Promise<void>}
 type Place={key:string;host:string;device?:string;profile?:string;disabled?:boolean;online:boolean}
@@ -40,29 +44,25 @@ export function ModelChoices({api,tr,current,value,apply}:Pick<Props,'api'|'tr'|
   const {adapter,device,profile}=value
   const discovery=useCatalog(api,current,adapter==='bot'?null:device,profile)
   const models=adapter==='bot'?builtin:discovery.data?.catalog?.[adapter]?.models||[]
-  const [model,select]=useState(value.model)
-  const [effort,think]=useState(value.effort||'')
-  const chosen=models.find(m=>m.id===model)
+  const chosen=models.find(m=>m.id===value.model)
   if(discovery.isLoading||discovery.data?.pending)return <div className={s.modelStatus} role="status">
     <LoaderCircle size={15} className={s.spin}/>{tr('正在获取模型','Loading models')}
   </div>
   if(!models.length)return <button className={s.modelStatus} type="button" onClick={()=>void discovery.mutate()}>{tr('重新检测模型','Retry discovery')}</button>
   return <div className={s.modelMenu}>
-    <label>{tr('模型','Model')}<select title={chosen?.label||model} value={model} onChange={e=>{
-      select(e.target.value);think(models.find(m=>m.id===e.target.value)?.preferred||'')
+    <label>{tr('模型','Model')}<select title={chosen?.label||value.model} value={value.model} onChange={e=>{
+      const model=e.target.value
+      apply({...value,model,effort:compatibleEffort(models.find(m=>m.id===model),value.effort)||null})
     }}>
-      {!chosen&&<option value={model} disabled>{model}</option>}
+      {!chosen&&<option value={value.model} disabled>{value.model}</option>}
       {models.map(m=><option key={m.id} value={m.id}>{m.label||m.id}</option>)}
     </select></label>
-    {!!chosen?.efforts.length&&<label>{tr('推理强度','Reasoning effort')}
-      <select value={effort} onChange={e=>think(e.target.value)}>
-        <option value="">{tr('默认','Default')}</option>
+    {!!chosen?.efforts.length&&<label>{tr('推理强度','Think Level')}
+      <select value={value.effort||(adapter==='bot'?'high':'')} onChange={e=>apply({...value,effort:e.target.value||null})}>
+        {adapter!=='bot'&&<option value="">{tr('默认','Default')}</option>}
         {chosen.efforts.map(e=><option key={e}>{e}</option>)}
       </select>
     </label>}
-    <button type="button" className={s.modelStatus} disabled={!chosen} onClick={()=>apply({...value,model,effort:effort||null})}>
-      <Check size={15}/>{tr('确定','Apply')}
-    </button>
   </div>
 }
 
@@ -159,13 +159,13 @@ export function BindingForm({api,tr,current,initial,home,close,finish,copy}:Prop
           {adapter!=='bot'&&!agents.includes(adapter)&&<option value={adapter} disabled>{adapters[adapter]}</option>}
         </select>
         <select value={model} aria-label={tr('模型','Model')} disabled={!!created.current} onChange={e=>{
-          const id=e.target.value;change(id);think(catalog?.[adapter]?.models.find(m=>m.id===id)?.preferred||'')
+          const id=e.target.value;change(id);think(compatibleEffort(models.find(m=>m.id===id),effort))
         }}>
           {!selected&&<option value={model} disabled>{model||'...'}</option>}
           {models.map(m=><option value={m.id} key={m.id}>{m.label||m.id}</option>)}
         </select>
-        {!!selected?.efforts.length&&<select aria-label={tr('推理强度','Reasoning effort')} value={effort} disabled={!!created.current} onChange={e=>think(e.target.value)}>
-          <option value="">{tr('默认','Default')}</option>{selected.efforts.map(e=><option key={e}>{e}</option>)}
+        {!!selected?.efforts.length&&<select aria-label={tr('推理强度','Think Level')} value={effort||(adapter==='bot'?'high':'')} disabled={!!created.current} onChange={e=>think(e.target.value)}>
+          {adapter!=='bot'&&<option value="">{tr('默认','Default')}</option>}{selected.efforts.map(e=><option key={e}>{e}</option>)}
         </select>}
         {loading&&<LoaderCircle className={s.spin}/>}
         {!initial.id&&!copy&&<button type="button" title={tr('Bot 指令','Instructions')} onClick={()=>toggle(!advanced)}><Settings2/></button>}

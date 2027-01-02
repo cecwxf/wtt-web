@@ -885,15 +885,19 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     const {target,device,profile,adapter,model,effort,version}=pendingModel
     const spec={target,device,profile,adapter,model,effort,version}
     applying.current.add(id)
-    void api<Binding>('/'+id+'/binding','PUT',spec).then(binding=>
-      refreshBots(prev=>prev&&({...prev,bots:prev.bots.map(item=>item.id===id?{...item,binding}:item)}),{revalidate:false})
-    ).catch(e=>{
+    let saved:Binding|undefined
+    void api<Binding>('/'+id+'/binding','PUT',spec).then(binding=>{
+      saved=binding
+      return refreshBots(prev=>prev&&({...prev,bots:prev.bots.map(item=>item.id===id?{...item,binding}:item)}),{revalidate:false})
+    }).catch(e=>{
       warn(e instanceof Error?e.message:tr('模型更新失败','Model update failed'))
       void refreshBots()
     }).finally(()=>{
       applying.current.delete(id)
       setChoices(prev=>{
-        if(prev[id]!==pendingModel)return prev
+        const latest=prev[id]
+        if(saved&&latest&&latest!==pendingModel&&(latest.model!==saved.model||latest.effort!==saved.effort))
+          return {...prev,[id]:{...latest,version:saved.version}}
         const next={...prev};delete next[id];return next
       })
     })
@@ -2677,19 +2681,18 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                   {(ssh||cli)&&<select hidden disabled value={cli||'auto'} data-local-adapter={cli}
                     data-model={cliModel} data-effort={cliEffort} data-remote-id={ssh?fixed.profile||'':undefined}>
                     <option value={cli||'auto'}>{fixed.adapter}</option></select>}
-                  {displayModel&&<ActionMenu picker key={id+':'+fixed.version} label={tr('模型与推理强度','Model and reasoning effort')} trigger={<>
+                  {displayModel&&<ActionMenu picker key={id} label={tr('模型与推理强度','Model and reasoning effort')} trigger={<>
                     <Sparkles size={15}/><span>{pendingModel&&live?tr('下次 · ','Next · '):''}
                       {displayModel.adapter==='bot'?(displayModel.model==='pro'?'DeepSeek V4 Pro':'DeepSeek Flash'):displayModel.model}
-                      {displayModel.effort?' · '+displayModel.effort:''}</span><ChevronDown size={13}/>
+                      {displayModel.effort?' · '+displayModel.effort:displayModel.adapter==='bot'?' · high':''}</span><ChevronDown size={13}/>
                   </>}>
-                    {close=><ModelChoices api={api} current={reviewDevice} tr={tr} value={displayModel} apply={choice=>{
-                      if(!applying.current.has(id))setChoices(prev=>{
+                    {()=><ModelChoices api={api} current={reviewDevice} tr={tr} value={displayModel} apply={choice=>{
+                      setChoices(prev=>{
                         const next={...prev}
-                        if(choice.model===fixed.model&&choice.effort===fixed.effort)delete next[id]
+                        if(!applying.current.has(id)&&choice.model===fixed.model&&choice.effort===fixed.effort)delete next[id]
                         else next[id]=choice
                         return next
                       })
-                      close()
                     }}/>}
                   </ActionMenu>}
                 </>}

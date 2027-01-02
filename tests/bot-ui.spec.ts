@@ -1558,9 +1558,10 @@ test('composer changes model and effort without moving the Bot or clearing its d
   await page.route('**/bot/devices/models',r=>r.fulfill({json:{catalog:{codex:{models:[
     {id:'first',efforts:['low']},{id:'second',efforts:['low','high'],preferred:'low'}
   ]}}}}))
-  await page.route('**/bot/'+bot+'/binding',r=>{
+  await page.route('**/bot/'+bot+'/binding',async r=>{
     saved.push(r.request().postDataJSON())
-    return r.fulfill({json:{...r.request().postDataJSON(),version:4,host:'Mac',platform:'darwin'}})
+    if(saved.length===1)await new Promise(resolve=>setTimeout(resolve,300))
+    return r.fulfill({json:{...r.request().postDataJSON(),version:3+saved.length,host:'Mac',platform:'darwin'}})
   })
   await page.goto('/bot')
   const input=page.getByPlaceholder('Message Atlas')
@@ -1568,11 +1569,9 @@ test('composer changes model and effort without moving the Bot or clearing its d
   const menu=page.getByRole('button',{name:'Model and reasoning effort'})
   await menu.click()
   await page.getByRole('combobox',{name:'Model',exact:true}).selectOption('second')
-  await page.getByRole('combobox',{name:'Reasoning effort'}).selectOption('high')
-  const apply=page.getByRole('button',{name:'Apply',exact:true})
-  await expect(apply).toHaveCSS('display','flex')
-  await apply.click()
-  await expect.poll(()=>saved).toEqual([{...binding,model:'second',effort:'high'}])
+  await expect(page.getByRole('button',{name:'Apply',exact:true})).toHaveCount(0)
+  await page.getByRole('combobox',{name:'Think Level'}).selectOption('high')
+  await expect.poll(()=>saved).toEqual([{...binding,model:'second'},{...binding,version:4,model:'second',effort:'high'}])
   await expect(menu).toContainText('second · high')
   await expect(input).toHaveValue('Keep this draft')
   await expect(page.getByTitle('Mac').first()).toBeVisible()
