@@ -104,7 +104,8 @@ export function Studio({api,root,name,token,tr,initial}:WorkshopProps){
       <button title={tr('刷新','Refresh')} disabled={saving} onClick={()=>void mutate()}><RefreshCw size={16}/></button>
     </div>
     {url&&<>
-      <a className={s.line} href={url} target="_blank" rel="noreferrer">{tr('打开预览','Open preview')}</a>
+      <small>{data.published?tr('公网地址','Public URL'):tr('上次发布的地址','Previous publication')}</small>
+      <a className={s.line} style={{overflowWrap:'anywhere'}} href={url} target="_blank" rel="noreferrer">{url}</a>
       <div className={s.row}>
         <button title={tr('复制链接','Copy link')} onClick={()=>void navigator.clipboard.writeText(url)
           .then(()=>notice(true)).catch(()=>fail(url))}><Copy size={15}/>{copied?tr('已复制','Copied'):tr('复制链接','Copy link')}</button>

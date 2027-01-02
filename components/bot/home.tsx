@@ -5,7 +5,7 @@ import { useSession } from 'next-auth/react'
 import { signOut } from '@/lib/sign-out'
 import type { SettingsPage } from '@/components/ui/wtt-settings-modal'
 import { TemplatePanel } from './template'
-import { DraftAttachment, Originals, UploadLibrary, WindowCard, useUploads, type Reference } from './attachments'
+import { CloudLibrary, CloudOutputs, DraftAttachment, Originals, PagePreview, UploadLibrary, WindowCard, useUploads, type Reference } from './attachments'
 import Markdown from './markdown'
 import {APP_MENTION,AppCatalog} from './apps'
 import {Marketplace,type ConnectorDirectory} from './market'
@@ -1617,6 +1617,14 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
       if(localUI&&local&&(!desktop||!bridge?.sendBotFull||!bridge.localDsh))
         throw Error(tr('本机执行未就绪，草稿已保留。','Local execution unavailable. Draft kept.'))
       // Native policy remains authoritative, including changes after this check.
+      if(local&&ssh&&!cli&&bridge?.botPreferences){
+        const {version,pending}=await bridge.botPreferences()
+        const old=/^1\.1\.0-beta\.(\d+)$/.exec(version)
+        if(old&&Number(old[1])<251){
+          if(!pending)void bridge.botUpdate?.('check',token).catch(()=>{})
+          throw Error(tr('远端 DSH 需要新版 WTT Bot，请在左下角更新并重启。草稿已保留。','Update and restart WTT Bot for remote DSH. Draft kept.'))
+        }
+      }
       if(local&&desktop&&bridge?.botRules&&(ssh||cli)&&!draft.trimStart().startsWith('/')){
         const rules=await bridge.botRules(id)
         const caps=(await api<{rules:Record<string,string>}[]>('/'+id+'/device-rules?device='+desktop))[0]?.rules
@@ -2247,6 +2255,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                         : <Markdown text={r.answer} />
                     )}
                     {!!r.deliveries?.length&&<Originals files={r.deliveries} root={root} tr={tr} fail={fail}/>}
+                    {!!r.action.outputs?.length&&<CloudOutputs files={r.action.outputs} run={r.id} {...{api,root,tr,fail}}/>}
                     {r.action.origin && !r.action.interactive && <small className={s.origin}><Globe2 size={12}/>{r.action.origin}</small>}
                     {r.action.origin && r.steps[0]?.chat && !owner && canBrowse && ['failed','cancelled','thinking'].includes(r.status)
                       && (!live||r.id===lastId) && !r.steps.some(item=>['browser_edit','browser_press','browser_upload','browser_download','resumed_in'].includes(item.name))
@@ -2958,6 +2967,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                 </>}
                 {!!detail.attachments?.length&&<Originals files={detail.attachments} root={root} tr={tr} fail={fail}/>}
                 {!!detail.deliveries?.length&&<Originals files={detail.deliveries} root={root} tr={tr} fail={fail}/>}
+                {!!detail.action.outputs?.length&&<CloudOutputs files={detail.action.outputs} run={detail.id} {...{api,root,tr,fail}}/>}
                 {detail.artifact.name && <button className={s.taskLink} onClick={()=>open('file',detail)}><FileText size={15}/>{detail.artifact.name}</button>}
                 </div>
                 {detail.steps.map((item, i) => (
@@ -3072,6 +3082,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
               <>
                 {b&&<button type="button" className={s.line} onClick={()=>open('pages')}><FileText size={17}/>{headings.pages}<ChevronRight size={14}/></button>}
                 {b&&<button type="button" className={s.line} onClick={()=>open('studio')}><Cloud size={17}/>{headings.studio}<ChevronRight size={14}/></button>}
+                {b&&<CloudLibrary key={root} {...{api,root,tr,fail}}/>}
                 {b&&<UploadLibrary api={api} root={root} tr={tr} token={token} fail={fail}
                   add={!reading&&!busy&&!goal&&!['agent','cloud'].includes(execution)?item=>{
                     if(append([item])){open(null);composer.current?.focus()}
@@ -3142,7 +3153,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                       }catch(e){fail(e);return}
                     }
                     a.href=URL.createObjectURL(blob)
-                    a.download = /\.(txt|md|csv|json|xlsx)$/i.test(name) ? name : name + '.txt'
+                    a.download = /\.(txt|md|csv|json|xlsx|html?)$/i.test(name) ? name : name + '.txt'
                     a.click()
                     setTimeout(() => URL.revokeObjectURL(a.href), 3000)
                   }}
@@ -3159,7 +3170,8 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                   const content=detail.artifact.content!
                   if(append([{name:detail.artifact.name!,content:content.slice(0,32000),partial:content.length>32000}])){setMode(localUI?'auto':'direct');open(null)}
                 }}><Paperclip size={15}/>{tr('作为下一条消息的附件','Attach to next message')}</button>}
-                {detail.action.cloud || detail.steps[0]?.name==='browser_agent' ?
+                {/\.html?$/i.test(detail.artifact.name)?<PagePreview html={detail.artifact.content||detail.answer} title={detail.artifact.name}/>:
+                 detail.action.cloud || detail.steps[0]?.name==='browser_agent' ?
                   <div className={s.localAnswer}>{detail.artifact.content}</div>:
                   <Markdown text={detail.artifact.content||detail.answer} />}
               </>

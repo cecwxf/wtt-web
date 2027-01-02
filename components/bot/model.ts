@@ -68,6 +68,7 @@ export type Run = {
     agent_model?:string
     cloud?:boolean
     sandbox?:boolean
+    outputs?:{path:string;size:number;version:string}[]
     placement?:'auto'|'explicit'
     round?:number
     resume?:string
@@ -188,6 +189,7 @@ export const stages = (tr: Tr): Record<string, string> => ({
   sampled:tr('已检查','Checked'),unchanged:tr('页面无变化','No change'),notify:tr('已开启通知','Notifications enabled'),
   cloud_browser: tr('云浏览器','Cloud browser'),
   sandbox: tr('云端 DSH','Cloud DSH'),
+  preview_failed:tr('网站未发布，请检查生成结果后重试','Site not published. Check the build and try again.'),
   sandbox_create: tr('正在创建云电脑','Creating cloud computer'),
   sandbox_create_retry: tr('正在重试创建云电脑','Retrying cloud setup'),
   sandbox_created: tr('云电脑已创建','Cloud computer created'),

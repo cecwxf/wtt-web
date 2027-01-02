@@ -12,7 +12,7 @@ const previewTypes:Record<string,string>={
   png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',webp:'image/webp',gif:'image/gif',bmp:'image/bmp',avif:'image/avif',
   mp4:'video/mp4',mov:'video/quicktime',webm:'video/webm',ogg:'audio/ogg',wav:'audio/wav',mp3:'audio/mpeg',
   pdf:'application/pdf',txt:'text/plain',log:'text/plain',json:'text/plain',csv:'text/plain',tsv:'text/plain',
-  md:'text/markdown',markdown:'text/markdown',yaml:'text/plain',yml:'text/plain',xml:'text/plain',html:'text/plain',
+  md:'text/markdown',markdown:'text/markdown',yaml:'text/plain',yml:'text/plain',xml:'text/plain',html:'text/html',htm:'text/html',
   css:'text/plain',js:'text/plain',ts:'text/plain',tsx:'text/plain',py:'text/plain',sql:'text/plain',
 }
 function previewType(name:string){
@@ -20,19 +20,26 @@ function previewType(name:string){
   return Object.prototype.hasOwnProperty.call(previewTypes,ext)?previewTypes[ext]:undefined
 }
 const textLimit=512*1024
+const office=/\.(docx?|pptx?|xlsx?|odt|ods|odp|wps|et|dps)$/i
+export function PagePreview({html,title}:{html:string;title:string}){
+  const policy="default-src 'none'; base-uri 'none'; form-action 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:"
+  return <iframe className={s.pagePreview} title={title} sandbox="" referrerPolicy="no-referrer"
+    srcDoc={'<meta http-equiv="Content-Security-Policy" content="'+policy+'">'+html.replace(/<meta\b[^>]*>/gi,'')}/>
+}
 
-type Preview={name:string;mime:string;url?:string;text?:string;excerpt?:boolean}
+type Preview={name:string;mime:string;url?:string;text?:string;excerpt?:boolean;converted?:boolean}
 function PreviewDialog({item,tr,close}:{item:Preview;tr:Tr;close:()=>void}){
   const viewer=useRef<HTMLDialogElement>(null)
   useEffect(()=>{viewer.current?.showModal()},[])
   return <dialog ref={viewer} aria-label={tr('预览 ','Preview ')+item.name} className={s.viewer} onClose={close}
     onClick={e=>{if(e.target===viewer.current)viewer.current?.close()}}>
     <div><span title={item.name}>{item.name}</span>
-      {item.url&&<a href={item.url} download={item.name} title={tr('下载原件','Download original')}
+      {item.url&&!item.converted&&<a href={item.url} download={item.name} title={tr('下载原件','Download original')}
         aria-label={tr('下载原件','Download original')}><Download size={18}/></a>}
       <button onClick={()=>viewer.current?.close()} aria-label={tr('关闭','Close')}><X size={18}/></button></div>
     {item.excerpt&&<small>{tr('文本摘录','Text excerpt')}</small>}
     {item.mime==='application/pdf'&&item.url?<div className={s.documentPreview}><PdfViewer url={item.url}/></div>:
+     item.mime==='text/html'?<PagePreview title={item.name} html={item.text||''}/>:
      item.mime==='text/markdown'?<div className={s.textPreview}><Markdown text={item.text||''}/></div>:
      item.mime.startsWith('text/')?<pre className={s.textPreview}>{item.text}</pre>:
      item.mime.startsWith('video/')?<video controls playsInline src={item.url}/>:
@@ -321,7 +328,26 @@ async function readOriginal(request:BotRequest,path:string,size:number,signal:Ab
   }
 }
 
-export function Originals({files,root,tr,fail}:{files:Upload[];root:string;tr:Tr;fail:(e:unknown)=>void}){
+type CloudFile=NonNullable<Run['action']['outputs']>[number]
+type CloudProps={api:Api;root:string;tr:Tr;fail:(e:unknown)=>void}
+export function CloudLibrary({api,root,tr,fail}:CloudProps){
+  const [open,toggle]=useState(false)
+  const [limit,more]=useState(20)
+  const {data,error,isLoading,mutate}=useSWR(open?['cloud-output',root,api]:null,()=>api<CloudFile[]>(root+'/outputs'),
+    {revalidateOnFocus:false,shouldRetryOnError:false})
+  return <details onToggle={e=>toggle(e.currentTarget.open)} className={s.cloudLibrary}>
+    <summary>{tr('云端文件','Cloud files')} · /work</summary>
+    {isLoading?<LoaderCircle size={16}/>:error?<button onClick={()=>void mutate()}>{tr('重新加载','Retry')}</button>:
+      !data?.length?<small>{tr('暂无文件','No files yet')}</small>:
+      <CloudOutputs files={data.slice(0,limit)} {...{api,root,tr,fail}}/>}
+    {!!data&&data.length>limit&&<button onClick={()=>more(limit+20)}>{tr('更多','More')}</button>}
+  </details>
+}
+export function CloudOutputs({files,run,api,root,tr,fail}:CloudProps&{files:CloudFile[];run?:string}){
+  return <Originals {...{root,tr,fail}} files={files.map(f=>({name:f.path,size:f.size,cloud:f}))}
+    prepare={file=>api<Upload>(root+'/outputs','POST',{path:file.path,version:file.version,run})}/>
+}
+export function Originals({files,root,tr,fail,prepare}:{files:(Upload&{cloud?:CloudFile})[];root:string;tr:Tr;fail:(e:unknown)=>void;prepare?:(f:CloudFile)=>Promise<Upload>}){
   const request=useBotRequest()
   const [pending,set]=useState('')
   const [percent,progress]=useState(0)
@@ -331,12 +357,21 @@ export function Originals({files,root,tr,fail}:{files:Upload[];root:string;tr:Tr
   useEffect(()=>{
     if(preview?.url)return ()=>URL.revokeObjectURL(preview.url!)
   },[preview])
-  async function load(item:Upload,view=false){
-    if(!item.upload_id||pending)return
-    set(item.upload_id)
+  async function load(file:Upload&{cloud?:CloudFile},view=false){
+    if((!file.upload_id&&!file.cloud)||pending)return
+    set(file.upload_id||file.name)
     progress(0)
     const ctrl=controller.current=new AbortController()
     try{
+      const item=file.cloud&&prepare?await prepare(file.cloud):file
+      if(!item.upload_id||ctrl.signal.aborted)return
+      if(view&&office.test(item.name)){
+        const pdf=await request(endpoint(root,item.upload_id)+'/preview',{signal:ctrl.signal})
+        if(!pdf.ok)throw Error(tr('文档转换失败，可下载原件','Cannot preview. Download the original instead.'))
+        const blob=await pdf.blob()
+        if(!ctrl.signal.aborted)show({url:URL.createObjectURL(blob),name:item.name,mime:'application/pdf',converted:true})
+        return
+      }
       const picker=(window as Window & {showSaveFilePicker?:(options:{suggestedName:string})=>Promise<FileSystemFileHandle>}).showSaveFilePicker
       const large=(item.size||0)>64*MB
       // Ask during the user gesture. Don't hold the complete file in the renderer.
@@ -360,10 +395,11 @@ export function Originals({files,root,tr,fail}:{files:Upload[];root:string;tr:Tr
       const mime=previewType(item.name)
       if(view&&mime){
         const isText=mime.startsWith('text/')
-        const previewText=isText?await blob.slice(0,textLimit).text():undefined
+        const limit=mime==='text/html'?12*MB:textLimit
+        const previewText=isText?await blob.slice(0,limit).text():undefined
         if(ctrl.signal.aborted)return
         show({url:URL.createObjectURL(blob.slice(0,blob.size,mime)),name:item.name,mime,text:previewText,
-              excerpt:isText&&blob.size>textLimit})
+              excerpt:isText&&blob.size>limit})
       }else{
         const a=document.createElement('a')
         a.href=URL.createObjectURL(blob)
@@ -376,13 +412,15 @@ export function Originals({files,root,tr,fail}:{files:Upload[];root:string;tr:Tr
   return <div className={s.originals}>{files.map(f=>{
     if(f.window)return <WindowCard key={f.name} item={f.window} tr={tr}/>
     const expired=!!f.expires&&Date.parse(f.expires)<Date.now()
-    const canPreview=!!previewType(f.name)&&(f.size||0)<=64*MB
-    return <div key={f.upload_id||f.name}>
-      <button type="button" disabled={!f.upload_id||!!pending||expired} onClick={()=>void load(f,canPreview)}
+    const canPreview=(!!previewType(f.name)||office.test(f.name))&&(f.size||0)<=64*MB
+    const key=f.upload_id||f.name
+    const available=!!(f.upload_id||f.cloud)&&!expired
+    return <div key={key}>
+      <button type="button" disabled={!available||!!pending} onClick={()=>void load(f,canPreview)}
         title={(canPreview?tr('预览 ','Preview '):tr('下载 ','Download '))+f.name}><Thumb item={{...f,content:''}}/><span>{f.name}</span></button>
-      <small>{expired?tr('已过期','Expired'):pending&&pending===f.upload_id?percent+'%':f.size?sizeText(f.size):''}</small>
-      {f.upload_id&&!expired&&<button type="button" disabled={!!pending} aria-label={tr('下载 ','Download ')+f.name}
-        onClick={()=>void load(f)}>{pending===f.upload_id?<LoaderCircle size={15}/>:<Download size={15}/>}</button>}
+      <small>{expired?tr('已过期','Expired'):pending===key&&percent?percent+'%':f.size?sizeText(f.size):''}</small>
+      {available&&<button type="button" disabled={!!pending} aria-label={tr('下载 ','Download ')+f.name}
+        onClick={()=>void load(f)}>{pending===key?<LoaderCircle size={15}/>:<Download size={15}/>}</button>}
     </div>
   })}
   {preview&&<PreviewDialog item={preview} tr={tr} close={()=>show(undefined)}/>}</div>
