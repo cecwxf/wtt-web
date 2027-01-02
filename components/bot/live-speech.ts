@@ -25,6 +25,7 @@ export class LiveSpeech {
   private active=0
   private frames=0
   private lead:Int16Array[]=[]
+  private connecting:Float32Array[]=[]
   private playing=new Set<AudioBufferSourceNode>()
   private next=0
   private pending=0
@@ -73,7 +74,11 @@ export class LiveSpeech {
           this.heartbeat=window.setInterval(()=>{
             if(ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify({type:'keepalive'}))
           },45000)
-          void this.listen().catch(e=>this.error(e))
+          const finishRequested=this.ending
+          this.ending=false
+          for(const chunk of this.connecting)this.accept(chunk)
+          this.connecting=[]
+          if(finishRequested)this.finish()
         }else if(msg.type==='partial'){
           this.events.partial(msg.text)
         }else if(msg.type==='spoken'){
@@ -90,6 +95,8 @@ export class LiveSpeech {
         }
       }catch(e){this.error(e)}
     }
+    // Buffer only during the provider handshake. Never replay after a hangup.
+    await this.listen()
   }
   private async listen(){
     const stream=await navigator.mediaDevices.getUserMedia({audio:{
@@ -108,6 +115,12 @@ export class LiveSpeech {
   }
   private accept(data:Float32Array){
     if(this.closed||this.ending||this.muted)return
+    if(!this.ready){
+      if(this.connecting.length>=90)return this.error(Error('Voice transcription failed: connection timeout'))
+      this.connecting.push(data)
+      this.events.level(Math.min(1,16*Math.sqrt(data.reduce((s,n)=>s+n*n,0)/data.length)))
+      return
+    }
     const ws=this.ws!
     if(ws.readyState!==WebSocket.OPEN||ws.bufferedAmount>480000)return this.error(Error('Voice transcription failed: network'))
     let power=0
@@ -158,6 +171,11 @@ export class LiveSpeech {
   }
   finish(){
     if(this.closed||this.call||this.ending)return
+    if(!this.ready){
+      this.ending=true
+      this.events.phase('recognizing')
+      return
+    }
     this.ending=true
     if(!this.frames&&!this.continued){this.events.final({text:''});return}
     if(this.frames<2)this.ws!.send(new Int16Array(this.rate/5))
@@ -167,7 +185,11 @@ export class LiveSpeech {
   mute(value:boolean){
     this.muted=value
     for(const t of this.mic?.getAudioTracks()||[])t.enabled=!value
-    if(value)this.events.level(0)
+    if(value){
+      this.connecting=[]
+      this.lead=[]
+      this.events.level(0)
+    }
   }
   result(delegation:string,text:string,done=true){
     if(this.ws?.readyState===WebSocket.OPEN)
@@ -201,6 +223,8 @@ export class LiveSpeech {
   cancel(){
     if(this.closed)return
     this.abort.abort()
+    this.connecting=[]
+    this.lead=[]
     clearInterval(this.heartbeat)
     clearTimeout(this.timer)
     this.mic?.getTracks().forEach(t=>t.stop())
