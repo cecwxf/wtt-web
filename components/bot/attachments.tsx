@@ -363,6 +363,11 @@ export function Originals({files,root,tr,fail,prepare}:{files:(Upload&{cloud?:Cl
     progress(0)
     const ctrl=controller.current=new AbortController()
     try{
+      // Preparing a cloud snapshot may outlive the click's user activation.
+      const picker=(window as Window & {showSaveFilePicker?:(options:{suggestedName:string})=>Promise<FileSystemFileHandle>}).showSaveFilePicker
+      const target=!view&&(file.size||0)>64*MB&&picker
+        ?await picker.call(window,{suggestedName:file.name.split('/').pop()!}):undefined
+      if(ctrl.signal.aborted)return
       const item=file.cloud&&prepare?await prepare(file.cloud):file
       if(!item.upload_id||ctrl.signal.aborted)return
       if(view&&office.test(item.name)){
@@ -372,10 +377,6 @@ export function Originals({files,root,tr,fail,prepare}:{files:(Upload&{cloud?:Cl
         if(!ctrl.signal.aborted)show({url:URL.createObjectURL(blob),name:item.name,mime:'application/pdf',converted:true})
         return
       }
-      const picker=(window as Window & {showSaveFilePicker?:(options:{suggestedName:string})=>Promise<FileSystemFileHandle>}).showSaveFilePicker
-      const large=(item.size||0)>64*MB
-      // Ask during the user gesture. Don't hold the complete file in the renderer.
-      const target=large&&picker?await picker.call(window,{suggestedName:item.name}):undefined
       const size=item.size||0
       if(!size)throw Error(tr('原件不可用','Original unavailable'))
       const dst=await target?.createWritable()
