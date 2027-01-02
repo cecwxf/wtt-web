@@ -265,7 +265,7 @@ export function UploadLibrary({api,tr,root,token,fail,add}:{api:Api;tr:Tr;root:s
 // The desktop credential never goes to the edge. A ticket authorizes just one window.
 async function readOriginal(request:BotRequest,path:string,size:number,signal:AbortSignal,
   consume:(bytes:Uint8Array<ArrayBuffer>,offset:number)=>Promise<void>,errorText:string){
-  let written=0,failures=0,direct=size>256*1024
+  let written=0,failures=0,direct=true
   while(written<size){
     const ctrl=new AbortController()
     const abort=()=>ctrl.abort()
