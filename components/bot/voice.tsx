@@ -479,7 +479,7 @@ export function useBotVoice(props:Props) {
     </div>}
     {transcript && <div className={s.transcript} role="log" aria-label={tr('通话记录','Show transcript')}>
       {turns.length?turns.map((line,index)=><p key={index}>{line.text}</p>):<small>{tr('暂无通话记录','No transcript yet')}</small>}</div>}
-    {settings && <div className={s.form} data-voice-settings>
+    {settings && !stream.current?.duplex && <div className={s.form} data-voice-settings>
       <label>{tr('声音','Voice')}<span className={s.voiceSelect}><select value={options.voice} onChange={e=>change({...options,voice:e.target.value})}>
         <option value="">{tr('系统默认','System default')}</option>
         {voices.map(v=><option key={v.voiceURI} value={v.voiceURI}>{v.name}</option>)}
@@ -499,7 +499,7 @@ export function useBotVoice(props:Props) {
         <time>{Math.floor(seconds/60)}:{String(seconds%60).padStart(2,'0')}</time>
         {phase==='speaking' && button(tr('跳过朗读','Skip reply'),<SkipForward/>,()=>{stream.current?.silence();resume();stopAudio()})}
         {button(tr('通话记录','Show transcript'),<Captions/>,()=>{configure(false);read(!transcript)},transcript)}
-        {button(tr('语音设置','Voice settings'),<Settings2/>,()=>{read(false);configure(!settings)},settings)}
+        {!stream.current?.duplex && button(tr('语音设置','Voice settings'),<Settings2/>,()=>{read(false);configure(!settings)},settings)}
         {button(muted?tr('取消静音','Unmute'):tr('静音','Mute'),muted?<MicOff/>:<Mic/>,toggleMute,muted)}
         <button type="button" className={s.hangup} aria-label={tr('挂断','Hang up')} title={tr('挂断','Hang up')} onClick={stop}><PhoneOff size={17}/></button>
       </> : <>

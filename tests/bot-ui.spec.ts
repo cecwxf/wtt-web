@@ -2485,6 +2485,7 @@ test('duplex voice keeps listening during playback and records casual turns with
   const button=(name:string)=>page.getByRole('button',{name,exact:true})
   await button('Start voice chat').click()
   await expect(page.locator('[data-interim=false]')).toHaveText('Hi there')
+  await expect(button('Voice settings')).toHaveCount(0)
   await expect.poll(()=>frames).toBeGreaterThan(10)
   await expect(page.locator('[data-phase=listening]')).toBeVisible()
   await button('Show transcript').click()
