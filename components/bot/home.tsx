@@ -916,6 +916,16 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
       const native=!quick&&!multi&&bridge?.botPoint&&document.hasFocus()?bridge.botPoint:undefined
       const pick=native?await native(lang):quick&&pet?.referenceHere?await pet.referenceHere(lang,!!pet.windowDrafts):undefined
       if(quick?.aborted||currentChat.current!==id)return
+      if(pick?.documentError)return warn(pick.documentError==='size'
+        ?tr('文档大于 128 MB，可改用普通附件上传。','For documents over 128 MB, use a regular attachment.')
+        :tr('无法读取已保存文档，请检查文件或另存为 PDF、DOCX、XLSX、PPTX。','Check the saved file or export to PDF, DOCX, XLSX or PPTX.'))
+      if(pick?.document){
+        const {name,bytes}=pick.document
+        const file=new File([new Uint8Array(bytes)],name,{type:/\.pdf$/i.test(name)?'application/pdf':'application/octet-stream'})
+        if(append([...(pick.context?[windowItem(pick.context)]:[]),
+          {name,content:'',kind:'file',size:file.size,preview:file,localPicture:file}]))composer.current?.focus()
+        return
+      }
       if(pick?.blocked)return warn(tr('不能引用密码输入框，请选择其他内容。','Password fields cannot be selected. Choose another item.'))
       if(pick?.captureFailed)return warn(pet?.portalPicker
         ?tr('无法读取所选窗口，请检查系统窗口共享和 PipeWire','Window unavailable. Check window sharing and PipeWire.')

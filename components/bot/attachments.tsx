@@ -150,7 +150,7 @@ export function useUploads(root:string,api:Api,tr:Tr,refs:Reference[],
   }
   async function sendPictures(){
     const result=await add(refs.flatMap(f=>f.localPicture?[f.localPicture]:[]),undefined,true)
-    if(!result)throw Error(tr('画面尚未上传','Window image not uploaded'))
+    if(!result)throw Error(tr('引用尚未上传','Reference not uploaded'))
     return result
   }
   return {add,sendPictures,remove,dragging,drag,reading:!!progress,bar:progress&&
@@ -229,6 +229,7 @@ export function DraftAttachment({item,tr,remove,disabled,fail,displayName=item.n
   if(item.context)return <WindowCard item={item.context} icon={item.icon} tr={tr} disabled={disabled} remove={remove}/>
   const title=tr('预览 ','Preview ')+displayName
   const label=<><Thumb item={item}/><span>{displayName}</span>
+    {item.localPicture&&item.kind==='file'&&tr(' · 原文档',' · Saved document')}
     {item.readable===false?(item.visual?tr(' · 首帧',' · Frame'):tr(' · 仅原件',' · Original only')):
       item.partial&&(['video','audio'].includes(item.kind||'')?tr(' · 前 30 秒',' · First 30s'):tr(' · 节选',' · Excerpt'))}</>
   return <div className={s.draftFile}>

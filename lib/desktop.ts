@@ -211,7 +211,8 @@ export type CompanionBridge = {
   portalPicker?:boolean
   pointHere?:(lang:string)=>Promise<string[]|undefined>
   windowDrafts?:boolean
-  referenceHere?:(lang:string,localDraft?:boolean)=>Promise<{images?:string[];portal?:boolean;captureFailed?:boolean;blocked?:boolean;context?:(import('../components/bot/model').WindowReference&{icon?:string})|null}|undefined>
+  referenceHere?:(lang:string,localDraft?:boolean)=>Promise<{images?:string[];portal?:boolean;captureFailed?:boolean;blocked?:boolean;
+    document?:{name:string;bytes:Uint8Array};documentError?:string;context?:(import('../components/bot/model').WindowReference&{icon?:string})|null}|undefined>
   cancelPoint?:()=>Promise<void>
   action:(action:'ready'|'chat'|'bar'|'expand'|'point'|'fold'|'main'|'menu'|'start'|'move'|'end')=>Promise<void>
   onView:(cb:(expanded:boolean,pick:boolean,bar?:boolean)=>void)=>()=>void
