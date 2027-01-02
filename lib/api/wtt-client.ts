@@ -1,4 +1,4 @@
-import { CLIENT_WTT_API_BASE } from '@/lib/api/base-url'
+import { CLIENT_WTT_API_BASE, WTT_RELAY_BASE } from '@/lib/api/base-url'
 
 const WTT_API_URL = CLIENT_WTT_API_BASE
 
@@ -96,7 +96,8 @@ class WTTApiClient {
       headers['Authorization'] = `Bearer ${this.token}`
     }
 
-    const response = await fetch(`${this.baseUrl}${endpoint}`, {
+    const base = endpoint.startsWith('/auth/') ? WTT_RELAY_BASE : this.baseUrl
+    const response = await fetch(`${base}${endpoint}`, {
       ...options,
       headers: {
         ...headers,

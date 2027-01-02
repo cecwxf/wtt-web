@@ -1,3 +1,5 @@
+import { CLIENT_WTT_API_BASE } from './api/base-url'
+
 export interface ProjectParticipant {
   participant_id: string; label: string; host_id: string; host_name: string; adapter: string; profile_id: string; transport_agent_id: string
 }
@@ -23,7 +25,7 @@ export class WorkspaceRequestError extends Error {
 export class WorkspaceProjectsApi {
   constructor(private readonly token: string) {}
   async request<T>(path: string, body?: unknown): Promise<T> {
-    const response = await fetch(`/api/wtt/workspaces${path}`, {
+    const response = await fetch(`${CLIENT_WTT_API_BASE}/workspaces${path}`, {
       method: body === undefined ? 'GET' : 'POST', headers: { Authorization: `Bearer ${this.token}`, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }), cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(15000),
     })

@@ -1,7 +1,7 @@
 'use client'
 
 import { ChevronDown, ChevronRight, MoreVertical, Plus, Trash2, Edit3, User } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { CLIENT_WTT_API_BASE } from '@/lib/api/base-url'
 import { useI18n } from '@/lib/i18n-provider'
 
@@ -149,15 +149,20 @@ export function AgentColumn({
   const [personaLoading, setPersonaLoading] = useState(false)
   const { t } = useI18n()
 
+  const workerHeaders = useMemo(() => {
+    const headers: Record<string,string> = {}
+    if (userToken) headers.Authorization = `Bearer ${userToken}`
+    return headers
+  }, [userToken])
   const fetchWorkers = useCallback(async (agentId: string) => {
     try {
-      const res = await fetch(`${API_BASE}/workers?agent_id=${agentId}`, { credentials: 'include' })
+      const res = await fetch(`${API_BASE}/workers?agent_id=${encodeURIComponent(agentId)}`, { headers: workerHeaders })
       if (res.ok) {
         const data = await res.json()
         setWorkersByAgent(prev => ({ ...prev, [agentId]: data }))
       }
     } catch {}
-  }, [])
+  }, [workerHeaders])
 
   // Fetch workers for ALL agents on mount and periodically
   useEffect(() => {
@@ -193,8 +198,7 @@ export function AgentColumn({
     try {
       const res = await fetch(`${API_BASE}/workers`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
+        headers: { ...workerHeaders, 'Content-Type': 'application/json' },
         body: JSON.stringify({
           agent_id: agentId,
           name: newWorkerName.trim(),
@@ -218,8 +222,7 @@ export function AgentColumn({
     try {
       await fetch(`${API_BASE}/workers/${workerId}`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
+        headers: { ...workerHeaders, 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: newName.trim() }),
       })
       fetchWorkers(agentId)
@@ -230,7 +233,7 @@ export function AgentColumn({
   const handleDeleteWorker = async (workerId: string, agentId: string) => {
     if (!confirm(t('agent.deleteWorkerConfirm'))) return
     try {
-      await fetch(`${API_BASE}/workers/${workerId}`, { method: 'DELETE', credentials: 'include' })
+      await fetch(`${API_BASE}/workers/${workerId}`, { method: 'DELETE', headers: workerHeaders })
       fetchWorkers(agentId)
     } catch {}
     setWorkerMenuFor(null)
@@ -241,7 +244,7 @@ export function AgentColumn({
     setWorkerMenuFor(null)
     setPersonaLoading(true)
     try {
-      const res = await fetch(`${API_BASE}/workers/${worker.id}/persona`, { credentials: 'include' })
+      const res = await fetch(`${API_BASE}/workers/${worker.id}/persona`, { headers: workerHeaders })
       if (res.ok) {
         const data = await res.json()
         setPersonaMd(data.persona_md || '')
@@ -256,8 +259,7 @@ export function AgentColumn({
     try {
       await fetch(`${API_BASE}/workers/${worker.id}/persona`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
+        headers: { ...workerHeaders, 'Content-Type': 'application/json' },
         body: JSON.stringify({ persona_md: personaMd }),
       })
       fetchWorkers(agentId)
@@ -425,12 +427,10 @@ export function AgentColumn({
                           className="group relative flex items-center gap-1.5 rounded-md px-2 py-1.5 hover:bg-white/80 dark:hover:bg-zinc-700/50 cursor-pointer"
                           onClick={async () => {
                             if (renamingWorker?.id === w.id) return
-                            const sessionHeaders: Record<string, string> = {}
-                            if (userToken) sessionHeaders['Authorization'] = `Bearer ${userToken}`
                             if (w.topic_id && onSelectWorkerTopic) {
                               // Still fetch session to get worker_md context
                               try {
-                                const res = await fetch(`${API_BASE}/workers/${w.id}/session`, { method: 'POST', credentials: 'include', headers: sessionHeaders })
+                                const res = await fetch(`${API_BASE}/workers/${w.id}/session`, { method: 'POST', headers: workerHeaders })
                                 if (res.ok) {
                                   const data = await res.json()
                                   onSelectWorkerTopic(data.topic_id || w.topic_id, {
@@ -448,7 +448,7 @@ export function AgentColumn({
                             }
                             // Ensure session topic exists
                             try {
-                              const res = await fetch(`${API_BASE}/workers/${w.id}/session`, { method: 'POST', credentials: 'include', headers: sessionHeaders })
+                              const res = await fetch(`${API_BASE}/workers/${w.id}/session`, { method: 'POST', headers: workerHeaders })
                               if (res.ok) {
                                 const data = await res.json()
                                 if (data.topic_id) {

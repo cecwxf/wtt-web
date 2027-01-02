@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { CLIENT_WTT_API_BASE } from '@/lib/api/base-url'
+import { WTT_RELAY_BASE } from '@/lib/api/base-url'
 import { useI18n } from '@/lib/i18n-provider'
 
 export default function ResetPasswordClient({ token }: { token: string }) {
@@ -34,7 +34,7 @@ export default function ResetPasswordClient({ token }: { token: string }) {
 
     setLoading(true)
     try {
-      const response = await fetch(`${CLIENT_WTT_API_BASE}/auth/reset-password`, {
+      const response = await fetch(`${WTT_RELAY_BASE}/auth/reset-password`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ token, new_password: password }),

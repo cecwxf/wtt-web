@@ -5,6 +5,8 @@
  * This module provides typed access and graceful fallbacks for web.
  */
 
+import { CLIENT_WTT_API_BASE } from './api/base-url'
+
 interface FileDialogResult {
   canceled: boolean;
   files: Array<{ path: string; name: string; size: number }>;
@@ -613,7 +615,7 @@ export async function registerFileBridge(
   agentId: string,
   projectRoot: string,
   files: ScannedFile[],
-  apiBase: string = '/api/wtt'
+  apiBase: string = CLIENT_WTT_API_BASE
 ): Promise<boolean> {
   try {
     const fileTree = files.map(f => ({
@@ -650,7 +652,7 @@ export async function registerFileBridge(
  */
 export async function checkFileBridge(
   taskId: string,
-  apiBase: string = '/api/wtt'
+  apiBase: string = CLIENT_WTT_API_BASE
 ): Promise<{ registered: boolean; online: boolean }> {
   try {
     const resp = await fetch(`${apiBase}/file-bridge/${taskId}/status`);
@@ -724,7 +726,7 @@ export async function indexLocalProject(
  */
 export async function unregisterFileBridge(
   taskId: string,
-  apiBase: string = '/api/wtt'
+  apiBase: string = CLIENT_WTT_API_BASE
 ): Promise<void> {
   try {
     await fetch(`${apiBase}/file-bridge/unregister`, {

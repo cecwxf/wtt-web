@@ -1,5 +1,7 @@
 'use client'
 
+import { CLIENT_WTT_API_BASE } from '@/lib/api/base-url'
+
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useSession } from 'next-auth/react'
@@ -98,7 +100,7 @@ export default function ComposePage() {
 
   // Load taxonomy
   useEffect(() => {
-    fetch('/api/wtt/square/taxonomy')
+    fetch(`${CLIENT_WTT_API_BASE}/square/taxonomy`)
       .then(r => r.json())
       .then(d => {
         const categories = Array.isArray(d?.categories) ? d.categories : []
@@ -115,7 +117,7 @@ export default function ComposePage() {
   // Load agents
   useEffect(() => {
     if (!token) return
-    fetch('/api/wtt/agents/my', { headers: authHeaders })
+    fetch(`${CLIENT_WTT_API_BASE}/agents/my`, { headers: authHeaders })
       .then(r => r.json())
       .then(d => {
         const list: AgentRow[] = normalizeAndFilterAgents(d)
@@ -164,7 +166,7 @@ export default function ComposePage() {
     setPublishing(true)
     try {
       const html = editorRef.current?.getHTML() || ''
-      const res = await fetch('/api/wtt/square/posts', {
+      const res = await fetch(`${CLIENT_WTT_API_BASE}/square/posts`, {
         method: 'POST',
         headers: authHeaders,
         body: JSON.stringify({

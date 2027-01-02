@@ -41,9 +41,8 @@ import { TableCell } from '@tiptap/extension-table-cell'
 import Placeholder from '@tiptap/extension-placeholder'
 import Underline from '@tiptap/extension-underline'
 import TextAlign from '@tiptap/extension-text-align'
-import { resolveWttUploadUrl } from '@/lib/api/base-url'
+import { CLIENT_WTT_API_BASE, resolveWttUploadUrl } from '@/lib/api/base-url'
 
-const CLIENT_WTT_API_BASE = '/api/wtt'
 const MAX_UPLOAD_BYTES = 100 * 1024 * 1024
 
 /* Shared rich-content CSS for editor & viewer (code blocks, tables, inline code) */

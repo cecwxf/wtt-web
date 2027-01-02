@@ -1,4 +1,4 @@
-import { CLIENT_WTT_API_BASE, DEFAULT_WTT_API_ORIGIN } from '@/lib/api/base-url'
+import { CLIENT_WTT_API_BASE, DEFAULT_WTT_API_ORIGIN, WTT_RELAY_BASE } from '@/lib/api/base-url'
 
 const PUBLIC_WTT_API_ORIGIN = 'https://www.waxbyte.com'
 
@@ -22,6 +22,7 @@ export function proxyMediaUrl(url: string): string {
   if (!raw) return raw
 
   const knownWttOrigins = Array.from(new Set([
+    WTT_RELAY_BASE,
     DEFAULT_WTT_API_ORIGIN.replace(/\/+$/, ''),
     'https://www.waxbyte.com',
     'https://waxbyte.com',
@@ -52,9 +53,8 @@ export function publicMediaUrl(url: string): string {
   const raw = String(url || '').trim()
   if (!raw) return raw
 
-  const clientBase = CLIENT_WTT_API_BASE.replace(/\/+$/, '')
-  if (raw.startsWith(`${clientBase}/`)) {
-    return `${PUBLIC_WTT_API_ORIGIN}${raw.slice(clientBase.length)}`
+  if (raw.startsWith(`${WTT_RELAY_BASE}/`)) {
+    return `${PUBLIC_WTT_API_ORIGIN}${raw.slice(WTT_RELAY_BASE.length)}`
   }
 
   if (/^\/?(?:media|artifacts)\//i.test(raw)) {

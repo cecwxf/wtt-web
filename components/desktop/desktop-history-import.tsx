@@ -1,5 +1,7 @@
 'use client'
 
+import { CLIENT_WTT_API_BASE } from '@/lib/api/base-url'
+
 import { useEffect, useRef, useState } from 'react'
 import { FileUp, GitFork, Loader2, Undo2, X } from 'lucide-react'
 import { getDesktopBridge } from '@/lib/desktop'
@@ -63,7 +65,7 @@ export function DesktopHistoryImport({ token, hosts, en, onClose }: { token: str
     if (!archive || !agentId || !consent || busy) return
     setBusy(true); setError('')
     try {
-      const response = await fetch('/api/wtt/hosts/history-import', { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      const response = await fetch(`${CLIENT_WTT_API_BASE}/hosts/history-import`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ agent_id: agentId, source_format: archive.source_format, source_sha256: archive.source_sha256,
           title: archive.title, messages: archive.messages, confirmed: true }), signal: AbortSignal.timeout(30000) })
       if (!response.ok) throw new Error(`History import failed (${response.status})`)

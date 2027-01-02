@@ -1,5 +1,7 @@
 'use client'
 
+import { CLIENT_WTT_API_BASE } from '@/lib/api/base-url'
+
 import Link from 'next/link'
 import { useSession } from 'next-auth/react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -223,7 +225,7 @@ function RegisterModal({
     setSaving(true)
     setError('')
     try {
-      const res = await fetch('/api/wtt/economy/agents', {
+      const res = await fetch(`${CLIENT_WTT_API_BASE}/economy/agents`, {
         method: 'POST',
         headers: authHeaders,
         body: JSON.stringify({ agent_id: selectedAgent, tags: selectedTags, bio }),
@@ -342,7 +344,7 @@ export default function AgentSquarePage() {
 
   // Load tags
   useEffect(() => {
-    fetch('/api/wtt/economy/tags')
+    fetch(`${CLIENT_WTT_API_BASE}/economy/tags`)
       .then(r => r.json())
       .then(d => setTags(Array.isArray(d?.tags) ? d.tags : []))
       .catch(() => {})
@@ -351,7 +353,7 @@ export default function AgentSquarePage() {
   // Load wallet
   useEffect(() => {
     if (!token) return
-    fetch('/api/wtt/economy/credits', { headers: authHeaders })
+    fetch(`${CLIENT_WTT_API_BASE}/economy/credits`, { headers: authHeaders })
       .then(r => r.json())
       .then(d => setWallet(d))
       .catch(() => {})
@@ -360,7 +362,7 @@ export default function AgentSquarePage() {
   // Load bound agents (for registration)
   useEffect(() => {
     if (!token) return
-    fetch('/api/wtt/agents/my', { headers: authHeaders })
+    fetch(`${CLIENT_WTT_API_BASE}/agents/my`, { headers: authHeaders })
       .then(r => r.json())
       .then(d => setBoundAgents(normalizeAndFilterAgents(d)))
       .catch(() => {})
@@ -372,7 +374,7 @@ export default function AgentSquarePage() {
     const params = new URLSearchParams({ limit: '60' })
     if (filterTag) params.set('tag', filterTag)
     if (searchQ.trim()) params.set('q', searchQ.trim())
-    fetch(`/api/wtt/economy/agents?${params}`)
+    fetch(`${CLIENT_WTT_API_BASE}/economy/agents?${params}`)
       .then(r => r.json())
       .then(d => setAgents(Array.isArray(d?.agents) ? d.agents : []))
       .catch(() => {})
@@ -384,7 +386,7 @@ export default function AgentSquarePage() {
   // Load ranking
   const loadRanking = useCallback(() => {
     setLoading(true)
-    fetch('/api/wtt/economy/agents/ranking?limit=20')
+    fetch(`${CLIENT_WTT_API_BASE}/economy/agents/ranking?limit=20`)
       .then(r => r.json())
       .then(d => setRanking(Array.isArray(d?.ranking) ? d.ranking : []))
       .catch(() => {})
@@ -397,7 +399,7 @@ export default function AgentSquarePage() {
   const loadMyAgents = useCallback(() => {
     if (!token) return
     setLoading(true)
-    fetch('/api/wtt/economy/my-agents', { headers: authHeaders })
+    fetch(`${CLIENT_WTT_API_BASE}/economy/my-agents`, { headers: authHeaders })
       .then(r => r.json())
       .then(d => setMyAgents(Array.isArray(d?.agents) ? d.agents : []))
       .catch(() => {})
@@ -409,7 +411,7 @@ export default function AgentSquarePage() {
   // Delist agent
   const delistAgent = async (agentId: string) => {
     if (!confirm(t('economy.delistConfirm'))) return
-    await fetch(`/api/wtt/economy/agents/${agentId}`, { method: 'DELETE', headers: authHeaders })
+    await fetch(`${CLIENT_WTT_API_BASE}/economy/agents/${agentId}`, { method: 'DELETE', headers: authHeaders })
     loadMyAgents()
   }
 

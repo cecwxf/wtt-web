@@ -1,4 +1,5 @@
 import type { DesktopHostBridge, DesktopHostState } from './desktop'
+import { CLIENT_WTT_API_BASE } from './api/base-url'
 
 export interface AccountHost {
   host_id: string
@@ -25,7 +26,7 @@ export class DesktopHostsApi {
     const controller = new AbortController()
     const timeout = setTimeout(() => controller.abort(), 15000)
     try {
-      const response = await this.fetcher(`/api/wtt${path}`, {
+      const response = await this.fetcher(`${CLIENT_WTT_API_BASE}${path}`, {
         method: body === undefined ? 'GET' : 'POST',
         headers: { Authorization: `Bearer ${this.token}`, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),

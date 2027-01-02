@@ -1039,7 +1039,7 @@ function DocumentSidePreview({ file, onClose }: { file: ConversationFile; onClos
     setTextError('')
     if (!isTextLike) return
     setLoadingText(true)
-    fetch(previewUrl, { credentials: 'include' })
+    fetch(previewUrl, { credentials: 'same-origin' })
       .then((res) => {
         if (!res.ok) throw new Error(`${res.status}`)
         return res.text()

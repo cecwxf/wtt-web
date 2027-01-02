@@ -4,7 +4,7 @@ import { signIn } from 'next-auth/react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { FormEvent, Suspense, useEffect, useState } from 'react'
 import { Github, Lock, Phone, Send, Twitter, User } from 'lucide-react'
-import { CLIENT_WTT_API_BASE } from '@/lib/api/base-url'
+import { WTT_RELAY_BASE } from '@/lib/api/base-url'
 import { WttLogo } from '@/components/ui/wtt-logo'
 
 type AuthTab = 'signin' | 'register'
@@ -58,7 +58,7 @@ function MobileLoginInner() {
     setInfo('')
     setSendingCode(purpose)
     try {
-      const res = await fetch(`${CLIENT_WTT_API_BASE}/auth/phone/send-code`, {
+      const res = await fetch(`${WTT_RELAY_BASE}/auth/phone/send-code`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ phone: normalized, purpose }),
@@ -138,7 +138,7 @@ function MobileLoginInner() {
     }
     setLoading(true)
     try {
-      const res = await fetch(`${CLIENT_WTT_API_BASE}/auth/phone/register`, {
+      const res = await fetch(`${WTT_RELAY_BASE}/auth/phone/register`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

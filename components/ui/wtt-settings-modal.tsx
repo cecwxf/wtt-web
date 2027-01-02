@@ -24,7 +24,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
-import { CLIENT_WTT_API_BASE, resolveWttUploadUrl } from "@/lib/api/base-url";
+import { CLIENT_WTT_API_BASE, WTT_RELAY_BASE, resolveWttUploadUrl } from "@/lib/api/base-url";
 import { useI18n } from "@/lib/i18n-provider";
 import { Avatar } from "@/components/ui/avatar";
 import { AccountHostsPanel } from "@/components/desktop/account-hosts-panel";
@@ -1664,7 +1664,7 @@ export function WttSettingsModal({
     setMobileLoginInfo("");
     try {
       const response = await fetch(
-        `${CLIENT_WTT_API_BASE}/auth/mobile-login/session`,
+        `${WTT_RELAY_BASE}/auth/mobile-login/session`,
         {
           method: "POST",
           headers: {
@@ -1698,7 +1698,7 @@ export function WttSettingsModal({
     }
     try {
       await fetch(
-        `${CLIENT_WTT_API_BASE}/auth/mobile-login/session/${encodeURIComponent(mobileLoginSession.session_id)}/cancel`,
+        `${WTT_RELAY_BASE}/auth/mobile-login/session/${encodeURIComponent(mobileLoginSession.session_id)}/cancel`,
         {
           method: "POST",
           headers: {
@@ -1723,7 +1723,7 @@ export function WttSettingsModal({
     const timer = setInterval(async () => {
       try {
         const response = await fetch(
-          `${CLIENT_WTT_API_BASE}/auth/mobile-login/session/${encodeURIComponent(sid)}`,
+          `${WTT_RELAY_BASE}/auth/mobile-login/session/${encodeURIComponent(sid)}`,
           {
             headers: { Authorization: `Bearer ${token}` },
           },

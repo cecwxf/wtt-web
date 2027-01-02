@@ -22,7 +22,7 @@ import {
   User,
   Workflow,
 } from "lucide-react";
-import { CLIENT_WTT_API_BASE } from "@/lib/api/base-url";
+import { WTT_RELAY_BASE } from "@/lib/api/base-url";
 import {
   ANDROID_APK_DOWNLOADS,
 } from "@/lib/android-apk";
@@ -262,7 +262,7 @@ export default function LoginPage() {
     setPhoneCodeSending(purpose);
     setPhoneCodeStatus((current) => ({ ...current, [purpose]: "正在发送验证码..." }));
     try {
-      const response = await fetch(`${CLIENT_WTT_API_BASE}/auth/phone/send-code`, {
+      const response = await fetch(`${WTT_RELAY_BASE}/auth/phone/send-code`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ phone: normalized, purpose }),
@@ -364,7 +364,7 @@ export default function LoginPage() {
     }
     setLoading(true);
     try {
-      const response = await fetch(`${CLIENT_WTT_API_BASE}/auth/phone/register`, {
+      const response = await fetch(`${WTT_RELAY_BASE}/auth/phone/register`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -413,7 +413,7 @@ export default function LoginPage() {
     }
     setLoading(true);
     try {
-      const response = await fetch(`${CLIENT_WTT_API_BASE}/auth/phone/reset-password`, {
+      const response = await fetch(`${WTT_RELAY_BASE}/auth/phone/reset-password`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

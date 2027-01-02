@@ -1,5 +1,7 @@
 'use client'
 
+import { CLIENT_WTT_API_BASE } from '@/lib/api/base-url'
+
 import Link from 'next/link'
 import { useSession } from 'next-auth/react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -83,7 +85,7 @@ export default function MySquarePage() {
     if (!token) return
     setLoading(true)
     const params = new URLSearchParams({ kind, author, limit: '120' })
-    fetch(`/api/wtt/square/me?${params}`, { headers: authHeaders })
+    fetch(`${CLIENT_WTT_API_BASE}/square/me?${params}`, { headers: authHeaders })
       .then(r => r.json())
       .then(d => {
         setData({

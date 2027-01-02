@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { CLIENT_WTT_API_BASE } from '@/lib/api/base-url'
+import { WTT_RELAY_BASE } from '@/lib/api/base-url'
 import { useI18n } from '@/lib/i18n-provider'
 
 type Status = 'loading' | 'success' | 'error'
@@ -25,7 +25,7 @@ export default function ActivateClient({ token }: { token: string }) {
       }
 
       try {
-        const r = await fetch(`${CLIENT_WTT_API_BASE}/auth/activate?token=${encodeURIComponent(token)}`)
+        const r = await fetch(`${WTT_RELAY_BASE}/auth/activate?token=${encodeURIComponent(token)}`)
         const data = await r.json().catch(() => ({}))
         if (!mounted) return
 

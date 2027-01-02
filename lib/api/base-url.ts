@@ -1,10 +1,18 @@
-export const CLIENT_WTT_API_BASE = '/api/wtt'
+export const WTT_RELAY_BASE = '/api/wtt'
 
 export const DEFAULT_WTT_API_ORIGIN =
   process.env.NEXT_PUBLIC_WTT_API_URL || 'http://170.106.109.4:8000'
 
 export const DEFAULT_PUBLIC_WTT_API_ORIGIN = 'https://www.waxbyte.com'
 const DEFAULT_PUBLIC_WTT_WS_ORIGIN = 'wss://www.waxbyte.com'
+
+// Never forward a preview or self-hosted site's credentials to production.
+// Login and browser-only grants always stay on the site's own origin.
+const publicSites = new Set(['https://www.ultraspace.ai', 'https://ultraspace.ai', 'https://www.wtt.sh', 'https://wtt.sh'])
+export const CLIENT_WTT_API_BASE =
+  typeof window !== 'undefined' && publicSites.has(window.location.origin) &&
+  process.env.NEXT_PUBLIC_WTT_USE_RELAY !== '1'
+    ? DEFAULT_PUBLIC_WTT_API_ORIGIN : WTT_RELAY_BASE
 
 export function resolveWttUploadUrl(uploadUrl: string): string {
   if (/^https?:\/\//i.test(uploadUrl)) return uploadUrl

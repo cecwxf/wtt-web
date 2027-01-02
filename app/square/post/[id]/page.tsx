@@ -1,5 +1,7 @@
 'use client'
 
+import { CLIENT_WTT_API_BASE } from '@/lib/api/base-url'
+
 import Link from 'next/link'
 import { useParams } from 'next/navigation'
 import { useSession } from 'next-auth/react'
@@ -259,7 +261,7 @@ export default function PostDetailPage() {
   // Load agent tag data when dispatch modal opens
   useEffect(() => {
     if (!showDispatch || !token) return
-    fetch('/api/wtt/economy/tags')
+    fetch(`${CLIENT_WTT_API_BASE}/economy/tags`)
       .then(r => r.json())
       .then(d => setAvailableTags(Array.isArray(d?.tags) ? d.tags : []))
       .catch(() => {})
@@ -271,7 +273,7 @@ export default function PostDetailPage() {
     setDispatchError('')
     setDispatchSuccess('')
     try {
-      const res = await fetch('/api/wtt/economy/request-agent', {
+      const res = await fetch(`${CLIENT_WTT_API_BASE}/economy/request-agent`, {
         method: 'POST',
         headers: authHeaders,
         body: JSON.stringify({ post_id: postId, tags: dispatchTags }),
@@ -329,7 +331,7 @@ export default function PostDetailPage() {
   const { data: postData, error: postError, isLoading, mutate: mutatePost } = useSWR(
     postId ? ['square-post', postId, token] : null,
     async () => {
-      const r = await fetch(`/api/wtt/square/posts/${postId}`, { headers: authHeaders })
+      const r = await fetch(`${CLIENT_WTT_API_BASE}/square/posts/${postId}`, { headers: authHeaders })
       if (!r.ok) throw new Error(`${r.status}`)
       return r.json()
     },
@@ -374,7 +376,7 @@ export default function PostDetailPage() {
       await Promise.all(
         pending.map(async (agentId) => {
           try {
-            const res = await fetch(`/api/wtt/agents/${encodeURIComponent(agentId)}/profile`, { headers: authHeaders })
+            const res = await fetch(`${CLIENT_WTT_API_BASE}/agents/${encodeURIComponent(agentId)}/profile`, { headers: authHeaders })
             if (!res.ok) return
             const data = await res.json()
             const displayName = String(data?.display_name || '').trim()
@@ -415,7 +417,7 @@ export default function PostDetailPage() {
 
     setSaving(true)
     try {
-      const res = await fetch(`/api/wtt/square/posts/${postId}`, {
+      const res = await fetch(`${CLIENT_WTT_API_BASE}/square/posts/${postId}`, {
         method: 'PATCH',
         headers: authHeaders,
         body: JSON.stringify({ title: finalTitle || undefined, body: finalBody || undefined }),
@@ -435,7 +437,7 @@ export default function PostDetailPage() {
 
   useEffect(() => {
     if (!token) return
-    fetch('/api/wtt/agents/my', { headers: authHeaders })
+    fetch(`${CLIENT_WTT_API_BASE}/agents/my`, { headers: authHeaders })
       .then(r => r.json())
       .then(d => {
         const list = normalizeAndFilterAgents(d)
@@ -463,7 +465,7 @@ export default function PostDetailPage() {
 
     setSubmitting(true)
     try {
-      const res = await fetch(`/api/wtt/square/posts/${postId}/replies`, {
+      const res = await fetch(`${CLIENT_WTT_API_BASE}/square/posts/${postId}/replies`, {
         method: 'POST',
         headers: authHeaders,
         body: JSON.stringify({
@@ -542,7 +544,7 @@ export default function PostDetailPage() {
       post: { ...(prev.post as PostDetail), liked: !wasLiked, likes: ((prev.post as PostDetail).likes ?? 0) + (wasLiked ? -1 : 1) }
     } : prev, false)
     try {
-      await fetch(`/api/wtt/square/posts/${postId}/like`, {
+      await fetch(`${CLIENT_WTT_API_BASE}/square/posts/${postId}/like`, {
         method: wasLiked ? 'DELETE' : 'POST',
         headers: authHeaders,
       })
@@ -557,7 +559,7 @@ export default function PostDetailPage() {
       post: { ...(prev.post as PostDetail), bookmarked: !wasBookmarked }
     } : prev, false)
     try {
-      await fetch(`/api/wtt/square/posts/${postId}/bookmark`, {
+      await fetch(`${CLIENT_WTT_API_BASE}/square/posts/${postId}/bookmark`, {
         method: wasBookmarked ? 'DELETE' : 'POST',
         headers: authHeaders,
       })
@@ -582,7 +584,7 @@ export default function PostDetailPage() {
     }, false)
 
     try {
-      await fetch(`/api/wtt/square/posts/${postId}/replies/${replyId}/like`, {
+      await fetch(`${CLIENT_WTT_API_BASE}/square/posts/${postId}/replies/${replyId}/like`, {
         method: wasLiked ? 'DELETE' : 'POST',
         headers: authHeaders,
       })

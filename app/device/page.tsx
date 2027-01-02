@@ -6,7 +6,7 @@ import { useSession } from "next-auth/react";
 import { useTheme } from "next-themes";
 import { Check, Laptop, Loader2, LockKeyhole, Moon, ShieldCheck, Sun, X } from "lucide-react";
 import { Suspense, useEffect, useState } from "react";
-import { CLIENT_WTT_API_BASE } from "@/lib/api/base-url";
+import { WTT_RELAY_BASE } from "@/lib/api/base-url";
 import { useI18n } from "@/lib/i18n-provider";
 
 type SessionWithAccessToken = { accessToken?: string };
@@ -98,7 +98,7 @@ function DeviceAuthorizationContent() {
     let cancelled = false;
     setLoading(true);
     setError("");
-    fetch(`${CLIENT_WTT_API_BASE}/auth/device/requests/${encodeURIComponent(code)}`, {
+    fetch(`${WTT_RELAY_BASE}/auth/device/requests/${encodeURIComponent(code)}`, {
       headers: { Authorization: `Bearer ${token}` },
       cache: "no-store",
     })
@@ -128,7 +128,7 @@ function DeviceAuthorizationContent() {
     setSubmitting(decision);
     setError("");
     try {
-      const response = await fetch(`${CLIENT_WTT_API_BASE}/auth/device/authorize`, {
+      const response = await fetch(`${WTT_RELAY_BASE}/auth/device/authorize`, {
         method: "POST",
         headers: {
           Authorization: `Bearer ${token}`,

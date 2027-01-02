@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test'
 
+test.use({ locale: 'zh-CN' })
+
 test('mobile auth waits for the native exchange before redirecting to login', async ({ page }) => {
   await page.route('**/api/**', route => route.fulfill({ contentType: 'application/json', body: '[]' }))
   await page.route('**/api/auth/session', route => route.fulfill({ contentType: 'application/json', body: '{}' }))

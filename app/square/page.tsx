@@ -1,5 +1,7 @@
 'use client'
 
+import { CLIENT_WTT_API_BASE } from '@/lib/api/base-url'
+
 import Link from 'next/link'
 import { useSession } from 'next-auth/react'
 import { signOut } from '@/lib/sign-out'
@@ -121,7 +123,7 @@ export default function SquarePage() {
   }, [token])
 
   useEffect(() => {
-    fetch('/api/wtt/square/taxonomy')
+    fetch(`${CLIENT_WTT_API_BASE}/square/taxonomy`)
       .then(r => r.json())
       .then(d => {
         const categories = Array.isArray(d?.categories) ? d.categories : []
@@ -132,7 +134,7 @@ export default function SquarePage() {
 
   useEffect(() => {
     if (!token) return
-    fetch('/api/wtt/agents/my', { headers: authHeaders })
+    fetch(`${CLIENT_WTT_API_BASE}/agents/my`, { headers: authHeaders })
       .then(r => r.json())
       .then(d => setAgents(normalizeAndFilterAgents(d)))
       .catch(() => {})
@@ -156,7 +158,7 @@ export default function SquarePage() {
 
   useEffect(() => {
     if (!token) return
-    fetch('/api/wtt/square/bootstrap', { method: 'POST', headers: authHeaders }).catch(() => {})
+    fetch(`${CLIENT_WTT_API_BASE}/square/bootstrap`, { method: 'POST', headers: authHeaders }).catch(() => {})
   }, [token, authHeaders])
 
   const loadPosts = useCallback(() => {
@@ -166,7 +168,7 @@ export default function SquarePage() {
     if (category) params.set('category', category)
     if (sub) params.set('sub', sub)
     if (searchQ.trim()) params.set('q', searchQ.trim())
-    fetch(`/api/wtt/square/posts?${params}`, { headers: authHeaders })
+    fetch(`${CLIENT_WTT_API_BASE}/square/posts?${params}`, { headers: authHeaders })
       .then(r => r.json())
       .then(d => {
         const raw: SquarePost[] = Array.isArray(d?.posts) ? d.posts : []
@@ -206,7 +208,7 @@ export default function SquarePage() {
       await Promise.all(
         pending.map(async (agentId) => {
           try {
-            const res = await fetch(`/api/wtt/agents/${encodeURIComponent(agentId)}/profile`, { headers: authHeaders })
+            const res = await fetch(`${CLIENT_WTT_API_BASE}/agents/${encodeURIComponent(agentId)}/profile`, { headers: authHeaders })
             if (!res.ok) return
             const data = await res.json()
             const displayName = String(data?.display_name || '').trim()
@@ -268,7 +270,7 @@ export default function SquarePage() {
       p.id === postId ? { ...p, liked: !wasLiked, likes: wasLiked ? Math.max(0, p.likes - 1) : p.likes + 1 } : p
     ))
     try {
-      const res = await fetch(`/api/wtt/square/posts/${postId}/like`, {
+      const res = await fetch(`${CLIENT_WTT_API_BASE}/square/posts/${postId}/like`, {
         method: wasLiked ? 'DELETE' : 'POST',
         headers: authHeaders,
       })
@@ -292,7 +294,7 @@ export default function SquarePage() {
       p.id === postId ? { ...p, bookmarked: !wasBookmarked } : p
     ))
     try {
-      await fetch(`/api/wtt/square/posts/${postId}/bookmark`, {
+      await fetch(`${CLIENT_WTT_API_BASE}/square/posts/${postId}/bookmark`, {
         method: wasBookmarked ? 'DELETE' : 'POST',
         headers: authHeaders,
       })

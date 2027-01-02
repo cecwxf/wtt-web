@@ -1,5 +1,7 @@
 import { expect, type Page, test } from '@playwright/test'
 
+test.use({ locale: 'zh-CN' })
+
 const agents = [
   { agent_id: 'agent-default', display_name: 'Default Agent' },
   { agent_id: 'agent-work', display_name: 'Work Agent' },
