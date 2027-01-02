@@ -2462,6 +2462,39 @@ test('voice reports a missing microphone and can be retried', async ({ page }) =
   await page.getByRole('button',{name:'Hang up',exact:true}).click()
 })
 
+test('voice falls back only before audio starts and releases the original mic',async({page})=>{
+  await prepare(page,false)
+  await page.addInitScript(()=>{
+    navigator.mediaDevices.getUserMedia=async()=>{
+      const stream=new AudioContext().createMediaStreamDestination().stream
+      const track=stream.getAudioTracks()[0],stop=track.stop.bind(track)
+      document.body.dataset.mics=String(1+Number(document.body.dataset.mics||0))
+      track.stop=()=>{stop();document.body.dataset.micStopped='yes'}
+      return stream
+    }
+  })
+  const tickets:string[]=[],commands:string[]=[]
+  await page.route('**/bot/*/speech/session',r=>{
+    tickets.push('voice-'+tickets.length)
+    return r.fulfill({json:{ticket:tickets.at(-1),rate:24000,duplex:true,webrtc:true}})
+  })
+  await page.routeWebSocket('**/bot/*/speech/stream?transport=webrtc',ws=>ws.onMessage(data=>{
+    if(typeof data!=='string')throw Error('RTC control must not contain microphone samples')
+    if(data==='voice-0')commands.push(data)
+    else if(JSON.parse(data).sdp){commands.push('offer');ws.close({code:1011})}
+  }))
+  await page.routeWebSocket('**/bot/*/speech/stream',ws=>ws.onMessage(data=>{
+    if(data==='voice-1'){commands.push(data);ws.send(JSON.stringify({type:'ready'}))}
+    if(typeof data!=='string'&&commands.at(-1)!=='pcm')commands.push('pcm')
+  }))
+  await page.goto('/desktop?bot=1')
+  await page.getByRole('button',{name:'Start voice chat',exact:true}).click()
+  await expect.poll(()=>commands).toEqual(['voice-0','offer','voice-1','pcm'])
+  await page.getByRole('button',{name:'Hang up'}).click()
+  await expect(page.locator('body')).toHaveAttribute('data-mics','1')
+  await expect(page.locator('body')).toHaveAttribute('data-mic-stopped','yes')
+})
+
 test('duplex voice keeps listening during playback and records casual turns without dispatch',async({page})=>{
   await prepare(page,false)
   await page.addInitScript(()=>{

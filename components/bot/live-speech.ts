@@ -32,6 +32,12 @@ export class LiveSpeech {
   private skipping=false
   private pending=0
   private heartbeat=0
+  private peer?:RTCPeerConnection
+  private channel?:RTCDataChannel
+  private monitor=0
+  private gain?:GainNode
+  private sink?:HTMLAudioElement
+  private rtcSpeaking=false
   private muted=false
   private continued=false
   private ending=false
@@ -45,7 +51,7 @@ export class LiveSpeech {
     clearTimeout(this.timer)
     this.timer=window.setTimeout(()=>this.error(new Error('Voice transcription failed: timeout')),ms)
   }
-  async start(bot:string,send:BotRequest){
+  async start(bot:string,send:BotRequest,relay=false):Promise<void>{
     const signal=this.abort.signal
     const ctx=this.ctx
     await ctx.resume()
@@ -58,10 +64,29 @@ export class LiveSpeech {
     this.rate=settings.rate
     this.duplex=settings.duplex
     if(this.closed)return
+    const endpoint=WS_BASE_URL+'/bot/'+encodeURIComponent(bot)+'/speech/stream'
+    if(!relay&&this.duplex&&settings.webrtc&&typeof RTCPeerConnection!=='undefined'){
+      clearTimeout(this.timer)
+      const mic=await this.microphone()
+      if(!mic)return
+      try{
+        await this.connectPeer(endpoint,settings.ticket,mic)
+        return
+      }catch(error){
+        // A new single-use ticket is safe only before any speech was sent.
+        if(this.closed)return
+        if(this.ready)throw error
+        this.closePeer()
+        mic.getAudioTracks()[0].enabled=!this.muted
+        this.ws?.close()
+        this.ws=undefined
+        return this.start(bot,send,true)
+      }
+    }
     const url=URL.createObjectURL(new Blob([workletSource(this.rate)],{type:'application/javascript'}))
     try{await ctx.audioWorklet.addModule(url)}finally{URL.revokeObjectURL(url)}
     if(this.closed)return
-    const ws=this.ws=new WebSocket(WS_BASE_URL+'/bot/'+encodeURIComponent(bot)+'/speech/stream')
+    const ws=this.ws=new WebSocket(endpoint)
     ws.binaryType='arraybuffer'
     ws.onopen=()=>{if(!this.closed)ws.send(settings.ticket)}
     ws.onclose=()=>this.error(new Error('Voice transcription failed: disconnected'))
@@ -100,7 +125,8 @@ export class LiveSpeech {
     // Buffer only during the provider handshake. Never replay after a hangup.
     await this.listen()
   }
-  private async listen(){
+  private async microphone(){
+    if(this.mic)return this.mic
     const stream=await navigator.mediaDevices.getUserMedia({audio:{
       ...(this.device?{deviceId:{exact:this.device}}:{}),channelCount:1,
       echoCancellation:true,noiseSuppression:true,autoGainControl:true}})
@@ -108,12 +134,155 @@ export class LiveSpeech {
     this.mic=stream
     if(this.muted)for(const t of stream.getAudioTracks())t.enabled=false
     stream.getAudioTracks()[0].onended=()=>this.error(Error('Microphone disconnected'))
+    return stream
+  }
+  private async listen(){
+    const stream=await this.microphone()
+    if(!stream)return
     const node=this.worklet=new AudioWorkletNode(this.ctx,'wtt-pcm-processor',{outputChannelCount:[1]})
     node.port.onmessage=e=>this.accept(e.data)
     node.onprocessorerror=()=>this.error(Error('Microphone disconnected'))
     this.ctx.createMediaStreamSource(stream).connect(node)
     node.connect(this.ctx.destination)
     this.events.phase('listening')
+  }
+  private async connectPeer(endpoint:string,ticket:string,mic:MediaStream){
+    const pc=this.peer=new RTCPeerConnection()
+    const channel=this.channel=pc.createDataChannel('oai-events')
+    // Keep the sender empty until both the media path and the trusted
+    // server-side session are ready, so a failed offer can't replay speech.
+    const {sender}=pc.addTransceiver('audio',{direction:'sendrecv'})
+    const ws=this.ws=new WebSocket(endpoint+'?transport=webrtc')
+    const current=()=>!this.closed&&pc===this.peer
+    let control=false, media=false, attaching=false
+    let incoming='',turn=0,lastInput=-1,lastOutput=-1
+    const input=this.ctx.createAnalyser(),output=this.ctx.createAnalyser()
+    const volume=this.gain=this.ctx.createGain()
+    mic.getAudioTracks()[0].enabled=false
+    pc.ontrack=e=>{
+      if(!current())return
+      const source=new MediaStream([e.track])
+      // Chromium needs a media element bound to the peer's audio track.
+      const sink=this.sink=new Audio()
+      sink.muted=true
+      sink.srcObject=source
+      void sink.play().catch(()=>{})
+      e.track.onended=()=>{sink.srcObject=null}
+      this.ctx.createMediaStreamSource(source).connect(output).connect(volume).connect(this.ctx.destination)
+    }
+    await new Promise<void>((resolve,reject)=>{
+      const failed=()=>{
+        if(!current())return
+        clearTimeout(timeout)
+        const error=Error('Voice transcription failed: WebRTC disconnected')
+        if(this.ready)this.error(error)
+        else reject(error)
+      }
+      const timeout=window.setTimeout(failed,10000)
+      const abort=()=>{clearTimeout(timeout);reject(Error('Call ended'))}
+      this.abort.signal.addEventListener('abort',abort,{once:true})
+      const connected=async()=>{
+        if(!current()||attaching||!control||!media)return
+        attaching=true
+        try{
+          await sender.replaceTrack(mic.getAudioTracks()[0])
+          if(!current())return
+          this.ctx.createMediaStreamSource(mic).connect(input)
+          this.ready=true
+          mic.getAudioTracks()[0].enabled=!this.muted
+          clearTimeout(timeout)
+          this.abort.signal.removeEventListener('abort',abort)
+          this.heartbeat=window.setInterval(()=>{
+            if(ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify({type:'keepalive'}))
+          },45000)
+          this.monitorPeer(input,output,volume)
+          this.events.phase('listening')
+          resolve()
+        }catch{failed()}
+      }
+      ws.onopen=async()=>{
+        try{
+          ws.send(ticket)
+          await pc.setLocalDescription(await pc.createOffer())
+          if(pc.iceGatheringState!=='complete')await new Promise<void>(done=>{
+            const timer=window.setTimeout(done,650)
+            pc.onicegatheringstatechange=()=>{
+              if(pc.iceGatheringState==='complete'){clearTimeout(timer);done()}
+            }
+          })
+          if(current())ws.send(JSON.stringify({sdp:pc.localDescription?.sdp}))
+        }catch{failed()}
+      }
+      ws.onclose=channel.onclose=failed
+      pc.onconnectionstatechange=()=>{if(pc.connectionState==='failed')failed()}
+      ws.onmessage=async e=>{
+        if(!current())return
+        try{
+          const msg=JSON.parse(e.data)
+          if(msg.type==='answer')await pc.setRemoteDescription({type:'answer',sdp:msg.sdp})
+          else if(msg.type==='ready'){control=true;void connected()}
+          else if(msg.type==='final'&&this.ready){
+            incoming=''
+            this.events.partial('')
+            this.events.final(msg)
+          }
+        }catch{failed()}
+      }
+      channel.onmessage=e=>{
+        if(!current())return
+        try{
+          const m=JSON.parse(e.data)
+          if(m.type==='session.started'){media=true;void connected()}
+          else if(m.type==='session.closed'||m.type==='error')failed()
+          else if(m.type==='session.input_transcript.delta'){
+            if(lastOutput>=lastInput&&m.start_ms-lastInput>=800)incoming=''
+            if(!incoming)turn++
+            incoming+=m.delta
+            lastInput=m.end_ms
+            this.events.partial(incoming,turn)
+          }else if(m.type==='session.output_transcript.delta'){
+            this.events.spoken(m.delta,lastOutput<0||m.start_ms-lastOutput>=1200)
+            lastOutput=m.end_ms
+          }
+        }catch{failed()}
+      }
+    })
+  }
+  private monitorPeer(input:AnalyserNode,output:AnalyserNode,volume:GainNode){
+    const samples=new Float32Array(input.fftSize)
+    const rms=(node:AnalyserNode)=>{
+      node.getFloatTimeDomainData(samples)
+      return Math.sqrt(samples.reduce((s,n)=>s+n*n,0)/samples.length)
+    }
+    this.monitor=window.setInterval(()=>{
+      const now=this.ctx.currentTime
+      const level=this.muted?0:rms(input)
+      this.events.level(Math.min(1,level*16))
+      if(rms(output)>.003)this.lastSound=now
+      this.active=level>.012?this.active+1:0
+      if(now-this.lastSound>.35)this.skipping=false
+      const speaking=this.lastSound>0&&now-this.lastSound<.25&&!this.skipping&&this.active<3
+      const gain=this.skipping||this.active>=3?0:1
+      if(volume.gain.value!==gain)volume.gain.value=gain
+      if(this.rtcSpeaking!==speaking){
+        this.rtcSpeaking=speaking
+        this.events.phase(speaking?'speaking':'listening')
+      }
+    },60)
+  }
+  private closePeer(){
+    clearInterval(this.monitor)
+    const pc=this.peer,channel=this.channel
+    this.peer=this.channel=undefined
+    this.gain?.disconnect()
+    this.gain=undefined
+    if(this.sink)this.sink.srcObject=null
+    this.sink=undefined
+    if(channel?.readyState==='open'){
+      channel.onmessage=e=>{if(JSON.parse(e.data).type==='session.closed')pc?.close()}
+      try{channel.send(JSON.stringify({type:'session.close'}))}catch{}
+      window.setTimeout(()=>pc?.close(),1500)
+    }else pc?.close()
   }
   private accept(data:Float32Array){
     if(this.closed||this.ending)return
@@ -192,7 +361,7 @@ export class LiveSpeech {
   setBusy(value:boolean){this.busy=value}
   mute(value:boolean){
     this.muted=value
-    for(const t of this.mic?.getAudioTracks()||[])t.enabled=!value
+    for(const t of this.mic?.getAudioTracks()||[])t.enabled=!value&&(!this.peer||this.ready)
     if(value){
       this.connecting=[]
       this.lead=[]
@@ -233,6 +402,7 @@ export class LiveSpeech {
   }
   silence(skip=true){
     this.skipping=skip
+    if(this.gain&&skip)this.gain.gain.value=0
     this.playing.forEach(source=>source.stop())
     this.playing.clear()
     this.next=0
@@ -247,6 +417,7 @@ export class LiveSpeech {
     clearInterval(this.heartbeat)
     clearTimeout(this.timer)
     this.mic?.getTracks().forEach(t=>t.stop())
+    this.closePeer()
     this.worklet?.port.close()
     this.worklet?.disconnect()
     this.ws?.close()
