@@ -1546,6 +1546,36 @@ test('template import waits for the recipient to pick their own computer and mod
   expect(copies[0]).toMatchObject({...template,binding:{device,adapter:'bot',model:'pro',target:'device',version:0}})
 })
 
+test('composer changes model and effort without moving the Bot or clearing its draft',async({page})=>{
+  await prepare(page,false)
+  await page.setViewportSize({width:1200,height:840})
+  const binding={target:'device',device:'d190d908-3f08-476d-a6a1-9c5db9746c09',profile:null,
+    adapter:'codex',model:'first',effort:'low',version:3}
+  const saved:unknown[]=[]
+  await page.route('**/api/wtt/bot',r=>r.fulfill({json:{paid:true,bots:[
+    {id:bot,name:'Atlas',updated:stamp,avatar:0,binding:{...binding,host:'Mac',platform:'darwin'}}
+  ]}}))
+  await page.route('**/bot/devices/models',r=>r.fulfill({json:{catalog:{codex:{models:[
+    {id:'first',efforts:['low']},{id:'second',efforts:['low','high'],preferred:'low'}
+  ]}}}}))
+  await page.route('**/bot/'+bot+'/binding',r=>{
+    saved.push(r.request().postDataJSON())
+    return r.fulfill({json:{...r.request().postDataJSON(),version:4,host:'Mac',platform:'darwin'}})
+  })
+  await page.goto('/bot')
+  const input=page.getByPlaceholder('Message Atlas')
+  await input.fill('Keep this draft')
+  const menu=page.getByRole('button',{name:'Model and reasoning effort'})
+  await menu.click()
+  await page.getByRole('combobox',{name:'Model',exact:true}).selectOption('second')
+  await page.getByRole('combobox',{name:'Reasoning effort'}).selectOption('high')
+  await page.getByRole('button',{name:'Apply',exact:true}).click()
+  await expect.poll(()=>saved).toEqual([{...binding,model:'second',effort:'high'}])
+  await expect(menu).toContainText('second · high')
+  await expect(input).toHaveValue('Keep this draft')
+  await expect(page.getByTitle('Mac').first()).toBeVisible()
+})
+
 test('fixed group calls continue without waiting for a full roster poll',async({page})=>{
   await prepare(page,false)
   await page.addInitScript(()=>Object.assign(window,{wttDesktop:{

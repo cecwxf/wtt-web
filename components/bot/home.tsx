@@ -97,7 +97,8 @@ import { RoomChat, type Room } from './room'
 import {destination,DispatchBar,useDispatch,shouldMatch} from './dispatch'
 import {Updates,useSteer} from './steering'
 import { NewBotDialog, ProfileForm, RoutineForm, WebhookDetails } from './forms'
-import {BindingForm,report} from './binding'
+import {BindingForm,ModelChoices,report} from './binding'
+import type {Binding} from './model'
 import {adapterKeys,adapters,executionLabel,executionOptions,ExecutionSettings,AgentModelControls,useComputer,isAdapter,RemoteDot,read as computerSettings} from './adapters'
 import { ActionMenu, ResizeRail } from './navigation'
 import s from './bot.module.css'
@@ -865,7 +866,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   useEffect(()=>{
     if(sending?.receipt&&!awaitingHistory)setSending(undefined)
   },[awaitingHistory,sending])
-  const modelOverride=!computer.catalogued&&nativeCli&&cli==='codex'&&(!!cliModel||last?.status==='failed'&&last.answer==='cli_model'&&
+  const modelOverride=!fixed&&!computer.catalogued&&nativeCli&&cli==='codex'&&(!!cliModel||last?.status==='failed'&&last.answer==='cli_model'&&
     remoteTurn(last)===ssh&&last.steps.some(step=>step.name==='local_agent'&&step.adapter==='codex'))
   const resumed=new Set<string>()
   runs.forEach((r,i)=>{
@@ -875,6 +876,28 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     if(origin&&r.steps.some(s=>s.name==='dsh_resume'&&s.previous===origin))resumed.add(prior.id)
   })
   const live = active(last?.status)
+  const [choices,setChoices]=useState<Record<string,Binding>>({})
+  const pendingModel=choices[id]
+  const displayModel=pendingModel||fixed
+  const applying=useRef(new Set<string>())
+  useEffect(()=>{
+    if(!pendingModel||live||busy||sending||!fixed||applying.current.has(id))return
+    const {target,device,profile,adapter,model,effort,version}=pendingModel
+    const spec={target,device,profile,adapter,model,effort,version}
+    applying.current.add(id)
+    void api<Binding>('/'+id+'/binding','PUT',spec).then(binding=>
+      refreshBots(prev=>prev&&({...prev,bots:prev.bots.map(item=>item.id===id?{...item,binding}:item)}),{revalidate:false})
+    ).catch(e=>{
+      warn(e instanceof Error?e.message:tr('模型更新失败','Model update failed'))
+      void refreshBots()
+    }).finally(()=>{
+      applying.current.delete(id)
+      setChoices(prev=>{
+        if(prev[id]!==pendingModel)return prev
+        const next={...prev};delete next[id];return next
+      })
+    })
+  },[api,pendingModel,fixed,id,live,busy,sending,refreshBots,tr])
   const [warm,setWarm]=useState<string[]>()
   const candidates=bots.filter(x=>x.id!==id&&!x.hidden&&x.latest&&!active(x.status))
     .slice(0,3).map(x=>x.id).join(',')
@@ -1542,6 +1565,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     ['auto','direct','sandbox'].includes(execution)
   const hasMessage=!!draftText.trim()||referenceOnly
   async function send(queueHere=false) {
+    if(pendingModel&&!live)return
     if(!hasMessage||reading||busy||awaitingHistory||!b||voice.active)return
     if(queueHere&&!canQueueHere)return
     reveal()
@@ -2653,10 +2677,21 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                   {(ssh||cli)&&<select hidden disabled value={cli||'auto'} data-local-adapter={cli}
                     data-model={cliModel} data-effort={cliEffort} data-remote-id={ssh?fixed.profile||'':undefined}>
                     <option value={cli||'auto'}>{fixed.adapter}</option></select>}
-                  <button type="button" className={s.mode} disabled={!!live} onClick={()=>editHome('bind')}>
-                    <Sparkles size={15}/><span>{fixed.adapter==='bot'?(fixed.model==='pro'?'DeepSeek V4 Pro':'DeepSeek Flash'):fixed.model}
-                    {fixed.effort?' · '+fixed.effort:''}</span><ChevronDown size={13}/>
-                  </button>
+                  {displayModel&&<ActionMenu picker key={id+':'+fixed.version} label={tr('模型与推理强度','Model and reasoning effort')} trigger={<>
+                    <Sparkles size={15}/><span>{pendingModel&&live?tr('下次 · ','Next · '):''}
+                      {displayModel.adapter==='bot'?(displayModel.model==='pro'?'DeepSeek V4 Pro':'DeepSeek Flash'):displayModel.model}
+                      {displayModel.effort?' · '+displayModel.effort:''}</span><ChevronDown size={13}/>
+                  </>}>
+                    {close=><ModelChoices api={api} current={reviewDevice} tr={tr} value={displayModel} apply={choice=>{
+                      if(!applying.current.has(id))setChoices(prev=>{
+                        const next={...prev}
+                        if(choice.model===fixed.model&&choice.effort===fixed.effort)delete next[id]
+                        else next[id]=choice
+                        return next
+                      })
+                      close()
+                    }}/>}
+                  </ActionMenu>}
                 </>}
                 {!goal && !fixed && localUI && <>
                   {/* The native preload checks the selected adapter and SSH destination on every trusted send. */}
@@ -2731,7 +2766,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                 {(!steering || !!draftText.trim()) && (
                   <button
                     className={s.send}
-                    disabled={voice.active || !hasMessage || busy || awaitingHistory || !b || reading || pool.missing || (!steering&&((!fixed&&!!cli&&(!computer.ready||computer.missing)) || (execution==='team'&&(!members.length||dispatch.missing)) || (goal && (!group || !!attachment))))}
+                    disabled={!!pendingModel&&!live || voice.active || !hasMessage || busy || awaitingHistory || !b || reading || pool.missing || (!steering&&((!fixed&&!!cli&&(!computer.ready||computer.missing)) || (execution==='team'&&(!members.length||dispatch.missing)) || (goal && (!group || !!attachment))))}
                     data-bot-send aria-label={steering?tr('补充当前任务','Update current task'):tr('发送', 'Send')}
                     title={steering?reviewingResult?tr('结果返回后由 Bot 处理','Bot will apply this to the result'):tr('补充当前任务','Update current task'):undefined}
                     onClick={() => void send()}

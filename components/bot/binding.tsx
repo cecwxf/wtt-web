@@ -1,12 +1,12 @@
 import {useRef,useState} from 'react'
 import {Check,ChevronDown,Cloud,Monitor,Terminal,LoaderCircle,ArrowUp,Settings2} from 'lucide-react'
 import useSWR from 'swr'
-import {getBotBridge,type BotComputer,type CliCatalog} from '@/lib/desktop'
+import {getBotBridge,type BotComputer,type CliCatalog,type CliModel} from '@/lib/desktop'
 import {adapters,adapterKeys} from './adapters'
 import type {Api,Binding,Profile,Schedule,Tr} from './model'
 import s from './binding.module.css'
 
-const builtin=[{id:'flash',label:'DeepSeek Flash',efforts:[] as string[]},{id:'pro',label:'DeepSeek V4 Pro',efforts:[] as string[]}]
+const builtin:CliModel[]=[{id:'flash',label:'DeepSeek Flash',efforts:[]},{id:'pro',label:'DeepSeek V4 Pro',efforts:[]}]
 type Props={api:Api;tr:Tr;current:string;initial:Pick<Profile,'name'|'role'|'model'|'avatar'>&Partial<Profile>
   copy?:{skills:string[];routines:Schedule[]};home?:Binding;close:()=>void;finish:(id:string,draft?:string)=>Promise<void>}
 type Place={key:string;host:string;device?:string;profile?:string;disabled?:boolean;online:boolean}
@@ -25,6 +25,43 @@ export function report(api:Api,device:string,profile:string){
     running.set(key,req)
   }
   return req
+}
+
+function useCatalog(api:Api,current:string,device?:string|null,profile?:string|null){
+  return useSWR(device?['models',api,device,profile||'',current]:null,async()=>{
+    if(device===current)return {catalog:await report(api,device,profile||'')}
+    return api<{pending?:boolean;catalog?:CliCatalog}>('/devices/models','POST',{device,profile})
+  },{refreshInterval:r=>r?.pending?2500:120000,shouldRetryOnError:false,revalidateOnFocus:false})
+}
+
+export function ModelChoices({api,tr,current,value,apply}:Pick<Props,'api'|'tr'|'current'>&{
+  value:Binding;apply:(choice:Binding)=>void
+}){
+  const {adapter,device,profile}=value
+  const discovery=useCatalog(api,current,adapter==='bot'?null:device,profile)
+  const models=adapter==='bot'?builtin:discovery.data?.catalog?.[adapter]?.models||[]
+  const [model,select]=useState(value.model)
+  const [effort,think]=useState(value.effort||'')
+  const chosen=models.find(m=>m.id===model)
+  if(discovery.isLoading||discovery.data?.pending)return <LoaderCircle className={s.spin}/>
+  if(!models.length)return <button type="button" onClick={()=>void discovery.mutate()}>{tr('重新检测模型','Retry discovery')}</button>
+  return <>
+    <label>{tr('模型','Model')}<select value={model} onChange={e=>{
+      select(e.target.value);think(models.find(m=>m.id===e.target.value)?.preferred||'')
+    }}>
+      {!chosen&&<option value={model} disabled>{model}</option>}
+      {models.map(m=><option key={m.id} value={m.id}>{m.label||m.id}</option>)}
+    </select></label>
+    {!!chosen?.efforts.length&&<label>{tr('推理强度','Reasoning effort')}
+      <select value={effort} onChange={e=>think(e.target.value)}>
+        <option value="">{tr('默认','Default')}</option>
+        {chosen.efforts.map(e=><option key={e}>{e}</option>)}
+      </select>
+    </label>}
+    <button type="button" disabled={!chosen} onClick={()=>apply({...value,model,effort:effort||null})}>
+      <Check size={15}/>{tr('确定','Apply')}
+    </button>
+  </>
 }
 
 export function BindingForm({api,tr,current,initial,home,close,finish,copy}:Props){
@@ -51,11 +88,7 @@ export function BindingForm({api,tr,current,initial,home,close,finish,copy}:Prop
   const place=places.find(p=>p.key===key)
   const host=computers.find(c=>c.device===place?.device)
   const native=host?.device===current
-  const discovery=useSWR(host?.online&&host.binding&&place&&!place.disabled?
-    ['models',api,host.device,place.profile||'',current]:null,async()=>{
-    if(native)return {catalog:await report(api,host!.device,place?.profile||'')}
-    return api<{pending?:boolean;catalog?:CliCatalog}>('/devices/models','POST',{device:host!.device,profile:place?.profile})
-  },{refreshInterval:r=>r?.pending?2500:120000,shouldRetryOnError:false,revalidateOnFocus:false})
+  const discovery=useCatalog(api,current,host?.online&&host.binding&&place&&!place.disabled?host.device:null,place?.profile)
   const catalog=discovery.data?.catalog
   const agents=adapterKeys.filter(a=>place?.profile?!!catalog?.[a]:host?.adapters?.includes(a))
   const models=adapter==='bot'?builtin:catalog?.[adapter]?.models||[]
