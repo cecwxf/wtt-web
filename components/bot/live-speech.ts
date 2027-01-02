@@ -10,6 +10,7 @@ type Events={
   spoken:(text:string,fresh?:boolean)=>void
   final:(turn:Turn)=>void
   interrupt:()=>void
+  history:()=>void
   fail:(e:unknown)=>void
 }
 
@@ -106,6 +107,8 @@ export class LiveSpeech {
           for(const chunk of this.connecting)this.accept(chunk)
           this.connecting=[]
           if(finishRequested)this.finish()
+        }else if(msg.type==='history'){
+          this.events.history()
         }else if(msg.type==='partial'){
           this.events.partial(msg.text,msg.turn)
         }else if(msg.type==='spoken'){
@@ -238,6 +241,7 @@ export class LiveSpeech {
           const msg=JSON.parse(e.data)
           if(msg.type==='answer')await pc.setRemoteDescription({type:'answer',sdp:msg.sdp})
           else if(msg.type==='ready'){control=true;void connected()}
+          else if(msg.type==='history')this.events.history()
           else if(msg.type==='final'&&this.ready){
             incoming=''
             this.events.partial('')
@@ -386,8 +390,20 @@ export class LiveSpeech {
     }
   }
   result(delegation:string,text:string,done=true){
-    if(this.ws?.readyState===WebSocket.OPEN)
-      this.ws.send(JSON.stringify({type:'result',delegation,text:Array.from(text).slice(0,3000).join(''),done}))
+    if(this.ws?.readyState!==WebSocket.OPEN||!text)return
+    // Keep frames under the signaling limit even after escaping control
+    // characters. Only the final packet requests a spoken summary.
+    let chunk=''
+    const send=(last:boolean)=>this.ws!.send(JSON.stringify({type:'result',delegation,text:chunk,done:last}))
+    for(const char of text){
+      if(chunk.length>=2000){send(false);chunk=''}
+      chunk+=char
+    }
+    send(done)
+  }
+  activity(run:string){
+    if(this.duplex&&this.ready&&this.ws?.readyState===WebSocket.OPEN)
+      this.ws.send(JSON.stringify({type:'activity',run}))
   }
   private play(bytes:ArrayBuffer){
     if(!this.duplex||bytes.byteLength<2)return

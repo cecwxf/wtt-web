@@ -862,7 +862,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const calls=[...earlierCalls,...(info?.calls||[])]
   const events:(VoiceCall|Run)[]=calls.length?[...runs,...calls].sort((a,b)=>
     Date.parse('ended' in a?a.ended:a.created)-Date.parse('ended' in b?b.ended:b.created)):runs
-  const last = runs.at(-1)
+  const last = info?.runs.findLast(r=>active(r.status))||info?.ongoing||runs.at(-1)
   const awaitingHistory=!!sending?.receipt&&sending.bot===id&&
     !runs.some(r=>r.id===sending.receipt||r.request_id===sending.request)
   useEffect(()=>{
@@ -1103,13 +1103,14 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
       textOnly:voiceTextOnly,mode:sandbox||execution==='sandbox'?'sandbox':execution==='agent'?'agent':'direct',
       agentModel:agent?.adapter==='codex'&&!b?.workspace?agentModel.trim():'',external:!!(cli||ssh)},
     blocked:busy||reading||controlling,
-    callBlocked:!!live||!!quote||!!draft||!!refs.length&&(!screenAttachment||voiceTextOnly)||!!owner||
+    callBlocked:!!quote||!!draft||!!refs.length&&(!screenAttachment||voiceTextOnly)||!!owner||
       !!pendingModel||!['auto','direct','sandbox','agent'].includes(execution)||
       !fixed&&!!cli&&(!computer.ready||computer.missing)||!fixed&&ssh&&!computer.remote||
       !!(localUI&&fixed?.device&&!reviewDevice&&!pet),
     selection:screenAttachment,prepareSelection:pendingPictures?readyPictures:undefined,
     consumed:file=>setRefs(items=>items.filter(x=>x.name!==file.name||x.upload_id!==file.upload_id||x.context!==file.window)),
-    setValue:text=>{write(prefix+text)},refresh,fail,clearError:()=>warn(''),runs})
+    setValue:text=>{write(prefix+text)},refresh,fail,clearError:()=>warn(''),
+    runs:info?.ongoing?[info.ongoing,...runs.filter(r=>r.id!==info.ongoing?.id)]:runs})
   useEffect(()=>{
     if(pet&&!chatShown&&voice.active)voice.stop()
   },[pet,chatShown,voice.active,voice.stop])
@@ -1377,7 +1378,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
           if (disposed) return
           warn(previous=>previous===offlineLabel?'':previous)
           await updateTimeline(
-            (old) => old && { ...old, runs: old.runs.map((r) =>
+            (old) => old && { ...old, ongoing:old.ongoing?.id===run.id?run:old.ongoing, runs: old.runs.map((r) =>
               r.id === run.id && active(r.status) && !(Date.parse(run.updated)<Date.parse(r.updated)) ? run : r) },
             false,
           )
@@ -1581,12 +1582,12 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const hasMessage=!!draftText.trim()||referenceOnly
   async function send(queueHere=false) {
     if(pendingModel&&!live)return
-    if(!hasMessage||reading||busy||awaitingHistory||!b||voice.active)return
+    if(!hasMessage||reading||busy||awaitingHistory||!b||voice.dictating)return
     if(queueHere&&!canQueueHere)return
     reveal()
     aim(false)
     if(!queueHere&&steering&&last){
-      if(busy||reading||!draft.trim()||voice.active||includesSshPassword())return
+      if(busy||reading||!draft.trim()||voice.dictating||includesSshPassword())return
       if(refs.length||quote||/^[\/@]/.test(draft.trimStart())||draft.length>12000)
         return warn(tr('请单独发送 12000 字以内的文字补充。','Send an update as plain text up to 12,000 characters.'))
       if(last.action.interactive){
@@ -2568,7 +2569,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
               </div>}
               {voice.bar}
               {!fixed&&cli&&computer.catalogued&&!voice.active&&!goal&&<AgentModelControls c={computer} tr={tr} inline/>}
-              <div className={s.composeLine} hidden={voice.call}>
+              <div className={s.composeLine}>
               <div className={s.input}>
                 <input
                   type="file" multiple
@@ -2761,7 +2762,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                   composer.current?.focus()
                   aim(!pointing)
                 },pointing)}
-                {icon(tr('展开对话','Expand chat'),<Maximize2 size={16}/>,()=>{aim(false);reveal()})}</>:voice.controls}
+                {icon(tr('展开对话','Expand chat'),<Maximize2 size={16}/>,()=>{aim(false);reveal()})}</>:!voice.call&&voice.controls}
                 {steering && (
                   <button
                     className={s.send}
@@ -2779,7 +2780,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                 {(!steering || !!draftText.trim()) && (
                   <button
                     className={s.send}
-                    disabled={!!pendingModel&&!live || voice.active || !hasMessage || busy || awaitingHistory || !b || reading || pool.missing || (!steering&&((!fixed&&!!cli&&(!computer.ready||computer.missing)) || (execution==='team'&&(!members.length||dispatch.missing)) || (goal && (!group || !!attachment))))}
+                    disabled={!!pendingModel&&!live || voice.dictating || !hasMessage || busy || awaitingHistory || !b || reading || pool.missing || (!steering&&((!fixed&&!!cli&&(!computer.ready||computer.missing)) || (execution==='team'&&(!members.length||dispatch.missing)) || (goal && (!group || !!attachment))))}
                     data-bot-send aria-label={steering?tr('补充当前任务','Update current task'):tr('发送', 'Send')}
                     title={steering?reviewingResult?tr('结果返回后由 Bot 处理','Bot will apply this to the result'):tr('补充当前任务','Update current task'):undefined}
                     onClick={() => void send()}

@@ -56,6 +56,7 @@ export function useBotVoice(props:Props) {
   const queue=useRef(Promise.resolve())
   const activeRun=useRef('')
   const delegation=useRef('')
+  const observed=useRef('')
   const native=useRef(false)
   const selection=useRef<Props['selection']>()
   const session=useRef({generation:0,phase:'idle' as Phase,call:false,muted:false,
@@ -80,6 +81,7 @@ export function useBotVoice(props:Props) {
     stream.current=undefined
     queue.current=Promise.resolve()
     activeRun.current=delegation.current=''
+    observed.current=''
     caption('');subtitle('');volume(0);setPending(false);setSteering(false)
     window.clearTimeout(state.timer)
     move('idle')
@@ -221,6 +223,11 @@ export function useBotVoice(props:Props) {
       })
     }
     const live=new LiveSpeech({
+      history:()=>{
+        if(!current())return
+        void mutate(['bot',latest.current.chatCache,bot]).catch(latest.current.fail)
+        void mutate(['bots',latest.current.chatCache]).catch(latest.current.fail)
+      },
       phase:next=>{
         if(!current())return
         started=true
@@ -299,7 +306,7 @@ export function useBotVoice(props:Props) {
           const previous=await account.api<Run>(path)
           if(state.generation!==generation)return
           if(previous.id!==run||previous.status!=='done'||previous.updates?.some(u=>u.id===request_id))throw error
-          if(delegation.current&&previous.answer)stream.current?.result(delegation.current,cleanSpeechText(previous.answer)||previous.answer)
+          if(delegation.current&&previous.answer)stream.current?.result(delegation.current,previous.answer)
           delegation.current=activeRun.current=''
           track('')
         }finally{
@@ -418,6 +425,29 @@ export function useBotVoice(props:Props) {
     return ()=>clearInterval(timer)
   },[call,state])
   const detached=call && state.owner!==bot
+  const ongoing=props.runs.findLast(r=>active(r.status))
+  const latestRun=ongoing||props.runs.at(-1)
+  const watching=!!latestRun&&!detached&&call&&phase!=='starting'&&
+    !latestRun.steps.some(s=>s.name==='live_chat')&&
+    (processing(latestRun)||Date.parse(latestRun.updated)>=state.started||observed.current.startsWith(latestRun.id+':'))
+  const revision=watching&&latestRun?[latestRun.id,latestRun.status,latestRun.steps.length,latestRun.updates?.length].join(':'):''
+  useEffect(()=>{
+    if(!revision||!latestRun||!stream.current?.duplex||observed.current===revision)return
+    const run=latestRun
+    // Reuse the normal Chat stream. Do not poll a second time for voice.
+    if(!activeRun.current&&processing(run)&&!pending){
+      activeRun.current=run.id
+      track(run.id)
+    }
+    const notify=()=>{
+      observed.current=revision
+      if(!delegation.current||processing(run))stream.current?.activity(run.id)
+    }
+    if(!processing(run)){notify();return}
+    const timer=window.setTimeout(notify,350)
+    return ()=>window.clearTimeout(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[revision,pending])
   const [background,setBackground]=useState<Run>()
   const visible=props.runs.find(run=>run.id===runId)
   const needsReply=!!runId && (detached || !visible)
@@ -428,6 +458,7 @@ export function useBotVoice(props:Props) {
     let closed=false
     let timer:number
     let errors=0
+    let progress=''
     const expired=()=>closed || generation!==state.generation || activeRun.current!==runId
     async function check(){
       if(expired())return
@@ -435,7 +466,13 @@ export function useBotVoice(props:Props) {
         const answer=await latest.current.api<Run>('/'+owner+'/runs/'+runId)
         if(expired())return
         errors=0
-        if(!processing(answer)){
+        if(processing(answer)){
+          const next=answer.status+':'+answer.steps.length
+          if(progress!==next){
+            progress=next
+            stream.current?.activity(answer.id)
+          }
+        }else{
           setBackground(answer)
           return
         }
@@ -449,20 +486,32 @@ export function useBotVoice(props:Props) {
     return ()=>{closed=true;window.clearTimeout(timer)}
     // eslint-disable-next-line react-hooks/exhaustive-deps
   },[needsReply,runId])
-  const reply=background?.id===runId?background:visible
+  const reply=visible|| (background?.id===runId?background:undefined)
   useEffect(()=>{
     if(steering||!reply||reply.id!==activeRun.current||processing(reply))return
     activeRun.current=''
     stream.current?.setBusy(false)
     setPending(false)
     track('')
+    if(stream.current?.duplex&&!delegation.current){
+      stream.current.activity(reply.id)
+      resume()
+      return
+    }
     if(reply.status!=='done'){
+      if(stream.current?.duplex&&delegation.current){
+        stream.current.result(delegation.current,JSON.stringify({status:reply.status,
+          message:reply.status==='approval'?tr('请查看待确认的操作','Review the pending action'):reply.answer}))
+        delegation.current=''
+        resume()
+        return
+      }
       fail(reply.status==='approval'?tr('请查看待确认的操作','Review the pending action'):reply.answer||tr('通话中断','Call interrupted'))
       return
     }
     const answer=cleanSpeechText(reply.answer)
     if(stream.current?.duplex&&delegation.current){
-      stream.current.result(delegation.current,answer||tr('任务已结束','Task finished'))
+      stream.current.result(delegation.current,reply.answer||tr('任务已结束','Task finished'))
       delegation.current=''
       resume()
       return

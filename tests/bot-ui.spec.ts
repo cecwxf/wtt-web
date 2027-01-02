@@ -2550,6 +2550,10 @@ test('duplex voice keeps listening during playback and records casual turns with
   const button=(name:string)=>page.getByRole('button',{name,exact:true})
   await button('Start voice chat').click()
   await expect(page.locator('[data-interim=false]')).toHaveText('Hi there')
+  const field=page.locator('[data-bot-input]')
+  await expect(field).toBeEditable()
+  await field.fill('Typed during the call')
+  await expect(page.getByRole('button',{name:'Send',exact:true})).toBeEnabled()
   await expect(button('Voice settings')).toHaveCount(0)
   await expect.poll(()=>frames).toBeGreaterThan(10)
   await expect(page.locator('[data-phase=listening]')).toBeVisible()
@@ -2559,7 +2563,32 @@ test('duplex voice keeps listening during playback and records casual turns with
   const before=frames
   await expect.poll(()=>frames).toBeGreaterThan(before+2)
   await button('Hang up').click()
+  await expect(field).toHaveValue('Typed during the call')
   expect(dispatches).toBe(0)
+})
+
+test('voice delivers a long agent report through the last character with one spoken completion',async({page})=>{
+  await prepare(page,false)
+  await page.addInitScript(()=>{
+    navigator.mediaDevices.getUserMedia=async()=>new AudioContext().createMediaStreamDestination().stream
+  })
+  const answer='阶段完成。'.repeat(1600)+'Last marker 8364'
+  const results:{text:string;done:boolean}[]=[]
+  await page.route('**/bot/*/speech/session',r=>r.fulfill({json:{ticket:'live',rate:24000,duplex:true}}))
+  await page.routeWebSocket('**/bot/*/speech/stream',ws=>ws.onMessage(data=>{
+    if(data==='live'){
+      ws.send(JSON.stringify({type:'ready'}))
+      ws.send(JSON.stringify({type:'final',delegation:'report',text:'Summarize the report'}))
+    }else if(typeof data==='string'&&JSON.parse(data).type==='result')results.push(JSON.parse(data))
+  }))
+  await page.route('**/bot/*/send',r=>r.fulfill({json:{id:'large'}}))
+  await page.route('**/bot/*/runs/large',r=>r.fulfill({json:{id:'large',status:'done',answer,steps:[],action:{}}}))
+  await page.goto('/desktop?bot=1')
+  await page.getByRole('button',{name:'Start voice chat'}).click()
+  await expect.poll(()=>results.at(-1)?.done).toBeTruthy()
+  expect(results.filter(r=>r.done)).toHaveLength(1)
+  expect(results.map(r=>r.text).join('')).toEqual(answer)
+  await page.getByRole('button',{name:'Hang up'}).click()
 })
 
 for(const outcome of ['finished','unconfirmed'] as const)

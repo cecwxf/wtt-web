@@ -117,6 +117,7 @@ export type Run = {
 }
 export type VoiceCall={id:string;ended:string;seconds:number}
 export type Timeline = {
+  ongoing?:Run
   calls?:VoiceCall[]
   template_id?: string
   remote?:string[]
