@@ -81,9 +81,8 @@ export function BindingForm({api,tr,current,initial,home,close,finish}:Props){
         await finish(initial.id)
         return
       }
-      const {id,...rest}=initial
       if(!created.current){
-        const saved=await api<{id:string}>('','POST',{...rest,role,binding,name:name.trim()||prompt.trim().slice(0,32)||place.host})
+        const saved=await api<{id:string}>('','POST',{...initial,id:undefined,role,binding,name:name.trim()||prompt.trim().slice(0,32)||place.host})
         created.current=saved.id
       }
       if(prompt.trim()&&native&&!host?.receive){
