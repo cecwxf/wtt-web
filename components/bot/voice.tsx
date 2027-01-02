@@ -41,7 +41,7 @@ export function useBotVoice(props:Props) {
   const [transcript,read]=useState(false)
   const [voices,setVoices]=useState<SpeechSynthesisVoice[]>([])
   const [seconds,tick]=useState(0)
-  const [turns,record]=useState<string[]>([])
+  const [turns,record]=useState<{id?:string;text:string}[]>([])
   const [runId,track]=useState('')
   const [options,change]=useState({rate:1,voice:'',lang:''})
   const send=useBotRequest()
@@ -175,8 +175,6 @@ export function useBotVoice(props:Props) {
   function start(chat:boolean,screen?:Props['selection']){
     if(!bot||state.phase!=='idle'||latest.current.blocked||chat&&latest.current.callBlocked)return
     if(!ready)return fail(tr('当前环境不支持录音','Voice capture is unavailable'))
-    if(chat&&!window.speechSynthesis&&!getDesktopBridge()?.synthesizeSpeech&&!window.wttBotWindow?.synthesizeSpeech)
-      return fail(tr('当前环境不支持语音播放','Voice playback is unavailable'))
     latest.current.clearError()
     window.dispatchEvent(new CustomEvent('wtt-bot-reply-audio'))
     state.generation++
@@ -210,14 +208,35 @@ export function useBotVoice(props:Props) {
       }
       captureFailed(error)
     }
+    let spokenTurn=0
+    function updateLine(id:string,text:string,append=false){
+      record(old=>{
+        const index=old.findLastIndex(line=>line.id===id)
+        if(index<0)return [...old,{id,text}]
+        const next=old.slice()
+        next[index]={id,text:append?old[index].text+text:text}
+        return next
+      })
+    }
     const live=new LiveSpeech({
       phase:next=>{
         if(!current())return
         started=true
         if(!state.muted)move(next==='listening'&&activeRun.current?'waiting':next)
       },
-      partial:text=>{if(current()){caption(text);if(text)subtitle('')}},
-      spoken:text=>{if(current())subtitle(s=>(s+text).slice(-280))},
+      partial:(text,turn)=>{
+        if(!current())return
+        caption(text)
+        if(text)subtitle('')
+        if(chat&&turn&&text)updateLine('input:'+turn,text)
+      },
+      spoken:(text,fresh)=>{
+        if(!current())return
+        if(fresh)spokenTurn++
+        caption('')
+        subtitle(s=>((fresh?'':s)+text).slice(-280))
+        updateLine('output:'+spokenTurn,text,true)
+      },
       interrupt:()=>{if(current()&&state.phase==='speaking'){stopAudio();move('listening')}},
       level:n=>{if(current())volume(n)},
       final:turn=>{
@@ -257,7 +276,7 @@ export function useBotVoice(props:Props) {
     move('waiting')
     setPending(true)
     stream.current?.setBusy(true)
-    record(old=>[...old,text])
+    if(!delegated)record(old=>[...old,{text}])
     try{
       const bridge=getBotBridge(), request_id=crypto.randomUUID()
       if(activeRun.current){
@@ -424,13 +443,13 @@ export function useBotVoice(props:Props) {
       return
     }
     const answer=cleanSpeechText(reply.answer)
-    record(old=>[...old,reply.answer])
     if(stream.current?.duplex&&delegation.current){
       stream.current.result(delegation.current,answer||tr('任务已结束','Task finished'))
       delegation.current=''
       resume()
       return
     }
+    record(old=>[...old,{text:reply.answer}])
     if(!answer){resume();return}
     move('speaking')
     state.spoken=false
@@ -456,10 +475,10 @@ export function useBotVoice(props:Props) {
   const bar=activeVoice && <div className={s.voiceBar} data-phase={phase}>
     {(partial||spoken||pending&&turns.length>0)&&<div className={s.liveCaption} aria-live="polite"
       ref={el=>{if(el)el.scrollTop=el.scrollHeight}} data-interim={!!partial}>
-      {partial||spoken||turns.at(-1)}
+      {partial||spoken||turns.at(-1)?.text}
     </div>}
     {transcript && <div className={s.transcript} role="log" aria-label={tr('通话记录','Show transcript')}>
-      {turns.length?turns.map((line,index)=><p key={index}>{line}</p>):<small>{tr('暂无通话记录','No transcript yet')}</small>}</div>}
+      {turns.length?turns.map((line,index)=><p key={index}>{line.text}</p>):<small>{tr('暂无通话记录','No transcript yet')}</small>}</div>}
     {settings && <div className={s.form} data-voice-settings>
       <label>{tr('声音','Voice')}<span className={s.voiceSelect}><select value={options.voice} onChange={e=>change({...options,voice:e.target.value})}>
         <option value="">{tr('系统默认','System default')}</option>

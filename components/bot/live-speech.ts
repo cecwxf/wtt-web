@@ -6,8 +6,8 @@ type Turn={text:string;receipt?:string;delegation?:string}
 type Events={
   phase:(state:'listening'|'recognizing'|'speaking')=>void
   level:(volume:number)=>void
-  partial:(text:string)=>void
-  spoken:(text:string)=>void
+  partial:(text:string,turn?:number)=>void
+  spoken:(text:string,fresh?:boolean)=>void
   final:(turn:Turn)=>void
   interrupt:()=>void
   fail:(e:unknown)=>void
@@ -28,6 +28,8 @@ export class LiveSpeech {
   private connecting:Float32Array[]=[]
   private playing=new Set<AudioBufferSourceNode>()
   private next=0
+  private lastSound=0
+  private skipping=false
   private pending=0
   private heartbeat=0
   private muted=false
@@ -80,9 +82,9 @@ export class LiveSpeech {
           this.connecting=[]
           if(finishRequested)this.finish()
         }else if(msg.type==='partial'){
-          this.events.partial(msg.text)
+          this.events.partial(msg.text,msg.turn)
         }else if(msg.type==='spoken'){
-          this.events.spoken(msg.text)
+          this.events.spoken(msg.text,msg.new)
         }else if(msg.type==='final'||msg.type==='segment'){
           clearTimeout(this.timer)
           if(this.pending>0&&--this.pending)this.timeout(24000)
@@ -114,7 +116,13 @@ export class LiveSpeech {
     this.events.phase('listening')
   }
   private accept(data:Float32Array){
-    if(this.closed||this.ending||this.muted)return
+    if(this.closed||this.ending)return
+    if(this.muted){
+      // Live's clock is driven by input audio, including silence while muted.
+      if(this.ready&&this.duplex&&this.ws?.readyState===WebSocket.OPEN&&this.ws.bufferedAmount<480000)
+        this.ws.send(new Int16Array(data.length))
+      return
+    }
     if(!this.ready){
       if(this.connecting.length>=90)return this.error(Error('Voice transcription failed: connection timeout'))
       this.connecting.push(data)
@@ -133,7 +141,7 @@ export class LiveSpeech {
     this.events.level(Math.min(1,rms*16))
     if(this.duplex){
       this.active=rms>0.012?this.active+1:0
-      if(this.active===2&&this.playing.size)this.silence()
+      if(this.active===2&&this.playing.size)this.silence(false)
       ws.send(pcm)
       return
     }
@@ -193,31 +201,42 @@ export class LiveSpeech {
   }
   result(delegation:string,text:string,done=true){
     if(this.ws?.readyState===WebSocket.OPEN)
-      this.ws.send(JSON.stringify({type:'result',delegation,text:text.slice(0,3000),done}))
+      this.ws.send(JSON.stringify({type:'result',delegation,text:Array.from(text).slice(0,3000).join(''),done}))
   }
   private play(bytes:ArrayBuffer){
     if(!this.duplex||bytes.byteLength<2)return
     const chunk=new Int16Array(bytes)
+    // Live also returns continuous quiet PCM between turns. Don't let
+    // those packets hold the player (and the speaking indicator) open.
+    const now=this.ctx.currentTime
+    if(!chunk.some(sample=>Math.abs(sample)>90)){
+      if(now-this.lastSound>0.35)this.skipping=false
+      return
+    }
+    if(now-this.lastSound>0.6)this.skipping=false
+    this.lastSound=now
+    if(this.skipping||this.active>=2)return
     const buffer=this.ctx.createBuffer(1,chunk.length,24000)
     const channel=buffer.getChannelData(0)
     for(let i=0;i<chunk.length;i++)channel[i]=chunk[i]/32768
     const source=this.ctx.createBufferSource()
     source.buffer=buffer
     source.connect(this.ctx.destination)
-    this.next=Math.max(this.next,this.ctx.currentTime)
+    this.next=Math.max(this.next,now+0.03)
     this.playing.add(source)
     source.onended=()=>{
-      this.playing.delete(source)
-      if(!this.playing.size&&!this.closed)this.events.phase('listening')
+      if(this.playing.delete(source)&&!this.playing.size&&!this.closed)this.events.phase('listening')
     }
     source.start(this.next)
     this.next+=buffer.duration
     this.events.phase('speaking')
   }
-  silence(){
+  silence(skip=true){
+    this.skipping=skip
     this.playing.forEach(source=>source.stop())
     this.playing.clear()
     this.next=0
+    if(!this.closed)this.events.phase('listening')
   }
   private error(error:unknown){if(!this.closed)this.events.fail(error)}
   cancel(){

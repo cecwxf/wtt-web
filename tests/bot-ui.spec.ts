@@ -2374,14 +2374,23 @@ test('A missing speech playback API does not remove or shift the composer button
   await prepare(page,false)
   await page.addInitScript(()=>{
     Object.defineProperty(window,'speechSynthesis',{configurable:true,value:undefined})
+    navigator.mediaDevices.getUserMedia=async()=>new AudioContext().createMediaStreamDestination().stream
   })
+  await page.route('**/bot/*/speech/session',r=>r.fulfill({json:{ticket:'live',rate:24000,duplex:true}}))
+  await page.routeWebSocket('**/bot/*/speech/stream',ws=>ws.onMessage(data=>{
+    if(data==='live'){
+      ws.send(JSON.stringify({type:'ready'}))
+      ws.send(Buffer.alloc(48000,11))
+    }
+  }))
   await page.goto('/desktop?bot=1')
   await expect(page.getByRole('button',{name:'Start voice input',exact:true})).toBeVisible()
   const call=page.getByRole('button',{name:'Start voice chat',exact:true})
   await expect(call).toBeVisible()
   await expect(page.getByRole('button',{name:'Send',exact:true})).toBeDisabled()
   await call.click()
-  await expect(page.getByRole('alert').filter({hasText:'Voice playback is unavailable'})).toBeVisible()
+  await expect(page.locator('[data-phase=speaking]')).toBeVisible()
+  await page.getByRole('button',{name:'Hang up'}).click()
   await expect(call).toBeEnabled()
 })
 
@@ -2451,6 +2460,40 @@ test('voice reports a missing microphone and can be retried', async ({ page }) =
   await page.keyboard.press('Escape')
   await expect(page.getByRole('log',{name:'Show transcript'})).toHaveCount(0)
   await page.getByRole('button',{name:'Hang up',exact:true}).click()
+})
+
+test('duplex voice keeps listening during playback and records casual turns without dispatch',async({page})=>{
+  await prepare(page,false)
+  await page.addInitScript(()=>{
+    navigator.mediaDevices.getUserMedia=async()=>new AudioContext().createMediaStreamDestination().stream
+  })
+  let frames=0,dispatches=0
+  page.on('request',r=>{if(/\/(send|dispatch-computer)$/.test(r.url()))dispatches++})
+  await page.route('**/bot/*/speech/session',r=>r.fulfill({json:{ticket:'live-test',rate:24000,duplex:true}}))
+  await page.routeWebSocket('**/bot/*/speech/stream',ws=>ws.onMessage(data=>{
+    if(data==='live-test')ws.send(JSON.stringify({type:'ready'}))
+    if(typeof data==='string')return
+    frames++
+    if(frames===1)ws.send(JSON.stringify({type:'partial',text:'Hello',turn:1}))
+    if(frames===4){
+      ws.send(JSON.stringify({type:'spoken',text:'Hi there',new:true}))
+      ws.send(Buffer.alloc(24000,12))
+    }
+    if(frames>4)ws.send(Buffer.alloc(4800))
+  }))
+  await page.goto('/desktop?bot=1')
+  const button=(name:string)=>page.getByRole('button',{name,exact:true})
+  await button('Start voice chat').click()
+  await expect(page.locator('[data-interim=false]')).toHaveText('Hi there')
+  await expect.poll(()=>frames).toBeGreaterThan(10)
+  await expect(page.locator('[data-phase=listening]')).toBeVisible()
+  await button('Show transcript').click()
+  await expect(page.getByText('Hello',{exact:true})).toBeVisible()
+  await button('Mute').click()
+  const before=frames
+  await expect.poll(()=>frames).toBeGreaterThan(before+2)
+  await button('Hang up').click()
+  expect(dispatches).toBe(0)
 })
 
 test('voice input streams PCM, shows partial words and only inserts the final dictation',async({page},info)=>{
