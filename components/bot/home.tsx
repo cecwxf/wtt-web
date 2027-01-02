@@ -1186,10 +1186,12 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   },[standalone,leadRun,leadBot,token,updateRoster])
   // A device checkpoint can belong to a background tab. Match the roster
   // locally, without opening conversations or acknowledging unread messages.
-  const recoveryTargets=bots.filter(b=>!b.hidden&&b.latest&&b.latest!==leadRun&&
+  // A live IPC grant already owns this run. A recovery probe would just
+  // re-announce it and invalidate both the history and roster requests.
+  const recoveryTargets=bots.filter(b=>!b.hidden&&b.latest&&b.latest!==leadRun&&b.latest!==autoRun&&
     (active(b.status)||b.status==='failed'&&b.preview==='interrupted'))
     .map(b=>[b.id,b.latest,b.status].join(':')).sort().join(',')
-  const foreground=!room&&id&&['local','auto'].includes(computer.place)&&lastId&&lastId!==leadRun&&
+  const foreground=!room&&id&&['local','auto'].includes(computer.place)&&lastId&&lastId!==leadRun&&lastId!==autoRun&&
     (active(lastStatus)||last?.answer==='interrupted')?[id,lastId,lastStatus].join(':'):''
   useEffect(()=>{
     const bridge=getBotBridge()

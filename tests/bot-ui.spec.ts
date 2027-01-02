@@ -1358,6 +1358,7 @@ test('silent native turns reconcile a missed completion without resubmitting',as
   await prepare(page,false)
   await page.addInitScript(()=>{
     Object.assign(window,{wttBotWindow:{
+      recoverBotTask:async()=>{document.body.dataset.recovered='yes'},
       botDevice:async()=>'desktop',botAdapters:async()=>[],botRemote:async()=>null,
       localDsh:true,platform:'darwin',
       onBotAccess:(cb:(data:unknown)=>void)=>{
@@ -1385,6 +1386,7 @@ test('silent native turns reconcile a missed completion without resubmitting',as
   await page.waitForTimeout(1100)
   expect(reads).toBe(0)
   await expect(page.getByText('Reconciled totals')).toBeVisible({timeout:11000})
+  await expect(page.locator('body')).not.toHaveAttribute('data-recovered','yes')
   expect(reads).toBe(1)
 })
 

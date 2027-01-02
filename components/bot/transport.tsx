@@ -94,9 +94,14 @@ export function BotTransport({token,user,session,children}:{
     const send=(access:string)=>{
       const headers=new Headers(options.headers)
       headers.set('Authorization','Bearer '+access)
-      if(direct)return fetch(DEFAULT_PUBLIC_WTT_API_ORIGIN+path,{
-        ...options,cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',headers,
-      })
+      if(direct){
+        // These authenticated JSON routes already return private, no-store.
+        // Request-side no-store also bypasses Chromium's CORS preflight cache.
+        const chatRead=options.method==='GET'&&/^\/bot(?:\/[a-f0-9-]{36}(?:\?limit=8|\/device-rules\?device=[a-f0-9-]+|\/runs\/[a-f0-9-]{36}))?$/.test(path)
+        return fetch(DEFAULT_PUBLIC_WTT_API_ORIGIN+path,{
+          ...options,cache:chatRead?'default':'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',headers,
+        })
+      }
       return fetch(CLIENT_WTT_API_BASE+path,{cache:'no-store',...options,headers})
     }
     const response=await send(start.token)
