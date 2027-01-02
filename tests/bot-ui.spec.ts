@@ -2453,6 +2453,41 @@ test('voice reports a missing microphone and can be retried', async ({ page }) =
   await page.getByRole('button',{name:'Hang up',exact:true}).click()
 })
 
+test('voice input streams PCM, shows partial words and only inserts the final dictation',async({page},info)=>{
+  await prepare(page,false)
+  await page.addInitScript(()=>{
+    navigator.mediaDevices.getUserMedia=async()=>{
+      const audio=new AudioContext()
+      const output=audio.createMediaStreamDestination()
+      const tone=audio.createOscillator()
+      tone.connect(output)
+      tone.start()
+      await audio.resume()
+      return output.stream
+    }
+  })
+  let bytes=0
+  await page.route('**/bot/*/speech/session',r=>r.fulfill({json:{ticket:'speech-test',rate:16000,duplex:false}}))
+  await page.routeWebSocket('**/bot/*/speech/stream',ws=>{
+    ws.onMessage(data=>{
+      if(data==='speech-test')ws.send(JSON.stringify({type:'ready'}))
+      else if(typeof data!=='string'){
+        if(!bytes)ws.send(JSON.stringify({type:'partial',text:'Half a sentence'}))
+        bytes+=data.length
+      }else if(JSON.parse(data).type==='commit')ws.send(JSON.stringify({type:'final',text:'Complete sentence'}))
+    })
+  })
+  await page.goto('/desktop?bot=1')
+  const input=page.locator('[data-bot-input]')
+  await page.getByRole('button',{name:'Start voice input',exact:true}).click()
+  await expect(page.locator('[data-interim=true]')).toHaveText('Half a sentence')
+  await expect(input).toHaveValue('')
+  await page.screenshot({path:info.outputPath('partial.png')})
+  await page.getByRole('button',{name:'Finish voice input',exact:true}).click()
+  await expect(input).toHaveValue('Complete sentence')
+  expect(bytes).toBeGreaterThan(0)
+})
+
 test('voice switches to another Bot only on request and logs each call separately', async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 768 })
   const second = '55df4751-0588-40cc-bd8f-5482bfae3620'

@@ -62,7 +62,7 @@ function nativeAvailable() {
   return Boolean(window.__WTT_NATIVE_SPEECH__ && window.ReactNativeWebView);
 }
 
-export function workletSource() {
+export function workletSource(rate:16000|24000=16000) {
   return `
     class WttPcmProcessor extends AudioWorkletProcessor {
       constructor() {
@@ -70,7 +70,7 @@ export function workletSource() {
         this.pending = new Float32Array(0);
         this.position = 0;
         this.output = [];
-        this.ratio = sampleRate / 16000;
+        this.ratio = sampleRate / ${rate};
       }
       process(inputs) {
         var input = inputs[0] && inputs[0][0];
@@ -88,8 +88,8 @@ export function workletSource() {
         var consumed = Math.min(merged.length, Math.floor(this.position));
         this.pending = merged.slice(consumed);
         this.position -= consumed;
-        while (this.output.length >= 1600) {
-          var chunk = new Float32Array(this.output.splice(0, 1600));
+        while (this.output.length >= ${rate/10}) {
+          var chunk = new Float32Array(this.output.splice(0, ${rate/10}));
           this.port.postMessage(chunk, [chunk.buffer]);
         }
         return true;

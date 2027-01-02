@@ -4,17 +4,25 @@ import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 
 import {mutate} from 'swr'
 import { ArrowRightLeft, AudioLines, Check, Captions, ChevronDown, Mic, MicOff, PhoneOff, Settings2, X, SkipForward } from 'lucide-react'
 import { cleanSpeechText, getSpeechRuntime, type SpeechRuntimeEvent } from '@/lib/speech/runtime'
-import { type Tr, type Run, type Api, active } from './model'
+import { type Tr, type Run, type Api, type Binding, active } from './model'
+import { LiveSpeech } from './live-speech'
 import { withoutChatPassword } from './private-login'
 import { OnlineSpeech, microphoneError } from './online-speech'
 import { canSpeakOnline, spokenAudio } from './speech-output'
 import { useBotRequest } from './transport'
-import { getDesktopBridge } from '@/lib/desktop'
+import { getBotBridge, getDesktopBridge } from '@/lib/desktop'
 import s from './bot.module.css'
 
 type Phase = 'idle'|'starting'|'listening'|'recognizing'|'waiting'|'speaking'|'muted'
+function processing(run:Run){
+  if(run.status!=='approval')return active(run.status)||run.status==='deferred'
+  return run.action.kind==='desktop_tool'&&(run.action.selected_cli||run.action.dispatch||
+    run.steps.some(s=>s.name==='device_ticket'||s.name==='remote_dsh'||s.name==='desktop_dsh'&&s.native))
+}
 type VoiceFile = {name:string;upload_id?:string;content?:string;window?:import('./model').WindowReference}
 type Props = {bot:string; chatCache:string; tr:Tr; api:Api; input:RefObject<HTMLTextAreaElement>; value:string; microphone?:string
+  route:{fixed?:Binding;other?:{device:string;adapter:string;profile?:string};token:string;device:string;
+    native:boolean;external:boolean;textOnly:boolean;mode:'direct'|'agent'|'sandbox';agentModel:string}
   selection?:VoiceFile[]; prepareSelection?:()=>Promise<VoiceFile[]>; consumed:(file:VoiceFile)=>void; blocked:boolean; callBlocked:boolean
   setValue:(text:string)=>void; refresh:()=>Promise<void>; fail:(e:unknown)=>void; clearError:()=>void; runs:Run[]}
 
@@ -37,7 +45,16 @@ export function useBotVoice(props:Props) {
   const [runId,track]=useState('')
   const [options,change]=useState({rate:1,voice:'',lang:''})
   const send=useBotRequest()
-  const callAccount=useRef<Pick<Props,'api'>>()
+  const callAccount=useRef<Pick<Props,'api'|'route'>>()
+  const stream=useRef<LiveSpeech>()
+  const [partial,caption]=useState('')
+  const [level,volume]=useState(0)
+  const [spoken,subtitle]=useState('')
+  const [pending,setPending]=useState(false)
+  const queue=useRef(Promise.resolve())
+  const activeRun=useRef('')
+  const delegation=useRef('')
+  const native=useRef(false)
   const selection=useRef<Props['selection']>()
   const session=useRef({generation:0,phase:'idle' as Phase,call:false,muted:false,
     owner:'',callId:'',base:'',from:0,to:0,started:0,timer:0,spoken:false})
@@ -48,6 +65,7 @@ export function useBotVoice(props:Props) {
     if(state.phase==='idle')return
     if(state.call&&state.callId){
       const id=state.callId, owner=state.owner, account=callAccount.current
+      getBotBridge()?.endVoiceRoute?.(id)
       const seconds=Math.max(1,Math.round((Date.now()-state.started)/1000))
       state.callId=''
       void account?.api('/'+owner+'/calls','POST',{id,seconds}).then(()=>Promise.all([
@@ -56,6 +74,11 @@ export function useBotVoice(props:Props) {
     }
     const before=state.phase
     state.generation++
+    stream.current?.cancel()
+    stream.current=undefined
+    queue.current=Promise.resolve()
+    activeRun.current=delegation.current=''
+    caption('');subtitle('');volume(0);setPending(false)
     window.clearTimeout(state.timer)
     move('idle')
     calling(state.call=false)
@@ -64,7 +87,7 @@ export function useBotVoice(props:Props) {
     mute(state.muted=false)
     track(''); configure(false);read(false)
     capture.current?.cancel()
-    if(before==='speaking') stopAudio()
+    if(before==='speaking'||output.current||playback.current) stopAudio()
   }
   function stopAudio(){
     output.current?.abort()
@@ -124,7 +147,7 @@ export function useBotVoice(props:Props) {
       if(playback.current===ctx){ stopAudio();resume() }
     }catch(e){if(playback.current===ctx)fail(e)}
   }
-  function listen(){
+  function listenLegacy(){
     if(state.muted){move('muted');return}
     move('starting')
     const generation=state.generation
@@ -139,13 +162,18 @@ export function useBotVoice(props:Props) {
     void stream.start()
   }
   function resume(){
+    if(stream.current){
+      stream.current.setBusy(false)
+      move(state.muted?'muted':'listening')
+      return
+    }
     if(!state.call)return
     move('muted')
     window.clearTimeout(state.timer)
-    if(!state.muted) state.timer=window.setTimeout(listen,350)
+    if(!state.muted) state.timer=window.setTimeout(listenLegacy,350)
   }
   function start(chat:boolean,screen?:Props['selection']){
-    if(!bot||state.phase!=='idle'||latest.current.blocked||chat&&!screen&&latest.current.callBlocked)return
+    if(!bot||state.phase!=='idle'||latest.current.blocked||chat&&latest.current.callBlocked)return
     if(!ready)return fail(tr('当前环境不支持录音','Voice capture is unavailable'))
     if(chat&&!window.speechSynthesis&&!getDesktopBridge()?.synthesizeSpeech&&!window.wttBotWindow?.synthesizeSpeech)
       return fail(tr('当前环境不支持语音播放','Voice playback is unavailable'))
@@ -155,34 +183,92 @@ export function useBotVoice(props:Props) {
     state.started=Date.now()
     state.owner=bot
     selection.current=screen
-    if(chat)callAccount.current={api:latest.current.api}
+    const route=latest.current.route
+    state.callId=chat?crypto.randomUUID():''
+    native.current=!!(chat&&route.native&&!screen&&getBotBridge()?.startVoiceRoute?.(bot,state.callId))
+    if(chat&&route.native&&route.external&&!native.current){
+      state.callId=''
+      return fail(tr('请更新桌面版并点击通话按钮使用所选执行器','Update the desktop app and start a call to use this agent'))
+    }
+    if(chat)callAccount.current={api:latest.current.api,route}
     tick(0); record([])
     calling(state.call=chat)
     state.base=latest.current.value
     state.from=input.current?.selectionStart??state.base.length
     state.to=input.current?.selectionEnd??state.from
-    listen()
+    move('starting')
+    const generation=state.generation
+    let started=false
+    const current=()=>generation===state.generation&&stream.current===live
+    const failed=(error:unknown)=>{
+      if(!current())return
+      if(!started&&!native.current&&error instanceof Error&&error.message.startsWith('Voice transcription failed')){
+        live.cancel()
+        stream.current=undefined
+        listenLegacy()
+        return
+      }
+      captureFailed(error)
+    }
+    const live=new LiveSpeech({
+      phase:next=>{
+        if(!current())return
+        started=true
+        if(!state.muted)move(next==='listening'&&activeRun.current?'waiting':next)
+      },
+      partial:text=>{if(current()){caption(text);if(text)subtitle('')}},
+      spoken:text=>{if(current())subtitle(s=>(s+text).slice(-280))},
+      interrupt:()=>{if(current()&&state.phase==='speaking'){stopAudio();move('listening')}},
+      level:n=>{if(current())volume(n)},
+      final:turn=>{
+        if(!current())return
+        if(!chat)return handler.current({state:'final',text:turn.text})
+        if(!turn.text.trim())return resume()
+        queue.current=queue.current.then(async()=>{
+          if(current())await submit(turn.text.trim(),turn.receipt,turn.delegation)
+        }).catch(failed)
+      },fail:failed,
+    },state.callId,latest.current.microphone)
+    stream.current=live
+    void live.start(bot,send).catch(failed)
   }
   function toggleMute(){
     mute(state.muted=!state.muted)
+    if(stream.current){
+      stream.current.mute(state.muted)
+      if(state.phase!=='speaking')move(state.muted?'muted':activeRun.current?'waiting':'listening')
+      return
+    }
     if(state.muted && ['starting','listening','recognizing','muted'].includes(state.phase)){
       window.clearTimeout(state.timer)
       move('muted')
       capture.current?.cancel()
     }else if(!state.muted && state.phase==='muted') resume()
   }
-  async function submit(text:string){
+  async function submit(text:string,receipt?:string,delegated?:string){
     const generation=state.generation
     const owner=state.owner
     const account=callAccount.current
     if(!account)return
-    if(withoutChatPassword(text)!==undefined || text.startsWith('/')){
+    if(withoutChatPassword(text)!==undefined || text.startsWith('/')||account.route.textOnly&&text.startsWith('@')){
       fail(tr('请在输入框中检查指令','Please review the instruction in the composer'))
       return
     }
     move('waiting')
+    setPending(true)
+    stream.current?.setBusy(true)
     record(old=>[...old,text])
     try{
+      const bridge=getBotBridge(), request_id=crypto.randomUUID()
+      if(activeRun.current){
+        const run=activeRun.current
+        await account.api('/'+owner+'/runs/'+run+'/steer','POST',{request_id,prompt:text})
+        if(state.generation!==generation)return
+        void bridge?.wakeBotJob?.(run).catch(()=>{})
+        if(delegated)delegation.current=delegated
+        void latest.current.refresh()
+        return
+      }
       let files=selection.current
       if(files&&(latest.current.bot!==owner||files.length!==latest.current.selection?.length||
           files.some((f,i)=>{
@@ -196,17 +282,36 @@ export function useBotVoice(props:Props) {
         if(state.generation!==generation)return
         if(latest.current.bot!==owner||callAccount.current!==account){stop();return}
       }
-      const task=await account.api<Run>('/'+owner+'/send','POST',{
-        attachment:files?.[0],files:files?.slice(1),
-        prompt:text,mode:'direct',request_id:crypto.randomUUID(),
-        voice_call:state.callId || undefined,
-      })
+      const {other,fixed,device,mode,agentModel}=account.route
+      const base={attachment:files?.[0],files:files?.slice(1),prompt:text,request_id,voice_call:state.callId}
+      let id:string
+      if(native.current){
+        if(!receipt||!bridge?.sendVoiceTurn)throw Error(tr('语音验证失败','Speech verification failed'))
+        id=await bridge.sendVoiceTurn(owner,latest.current.route.token,state.callId,text,receipt,request_id)
+      }else if(other){
+        if(!device||device!==await bridge?.botDevice?.())throw Error(tr('发起设备已改变','Sending device changed'))
+        if(state.generation!==generation)return
+        id=(await account.api<Run>('/'+owner+'/dispatch-computer','POST',{...base,
+          computer:{origin:device,platform:bridge?.platform,device:other.device,adapter:other.adapter,profile:other.profile}})).id
+      }else{
+        id=(await account.api<Run>('/'+owner+'/send','POST',{...base,mode,binding_version:fixed?.version,
+          ...(mode==='agent'&&agentModel?{agent_model:agentModel}:{}),
+          ...(device&&fixed&&device!==fixed.device?{desktop:device,platform:bridge?.platform}:{})})).id
+      }
+      if(!id)throw Error(tr('任务未接收','No task receipt'))
       if(latest.current.bot===owner)files?.forEach(f=>latest.current.consumed(f))
       if(state.generation!==generation)return
       selection.current=undefined
-      track(task.id)
+      activeRun.current=id
+      delegation.current=delegated||''
+      track(id)
       await latest.current.refresh()
-    } catch(e){if(state.generation===generation)fail(e)}
+    } catch(e){
+      if(state.generation===generation){
+        if(latest.current.bot===owner&&!latest.current.value)latest.current.setValue(text)
+        fail(e)
+      }
+    }
   }
   function handle(event:SpeechRuntimeEvent){
     if(state.phase==='idle'||state.phase==='muted')return
@@ -227,6 +332,9 @@ export function useBotVoice(props:Props) {
       else resume()
       return
     }
+    stream.current?.cancel()
+    stream.current=undefined
+    caption('');volume(0)
     move('idle')
     if(!text)return fail(tr('未识别到语音，请靠近麦克风再试一次。','No speech recognized. Move closer to the microphone and try again.'))
     // A textarea without maxlength reports -1. Never truncate the existing draft.
@@ -283,16 +391,14 @@ export function useBotVoice(props:Props) {
     let closed=false
     let timer:number
     let errors=0
-    const deadline=Date.now()+180000
-    const expired=()=>closed || generation!==state.generation || state.phase!=='waiting'
+    const expired=()=>closed || generation!==state.generation || activeRun.current!==runId
     async function check(){
       if(expired())return
-      if(Date.now()>deadline)return fail(tr('等待回答超时，请查看原对话','Timed out. Check the original chat.'))
       try{
         const answer=await latest.current.api<Run>('/'+owner+'/runs/'+runId)
         if(expired())return
         errors=0
-        if(!active(answer.status)||answer.status==='approval'){
+        if(!processing(answer)){
           setBackground(answer)
           return
         }
@@ -308,7 +414,10 @@ export function useBotVoice(props:Props) {
   },[needsReply,runId])
   const reply=background?.id===runId?background:visible
   useEffect(()=>{
-    if(!reply || state.phase!=='waiting' || (active(reply.status)&&reply.status!=='approval'))return
+    if(!reply||reply.id!==activeRun.current||processing(reply))return
+    activeRun.current=''
+    stream.current?.setBusy(false)
+    setPending(false)
     track('')
     if(reply.status!=='done'){
       fail(reply.status==='approval'?tr('请查看待确认的操作','Review the pending action'):reply.answer||tr('通话中断','Call interrupted'))
@@ -316,6 +425,12 @@ export function useBotVoice(props:Props) {
     }
     const answer=cleanSpeechText(reply.answer)
     record(old=>[...old,reply.answer])
+    if(stream.current?.duplex&&delegation.current){
+      stream.current.result(delegation.current,answer||tr('任务已结束','Task finished'))
+      delegation.current=''
+      resume()
+      return
+    }
     if(!answer){resume();return}
     move('speaking')
     state.spoken=false
@@ -329,15 +444,20 @@ export function useBotVoice(props:Props) {
   const labels={idle:'',starting:tr('连接中…','Connecting…'),listening:tr('正在听','Listening'),recognizing:tr('识别中','Transcribing'),
     waiting:tr('思考中','Thinking'),speaking:tr('正在说话','Speaking'),muted:muted?tr('已静音','Muted'):'…'}
   const canQuickCall=ready&&!!bot&&!call&&!activeVoice&&!props.blocked&&!props.callBlocked
+  const startAttrs={'data-voice-start':bot,'data-binding-version':props.route.fixed?.version}
   const controls=<>
     <button type="button" className={s.icon} onMouseDown={e=>e.preventDefault()}
       data-composer-control="dictate" title={tr('开始语音输入','Start voice input')}
       aria-label={tr('开始语音输入','Start voice input')} disabled={!bot||props.blocked||activeVoice} onClick={()=>start(false)}><Mic size={18}/></button>
     <button type="button" className={s.icon} onMouseDown={e=>e.preventDefault()}
-      data-composer-control="call" title={tr('发起语音聊天','Start voice chat')}
+      {...startAttrs} data-composer-control="call" title={tr('发起语音聊天','Start voice chat')}
       aria-label={tr('发起语音聊天','Start voice chat')} disabled={!bot||props.blocked||props.callBlocked||activeVoice} onClick={()=>start(true,props.selection)}><AudioLines size={18}/></button>
   </>
   const bar=activeVoice && <div className={s.voiceBar} data-phase={phase}>
+    {(partial||spoken||pending&&turns.length>0)&&<div className={s.liveCaption} aria-live="polite"
+      ref={el=>{if(el)el.scrollTop=el.scrollHeight}} data-interim={!!partial}>
+      {partial||spoken||turns.at(-1)}
+    </div>}
     {transcript && <div className={s.transcript} role="log" aria-label={tr('通话记录','Show transcript')}>
       {turns.length?turns.map((line,index)=><p key={index}>{line}</p>):<small>{tr('暂无通话记录','No transcript yet')}</small>}</div>}
     {settings && <div className={s.form} data-voice-settings>
@@ -353,18 +473,22 @@ export function useBotVoice(props:Props) {
         onChange={e=>change({...options,rate:+e.target.value})}/></label>
     </div>}
     <div className={s.voiceRow}>
-      <AudioLines size={18}/>
+      <div className={s.liveMeter} aria-hidden>{[.32,.72,1,.54,.83,.4].map((k,i)=>
+        <i key={i} style={{height:3+level*k*22}}/>)}</div>
       <span role="status">{labels[phase]}</span>
       {call ? <>
         <time>{Math.floor(seconds/60)}:{String(seconds%60).padStart(2,'0')}</time>
-        {phase==='speaking' && button(tr('跳过朗读','Skip reply'),<SkipForward/>,()=>{resume();stopAudio()})}
+        {phase==='speaking' && button(tr('跳过朗读','Skip reply'),<SkipForward/>,()=>{stream.current?.silence();resume();stopAudio()})}
         {button(tr('通话记录','Show transcript'),<Captions/>,()=>{configure(false);read(!transcript)},transcript)}
         {button(tr('语音设置','Voice settings'),<Settings2/>,()=>{read(false);configure(!settings)},settings)}
         {button(muted?tr('取消静音','Unmute'):tr('静音','Mute'),muted?<MicOff/>:<Mic/>,toggleMute,muted)}
         <button type="button" className={s.hangup} aria-label={tr('挂断','Hang up')} title={tr('挂断','Hang up')} onClick={stop}><PhoneOff size={17}/></button>
       </> : <>
         {button(tr('取消语音输入','Cancel voice input'),<X/>,stop)}
-        {phase==='listening' && button(tr('结束语音输入','Finish voice input'),<Check/>,()=>void capture.current?.finish())}
+        {phase==='listening' && button(tr('结束语音输入','Finish voice input'),<Check/>,()=>{
+          if(stream.current)stream.current.finish()
+          else void capture.current?.finish()
+        })}
       </>}
     </div>
   </div>
@@ -373,15 +497,16 @@ export function useBotVoice(props:Props) {
       <AudioLines size={16}/><b>{name}</b><span>{labels[phase]}</span>
       <time>{Math.floor(seconds/60)}:{String(seconds%60).padStart(2,'0')}</time>
     </button>
-    {bot&&!props.blocked&&!props.callBlocked&&button(tr('切换通话到当前 Bot','Switch call to this Bot'),<ArrowRightLeft/>,()=>{
+    {bot&&!props.blocked&&!props.callBlocked&&<button type="button" className={s.icon} {...startAttrs}
+      aria-label={tr('切换通话到当前 Bot','Switch call to this Bot')} onClick={()=>{
       stop()
       start(true)
-    })}
+    }}><ArrowRightLeft/></button>}
     {button(muted?tr('取消静音','Unmute'):tr('静音','Mute'),muted?<MicOff/>:<Mic/>,toggleMute,muted)}
     <button type="button" className={s.hangup} aria-label={tr('挂断','Hang up')} onClick={stop}><PhoneOff size={16}/></button>
   </div>
   return {controls,canQuickCall,bar,call:call&&!detached,owner:call?state.owner:'',phase,banner,dictating,active:activeVoice,stop,
     closePanel:()=>{if(!activeVoice||!(settings||transcript))return false;configure(false);read(false);return true},
     quickCall:(screen?:Props['selection'])=>start(true,screen??props.selection),
-    dictate:()=>{if(!activeVoice)start(false);else if(dictating&&phase==='listening')void capture.current?.finish()}}
+    dictate:()=>{if(!activeVoice)start(false);else if(dictating&&phase==='listening')void (stream.current||capture.current)?.finish()}}
 }

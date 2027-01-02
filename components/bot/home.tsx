@@ -1093,9 +1093,18 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     const receipts=await uploads.sendPictures()
     return localFiles.map(x=>receipts.find(r=>r.name===x.name)||x)
   }
+  const agent = directory.data?.agents.find((a) => a.id === b?.agent)
+  const voiceTextOnly=!!(ssh||cli||fixed&&(fixed.target==='ssh'||fixed.adapter!=='bot')||
+    other&&(other.profile||other.adapter!=='bot')||execution==='agent')
   const voice=useBotVoice({bot:!room && roster.data?.paid ? id || '' : '',chatCache,tr,api,input:composer,value:draftText,microphone:prefs.microphone,
+    route:{fixed,other,token,device:reviewDevice,native:localUI&&!other&&(!fixed||onHost)&&['direct','auto'].includes(execution),
+      textOnly:voiceTextOnly,mode:sandbox||execution==='sandbox'?'sandbox':execution==='agent'?'agent':'direct',
+      agentModel:agent?.adapter==='codex'&&!b?.workspace?agentModel.trim():'',external:!!(cli||ssh)},
     blocked:busy||reading||controlling,
-    callBlocked:!!live||!!quote||!!draft||!!refs.length&&!screenAttachment||!!owner||!['auto','direct'].includes(execution),
+    callBlocked:!!live||!!quote||!!draft||!!refs.length&&(!screenAttachment||voiceTextOnly)||!!owner||
+      !!pendingModel||!['auto','direct','sandbox','agent'].includes(execution)||
+      !fixed&&!!cli&&(!computer.ready||computer.missing)||!fixed&&ssh&&!computer.remote||
+      !!(localUI&&fixed?.device&&!reviewDevice&&!pet),
     selection:screenAttachment,prepareSelection:pendingPictures?readyPictures:undefined,
     consumed:file=>setRefs(items=>items.filter(x=>x.name!==file.name||x.upload_id!==file.upload_id||x.context!==file.window)),
     setValue:text=>{write(prefix+text)},refresh,fail,clearError:()=>warn(''),runs})
@@ -1107,7 +1116,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     const files=pointFiles.current
     pointFiles.current=undefined
     if(files.length===refs.length&&files.every((file,i)=>file&&(refs[i].context||refs[i].preview)===file)&&screenAttachment&&prefs.pointVoice&&
-       !busy&&!draft&&!quote&&!live&&!room&&!voice.active&&document.hasFocus())voice.quickCall(screenAttachment)
+       !busy&&!draft&&!quote&&!live&&!room&&!voice.active&&voice.canQuickCall&&document.hasFocus())voice.quickCall(screenAttachment)
   })
   useEffect(()=>{
     function keyboard(e:KeyboardEvent){
@@ -1859,7 +1868,6 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     workspace: '',
   }
   const destinationName=(target?:Run['action']['target'])=>target&&executionLabel(target,tr)
-  const agent = directory.data?.agents.find((a) => a.id === b?.agent)
   const detailTab = panel === 'activity' || panel === 'settings' || panel === 'memories' || panel === 'routines' || panel === 'schedule' ? 'activity'
     : panel === 'work' || panel === 'skills' || panel === 'file' || panel === 'studio' || panel === 'pages' ? 'work'
     : panel === 'interactive' || panel === 'computer' || panel === 'hosts' || panel === 'live' ? 'computer' : null

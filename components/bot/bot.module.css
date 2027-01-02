@@ -1062,6 +1062,11 @@ html:has(.app[data-companion]),body:has(.app[data-companion]) { background:trans
   .composerTools .mode span { max-width:82px; }
 }
 .voiceRow {display:flex;align-items:center;gap:3px;min-height:36px;font-size:13px}
+.liveCaption{max-height:20vh;overflow:auto;overflow-wrap:anywhere;white-space:pre-wrap;line-height:1.55;padding:4px 6px 8px}
+.liveCaption[data-interim=true]{color:var(--quiet)}
+.liveMeter{width:28px;height:26px;display:flex;align-items:center;justify-content:center;gap:2px;color:var(--accent);margin:0 4px}
+.liveMeter i{display:block;width:2px;min-height:3px;background:currentColor;border-radius:2px;transition:height 90ms linear}
+@media(prefers-reduced-motion:reduce){.liveMeter i{transition:none}}
 .voiceRow > span {flex:1;min-width:0;max-height:80px;overflow:auto;overflow-wrap:anywhere}
 .voiceRow button,.voiceRow time{flex:none}
 .voiceBar .form,.transcript{overscroll-behavior:contain}

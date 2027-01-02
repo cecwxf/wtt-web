@@ -247,6 +247,9 @@ export interface WttDesktopBridge {
   visualWorkspace?:boolean
   resident?: <T>(bot:string,op:string,args?:unknown)=>Promise<T>
   botDevice?:()=>Promise<string|null>
+  startVoiceRoute?:(bot:string,call:string)=>boolean
+  endVoiceRoute?:(call:string)=>void
+  sendVoiceTurn?:(bot:string,token:string,call:string,prompt:string,receipt:string,request:string)=>Promise<string>
   botCatalog?:(profile?:string)=>Promise<CliCatalog>
   botReceiver?:(mode?:string)=>Promise<{mode:'off'|'allow'|'ask';runtime:Pick<BotComputer,'receive'|'adapters'|'remotes'>}>
   botSSHProfiles?:(bot:string,op:'list'|'select'|'add'|'manage',id?:string)=>Promise<BotSSHProfile[]|undefined>
@@ -363,7 +366,7 @@ declare global {
     wttDesktop?: WttDesktopBridge;
     wttBotWindow?: {open:(id:string)=>Promise<void>; selectBot?:(id:string)=>Promise<void>;companion?:CompanionBridge} &
       Partial<Pick<WttDesktopBridge,'botReceiver'|'botSSHProfiles'|'renewBotSession'|'onBotSession'|'botVault'|'botUpdate'|'botReady'|'onBotUpdate'|'botRegion'|'botRegions'|'botPoint'|'botPreferences'|'botRules'|'onBotPreferences'|'openBotWindow'|'synthesizeSpeech'|'botDevice'|'sshCommands'|'privateSshDraft'|'localDsh'|'waitForDesktop'|'revokeBotAccess'|
-        'nativeCli'|'botModels'|'botCatalog'|'botAdapters'|'botMcp'|'botRemote'|'sendBotFull'|'sendBotDispatch'|'primaryDispatch'|'roomAutoDispatch'|'roomAttachments'|'roomThreads'|'recoverBotTask'|'onBotAccess'|'stopBotTool'|'wakeBotJob'|'reviewBotTool'|'liveBrowser'|'platform'|
+        'startVoiceRoute'|'endVoiceRoute'|'sendVoiceTurn'|'nativeCli'|'botModels'|'botCatalog'|'botAdapters'|'botMcp'|'botRemote'|'sendBotFull'|'sendBotDispatch'|'primaryDispatch'|'roomAutoDispatch'|'roomAttachments'|'roomThreads'|'recoverBotTask'|'onBotAccess'|'stopBotTool'|'wakeBotJob'|'reviewBotTool'|'liveBrowser'|'platform'|
         'dynamicTools'|'desktopReview'|'unifiedDsh'|'computer'|'resident'|'computerLoop'|'localVision'|'sceneVision'|'deepSeekVision'|'visualGestures'|'canvasBoard'|'diagramEditor'|'goalPlanner'|'visualWorkspace'>>
   }
 }
