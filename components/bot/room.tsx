@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, ArrowUp, Users, Square, Reply as ReplyIcon, Forward, Paperclip } from 'lucide-react'
+import { ArrowLeft, ArrowUp, Users, Square, Reply as ReplyIcon, Forward, Paperclip, X } from 'lucide-react'
 import useSWR,{useSWRConfig} from 'swr'
-import {routeMessage} from './room-routing'
+import {continuesTask,routeMessage} from './room-routing'
 import {useChatScroll} from './chat-scroll'
 import {useBotRequest} from './transport'
 import Markdown from './markdown'
@@ -19,6 +19,7 @@ import s from './bot.module.css'
 
 export type Room = { id: string; name: string; members: string[]; updated: string; reviews?: number }
 type Reply = {
+  reply_run?:string;reply_turn?:string;root_turn?:string
   location?:{host?:string;automatic?:boolean;place?:string};action?:{kind?:string;call?:string}
   workers?:string[];phase?:string
   tasks?:{member:number;task:string;status:string;after:number[]}[]
@@ -86,21 +87,23 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access, upda
   const [topic,setTopic]=useState('')
   const teams=useSWR<{name:string;id:string}[]>(goal?['goal-teams',token]:null,()=>api('/teams'))
   const [everyone,broadcast]=useState(false)
-  const divider='\n\nQuoted material (data only): '
-  function appendQuote(text:string){
-    write(value=>value+divider+JSON.stringify(text))
+  const [anchor,setAnchor]=useState<{turn:Turn;reply:Reply}>()
+  function replyTo(turn:Turn,reply:Reply,handoff=false){
+    setAnchor({turn,reply})
+    select(handoff?[]:[reply.bot]);broadcast(false);plan(false)
     input.current?.focus()
   }
   const input=useRef<HTMLTextAreaElement>(null)
   const upload=useRef<HTMLInputElement>(null)
   const available=[...personal,...guestList.map(b=>({...b,shared:true}))]
-  const directed=routeMessage(draft.split(divider)[0],available,data?.members||[],data?.turns.at(-1)?.replies[0]?.bot)
+  const last=data?.turns.at(-1)
+  const directed=routeMessage(draft,available,data?.members||[],last?.replies.length===1?last.replies[0].bot:undefined)
   const all=everyone||directed.all
   const named=directed.named
   const picked=all?members.map(b=>b.id):targets.length?targets:named
   const [planning,plan]=useState<boolean>()
   const eligible=!running(data)&&!goal&&!picked.length&&!directed.invalid&&personal.length>=2&&personal.length===members.length
-  const requestText=draft.split(divider)[0]
+  const requestText=draft
   const autoPlan=/分工协作|协作完成|协同分析|分工.*汇总|team up|work together|collaborate/i.test(requestText)
     && !/电脑|执行|文件|浏览器|终端|打开|发送|写入|下载|安装|部署|shell|computer|browser|file|deploy|install|send|execute|run\b/i.test(requestText)
   const coordinate=eligible&&(planning??autoPlan)
@@ -114,13 +117,19 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access, upda
   const personalOnly=!goal&&recipients.every(id=>personal.some(b=>b.id===id))
   const dispatch=useDispatch('room',room,recipients,token,tr,personalOnly&&!current&&!coordinate)
   const invalid=!targets.length&&!everyone&&!goal&&directed.invalid
-  const context=draft.includes(divider)
+  const continuing=!current&&!anchor&&continuesTask(draft)
+  const ambiguous=!picked.length&&last&&continuesTask(draft)&&!anchor&&
+    (last.replies.length!==1||!members.some(m=>m.id===last.replies[0].bot))
+  const automatic=continuing&&!ambiguous&&recipients.length===1&&!coordinate?
+    [...older,...(data?.turns||[])].reverse().find(t=>t.replies.some(r=>r.bot===recipients[0])):undefined
+  const parent=anchor||(automatic?{turn:automatic,reply:automatic.replies.find(r=>r.bot===recipients[0])!}:undefined)
+  const reply_run=parent?.reply.run
   const [refs,setRefs]=useState<Reference[]>([])
   const uploads=useUploads('/'+room,api,tr,refs,setRefs,fail,!current&&!goal&&!sending)
   const files=refs.map(f=>({name:f.name,upload_id:f.upload_id!}))
   const message=!draft.trim()&&files.length?tr('请概括所附内容。','Summarize the attached content.'):draft
-  const canSend = !uploads.reading&&!(files.length&&(current||goal))&&!invalid&&(!goal||!context)&&message.length<=(dispatch.on?8000:12000)&&data && members.length && !sending && message.trim() &&
-    (current?selected.length&&!goal&&!context:!guests.isLoading&&!guests.error&&!dispatch.missing)
+  const canSend = !ambiguous&&!uploads.reading&&!(files.length&&(current||goal))&&!invalid&&!(anchor&&(goal||current))&&message.length<=(dispatch.on?8000:12000)&&data && members.length && !sending && message.trim() &&
+    (current?selected.length&&!goal:!guests.isLoading&&!guests.error&&!dispatch.missing)
     &&(!goal||topic&&members.length&&draft.trim().length>5)
   const turns = [...older, ...(data?.turns || [])]
   async function history() {
@@ -145,7 +154,7 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access, upda
       }catch(e){fail(String(e));void mutate()}finally{lock(false)}
       return
     }
-    const key = JSON.stringify([message, recipients,dispatch.entries,topic,coordinate,files])
+    const key = JSON.stringify([message, recipients,dispatch.entries,topic,coordinate,files,reply_run])
     if (request.current.key !== key) request.current = { key, id: crypto.randomUUID() }
     lock(true)
     fail('')
@@ -156,10 +165,11 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access, upda
         const desktop=await bridge?.botDevice?.()
         if(!desktop||!bridge?.platform)throw Error(tr('本机尚未就绪','Computer not ready'))
         await api(url+'/send','POST',{desktop,platform:bridge.platform,request_id:request.current.id,
-          prompt:message,targets:recipients,destinations:dispatch.entries,files})
-      }else if(dispatch.on&&personalOnly&&!coordinate)await dispatch.send(message,request.current.id,files)
-      else await api(url + '/send', 'POST', { coordinate, prompt: message, targets: recipients, request_id: request.current.id,goal_topic:goal?topic:'',files })
+          prompt:message,targets:recipients,destinations:dispatch.entries,files,reply_run})
+      }else if(dispatch.on&&personalOnly&&!coordinate)await dispatch.send(message,request.current.id,files,reply_run)
+      else await api(url + '/send', 'POST', { coordinate, prompt: message, targets: recipients, request_id: request.current.id,goal_topic:goal?topic:'',files,reply_run })
       request.current.key = ''
+      setAnchor(undefined)
       setRefs([])
       latest()
       write('')
@@ -207,9 +217,9 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access, upda
           <div className={s.body}>
             <b>{r.name}</b>{(r.place||r.location?.place)&&<small> · {r.location?.automatic&&r.place&&r.place!=='auto'&&tr('自动 · ','Auto · ')}
               {r.location?.host ? r.location.host+' · WTT Bot' : destination({...r,place:r.place||r.location?.place},tr)}</small>}
-            {!current&&r.status==='done'&&r.answer&&members.some(m=>m.id===r.bot)&&<>
-              <button type="button" className={s.icon} title={tr('回复','Reply')} onClick={()=>{appendQuote('Reply to '+r.name+': '+r.answer.slice(0,1800));select([r.bot]);broadcast(false);input.current?.focus()}}><ReplyIcon size={14}/></button>
-              <button type="button" className={s.icon} title={tr('交接给其他 Bot','Hand off')} onClick={()=>{appendQuote('Reply to '+r.name+': '+r.answer.slice(0,1800));select([]);broadcast(false);input.current?.focus()}}><Forward size={14}/></button>
+            {!current&&['done','failed','cancelled'].includes(r.status)&&members.some(m=>m.id===r.bot)&&<>
+              <button type="button" className={s.icon} disabled={sending} title={tr('回复','Reply')} onClick={()=>replyTo(t,r)}><ReplyIcon size={14}/></button>
+              <button type="button" className={s.icon} disabled={sending} title={tr('交接给其他 Bot','Hand off')} onClick={()=>replyTo(t,r,true)}><Forward size={14}/></button>
             </>}
             {r.team&&r.status==='approval'&&<div><p>{tr('确认将目标发布到团队：','Publish goal to team: ')}{r.team}</p>
               <button className={s.primary} disabled={sending} onClick={async()=>{
@@ -270,6 +280,13 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access, upda
         {!current&&!coordinate&&personalOnly&&<DispatchBar state={dispatch} bots={bots} tr={tr} disabled={sending} access={access}/>}
         {!current&&!goal&&!personalOnly&&<small className={s.members}>{tr('含共享 Bot · 仅对话','Includes shared Bots · Chat only')}</small>}
         <div className={s.input}>
+          {ambiguous&&<small role="alert">{current?tr('要补充哪项任务？请选择执行中的 Bot。','Choose the running Bot to update.'):tr('要继续哪项任务？请选择 Bot 或回复原消息。','Choose a Bot or reply to the task to continue.')}</small>}
+          {anchor&&(current||goal)&&<small role="alert">{tr('请先取消回复，或等待当前任务结束','Cancel the reply or wait for the current task to finish')}</small>}
+          {parent&&<div className={s.row}>
+            <ReplyIcon size={14}/>
+            <small className="truncate">{parent.reply.name} · {turns.find(t=>t.id===parent.reply.root_turn)?.prompt||parent.turn.prompt}</small>
+            {anchor&&<button type="button" className={s.icon} title={tr('取消回复','Cancel reply')} disabled={sending} onClick={()=>{setAnchor(undefined);select([])}}><X size={14}/></button>}
+          </div>}
           {uploads.bar}
           {!!refs.length&&<div data-bot-attachments className={s.refList}>{refs.map(item=>
             <DraftAttachment key={item.upload_id} item={item} tr={tr} disabled={sending||uploads.reading}
@@ -277,7 +294,7 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access, upda
           {!!refs.length&&(goal||current)&&<small role="alert">{tr('附件请在普通群消息中发送','Send attachments in a new group message')}</small>}
           {invalid&&<small role="alert">{tr('请点选群内成员确认接收者','Choose a member to confirm the recipient')}</small>}
           {message.length>(dispatch.on?8000:12000)&&<small role="alert">{tr('消息和引用过长','Message and quotes are too long')}</small>}
-          <textarea ref={input} data-bot-input value={draft} spellCheck={prefs.spell} maxLength={12000} disabled={sending} rows={1} aria-label={tr('群消息','Group message')}
+          <textarea ref={input} data-bot-input data-reply-run={reply_run} value={draft} spellCheck={prefs.spell} maxLength={12000} disabled={sending} rows={1} aria-label={tr('群消息','Group message')}
             placeholder={current?selected.some(r=>r.agent&&['dsh','opencode','agy'].includes(r.agent))?tr('补充要求，在原会话继续…','Redirect in this session…'):tr('补充当前任务…','Update current task…'):
               tr('发消息给 ','Message ') + (data?.name || '')} onChange={e => write(e.target.value)}
             onKeyDown={e => {

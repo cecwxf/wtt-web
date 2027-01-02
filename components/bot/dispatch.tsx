@@ -46,7 +46,7 @@ export function useDispatch(kind:'room'|'team'|'primary',target:string,ids:strin
   const autoOnly=kind==='room'&&entries.length>0&&entries.every(d=>d.place==='auto')
   const upgrade=!autoOnly&&entries.some(d=>d.place==='auto')&&!getBotBridge()?.roomAutoDispatch
   const missing=upgrade||kind!=='primary'&&entries.some(d=>d.place==='remote'&&!d.remoteId)
-  async function send(prompt:string,request_id:string,files?:{name:string;upload_id:string}[]){
+  async function send(prompt:string,request_id:string,files?:{name:string;upload_id:string}[],reply_run?:string){
     const bridge=getBotBridge()
     if(!on||!bridge?.sendBotDispatch||!entries.length||missing)
       throw Error(tr('请检查成员的电脑和 SSH 配置','Check computers and SSH settings'))
@@ -55,7 +55,9 @@ export function useDispatch(kind:'room'|'team'|'primary',target:string,ids:strin
     try{
       if(files?.length&&!bridge.roomAttachments)
         throw Error(tr('请更新桌面版以发送群聊附件','Update the desktop app to send group attachments'))
-      return await bridge.sendBotDispatch(target,token,{prompt,request_id,kind,destinations:entries,files})
+      if(reply_run&&!bridge.roomThreads)
+        throw Error(tr('请更新桌面版以接续指定任务','Update the desktop app to reply to a specific task'))
+      return await bridge.sendBotDispatch(target,token,{prompt,request_id,kind,destinations:entries,files,reply_run})
     }catch(error){
       if(error instanceof Error&&/Desktop task unavailable: 409\b/.test(error.message))
         throw Error(tr('暂时无法匹配协作 Bot 或电脑。请检查任务状态和可用成员，草稿已保留。',

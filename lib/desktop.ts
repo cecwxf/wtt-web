@@ -269,6 +269,7 @@ export interface WttDesktopBridge {
   primaryDispatch?:boolean
   roomAutoDispatch?:boolean
   roomAttachments?:boolean
+  roomThreads?:boolean
   unifiedDsh?:boolean
   desktopReview?:boolean
   dynamicTools?:boolean
@@ -358,7 +359,7 @@ declare global {
     wttDesktop?: WttDesktopBridge;
     wttBotWindow?: {open:(id:string)=>Promise<void>; selectBot?:(id:string)=>Promise<void>;companion?:CompanionBridge} &
       Partial<Pick<WttDesktopBridge,'botReceiver'|'botSSHProfiles'|'renewBotSession'|'onBotSession'|'botVault'|'botUpdate'|'botReady'|'onBotUpdate'|'botRegion'|'botRegions'|'botPreferences'|'botRules'|'onBotPreferences'|'openBotWindow'|'synthesizeSpeech'|'botDevice'|'sshCommands'|'localDsh'|'waitForDesktop'|'revokeBotAccess'|
-        'nativeCli'|'botModels'|'botAdapters'|'botMcp'|'botRemote'|'sendBotFull'|'sendBotDispatch'|'primaryDispatch'|'roomAutoDispatch'|'roomAttachments'|'recoverBotTask'|'onBotAccess'|'stopBotTool'|'wakeBotJob'|'reviewBotTool'|'liveBrowser'|'platform'|
+        'nativeCli'|'botModels'|'botAdapters'|'botMcp'|'botRemote'|'sendBotFull'|'sendBotDispatch'|'primaryDispatch'|'roomAutoDispatch'|'roomAttachments'|'roomThreads'|'recoverBotTask'|'onBotAccess'|'stopBotTool'|'wakeBotJob'|'reviewBotTool'|'liveBrowser'|'platform'|
         'dynamicTools'|'desktopReview'|'unifiedDsh'|'computer'|'resident'|'computerLoop'|'localVision'|'sceneVision'|'deepSeekVision'|'visualGestures'|'canvasBoard'|'diagramEditor'|'goalPlanner'|'visualWorkspace'>>
   }
 }

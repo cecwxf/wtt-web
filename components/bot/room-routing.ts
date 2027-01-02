@@ -1,5 +1,7 @@
 type Member={id:string;name:string;shared?:boolean;primary?:boolean}
 
+export const continuesTask=(text:string)=>/^(?:请)?(?:继续|接着来|接着做|继续吧|接着|continue|go on|resume)[。.!！]?$/i.test(text.trim())
+
 export function routeMessage(text:string,members:Member[],order:string[],last?:string){
   const named=new Set<string>()
   let invalid=false,all=false
@@ -18,7 +20,7 @@ export function routeMessage(text:string,members:Member[],order:string[],last?:s
   const ranked=order.map(id=>members.find(m=>m.id===id)).filter((m):m is Member=>!!m)
   const personal=ranked.filter(m=>!m.shared)
   const pool=personal.length?personal:ranked
-  const preferred=/^(继续|再来|接着|continue|again)/i.test(text.trim())&&pool.find(m=>m.id===last)
+  const preferred=(continuesTask(text)||/^(继续|再来|接着|continue|again)/i.test(text.trim()))&&ranked.find(m=>m.id===last)
   const lead=preferred||pool.find(m=>m.primary)||pool[0]
   return {auto:lead?[lead.id]:[],named:Array.from(named),all,invalid}
 }
