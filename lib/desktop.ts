@@ -202,7 +202,7 @@ export interface DesktopRuntimeState {
 
 export type CliModel={id:string;label:string;efforts:string[];preferred?:string}
 export type CliCatalog=Record<string,{models:CliModel[];current?:string;reason?:string}>
-export type BotComputer={device:string;host:string;online:boolean;platform:string;receive?:boolean;adapters?:string[];remotes?:{id:string;label:string}[]}
+export type BotComputer={device:string;host:string;online:boolean;platform:string;receive?:boolean;binding?:boolean;adapters?:string[];remotes?:{id:string;label:string}[]}
 export type BotSSHProfile={id:string;host:string;username:string;port:number}
 export type NativeControl={pid:number;id:number;name:string;kind:string;label:string;checked?:boolean;value:string}
 export type BotDeviceSettings = {version:string;tray:boolean;login?:boolean;acceleration:boolean;restart:boolean;shortcut:string;companion?:boolean;point?:boolean;pointKey?:string;updates?:boolean;pending?:string;awayUpdates?:boolean;updateState?:'checking'|'downloading'|'failed'|'blocked'|'current'|'rollback'|'invalid'|'ready'}
@@ -247,6 +247,7 @@ export interface WttDesktopBridge {
   visualWorkspace?:boolean
   resident?: <T>(bot:string,op:string,args?:unknown)=>Promise<T>
   botDevice?:()=>Promise<string|null>
+  botCatalog?:(profile?:string)=>Promise<CliCatalog>
   botReceiver?:(mode?:string)=>Promise<{mode:'off'|'allow'|'ask';runtime:Pick<BotComputer,'receive'|'adapters'|'remotes'>}>
   botSSHProfiles?:(bot:string,op:'list'|'select'|'add'|'manage',id?:string)=>Promise<BotSSHProfile[]|undefined>
   receiveBotTask?:(bot:string,token:string,run:string)=>Promise<string|undefined>
@@ -362,7 +363,7 @@ declare global {
     wttDesktop?: WttDesktopBridge;
     wttBotWindow?: {open:(id:string)=>Promise<void>; selectBot?:(id:string)=>Promise<void>;companion?:CompanionBridge} &
       Partial<Pick<WttDesktopBridge,'botReceiver'|'botSSHProfiles'|'renewBotSession'|'onBotSession'|'botVault'|'botUpdate'|'botReady'|'onBotUpdate'|'botRegion'|'botRegions'|'botPoint'|'botPreferences'|'botRules'|'onBotPreferences'|'openBotWindow'|'synthesizeSpeech'|'botDevice'|'sshCommands'|'privateSshDraft'|'localDsh'|'waitForDesktop'|'revokeBotAccess'|
-        'nativeCli'|'botModels'|'botAdapters'|'botMcp'|'botRemote'|'sendBotFull'|'sendBotDispatch'|'primaryDispatch'|'roomAutoDispatch'|'roomAttachments'|'roomThreads'|'recoverBotTask'|'onBotAccess'|'stopBotTool'|'wakeBotJob'|'reviewBotTool'|'liveBrowser'|'platform'|
+        'nativeCli'|'botModels'|'botCatalog'|'botAdapters'|'botMcp'|'botRemote'|'sendBotFull'|'sendBotDispatch'|'primaryDispatch'|'roomAutoDispatch'|'roomAttachments'|'roomThreads'|'recoverBotTask'|'onBotAccess'|'stopBotTool'|'wakeBotJob'|'reviewBotTool'|'liveBrowser'|'platform'|
         'dynamicTools'|'desktopReview'|'unifiedDsh'|'computer'|'resident'|'computerLoop'|'localVision'|'sceneVision'|'deepSeekVision'|'visualGestures'|'canvasBoard'|'diagramEditor'|'goalPlanner'|'visualWorkspace'>>
   }
 }

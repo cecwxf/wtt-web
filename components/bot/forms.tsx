@@ -7,7 +7,7 @@ import { executionOptions } from './adapters'
 import s from './bot.module.css'
 
 type Props = { tr: Tr; api: Api; finish: (id?: string) => void; fail: (error: unknown) => void }
-export function NewBotDialog({tr, close, children}: {tr:Tr; close:()=>void; children:React.ReactNode}) {
+export function NewBotDialog({tr, close, children,title}: {tr:Tr; close:()=>void; children:React.ReactNode;title?:string}) {
   const dialog = useRef<HTMLDialogElement>(null)
   useEffect(()=>{
     const el=dialog.current!
@@ -15,9 +15,9 @@ export function NewBotDialog({tr, close, children}: {tr:Tr; close:()=>void; chil
     el.querySelector('input')?.focus()
     return ()=>el.close()
   },[])
-  return <dialog ref={dialog} className={s.newDialog} aria-label={tr('创建新 Bot','Create new Bot')}
+  return <dialog ref={dialog} className={s.newDialog} aria-label={title||tr('创建新 Bot','Create new Bot')}
     onCancel={close} onKeyDown={e=>e.stopPropagation()}>
-    <strong>{tr('创建新 Bot','Create new Bot')}</strong>
+    <strong>{title||tr('创建新 Bot','Create new Bot')}</strong>
     {children}
   </dialog>
 }
@@ -27,10 +27,11 @@ export function ProfileForm({
   finish,
   fail,
   initial,
+  fixed,
   directory,
   localAdapters,
   cancel,
-}: Props & { initial: Profile; directory?: Directory; localAdapters?:string[]; cancel?:()=>void }) {
+}: Props & { initial: Profile; fixed?:boolean; directory?: Directory; localAdapters?:string[]; cancel?:()=>void }) {
   const [error, setError] = useState('')
   const [draft, set] = useState(initial)
   const [busy, pending] = useState(false)
@@ -98,14 +99,14 @@ export function ProfileForm({
           onChange={(e) => update({ memory: e.target.value })}
         />
       </label>
-      <label>
+      {!fixed&&<label>
         {tr('模型', 'Model')}
         <select value={draft.model} onChange={(e) => update({ model: e.target.value as Profile['model'] })}>
           <option value="flash">DeepSeek Flash</option>
           <option value="pro">DeepSeek V4 Pro</option>
         </select>
-      </label>
-      {!localAdapters&&<label>
+      </label>}
+      {!fixed&&!localAdapters&&<label>
         {tr('执行电脑', 'Computer')}
         <select value={draft.agent} onChange={(e) => update({ agent: e.target.value, workspace: '' })}>
           <option value="">{tr('Bot 独立执行', 'Bot only')}</option>
@@ -115,7 +116,7 @@ export function ProfileForm({
           ))}
         </select>
       </label>}
-      {!localAdapters && agent?.projects && (
+      {!fixed&&!localAdapters && agent?.projects && (
         <label>
           {tr('工作区', 'Workspace')}
           <select value={draft.workspace} onChange={(e) => update({ workspace: e.target.value })}>

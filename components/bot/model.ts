@@ -1,3 +1,14 @@
+export type Binding = {
+  target:'device'|'cloud'|'ssh'
+  device?:string|null
+  profile?:string|null
+  adapter:'bot'|import('./adapters').Adapter
+  model:string
+  effort?:string|null
+  version:number
+  host?:string
+  platform?:string
+}
 export type Profile = {
   id: string
   name: string
@@ -10,6 +21,7 @@ export type Profile = {
   memory: string
 }
 export type Summary = Pick<Profile, 'id' | 'name' | 'role' | 'avatar'> & {
+  binding?:Binding
   primary?: boolean
   teamRunning?: boolean
   deviceClaim?: boolean

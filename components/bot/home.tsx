@@ -97,6 +97,7 @@ import { RoomChat, type Room } from './room'
 import {destination,DispatchBar,useDispatch,shouldMatch} from './dispatch'
 import {Updates,useSteer} from './steering'
 import { NewBotDialog, ProfileForm, RoutineForm, WebhookDetails } from './forms'
+import {BindingForm,report} from './binding'
 import {adapterKeys,adapters,executionLabel,executionOptions,ExecutionSettings,AgentModelControls,useComputer,isAdapter,RemoteDot,read as computerSettings} from './adapters'
 import { ActionMenu, ResizeRail } from './navigation'
 import s from './bot.module.css'
@@ -133,7 +134,7 @@ type Panel =
   | 'activity'
   | 'apps'
   | null
-type Roster = { bots: Summary[]; paid: boolean; proactive?:boolean }
+type Roster = { bots: Summary[]; paid: boolean; proactive?:boolean; discovery?:string[]; offers?:[string,string][] }
 type Suggestion = {key:string;bot:string;run:string;kind:'retry'|'schedule'|'approval'|'review'|'ci';text:string}
 
 function Snapshot({ api, path, title, tr }: { api: Api; path: string; title: string; tr: Tr }) {
@@ -557,7 +558,9 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   )
   const onRosterRecovery=useRef<()=>void>()
   const [receivingTasks,setReceivingTasks]=useState(false)
-  const roster = useSWR<Roster>(['bots', chatCache], () => api(''), {
+  const [reviewDevice, setReviewDevice] = useState('')
+  const [editingHome,editHome]=useState<'bind'|'copy'>()
+  const roster = useSWR<Roster>(['bots', chatCache], () => api(reviewDevice?'?receiver='+reviewDevice:''), {
     errorRetryInterval:receivingTasks?1500:2000,revalidateOnReconnect:true,
     refreshInterval: (data) => (data?.bots.some((b) => active(b.status)) ? 5000 : receivingTasks?10000:30000),
     refreshWhenHidden: !!getDesktopBridge()?.standbyBotTask || (prefs.taskAlerts && !!getDesktopBridge()?.notify),
@@ -583,7 +586,11 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     }
     return ()=>{disposed=true}
   },[roster.data,prefs.taskAlerts,api,tr])
-  const [reviewDevice, setReviewDevice] = useState('')
+  useEffect(()=>{
+    if(!receivingTasks||!reviewDevice||pet||!getBotBridge()?.botCatalog)return
+    for(const key of roster.data?.discovery||[])
+      void report(api,reviewDevice,key==='local'?'':key).catch(()=>{})
+  },[roster.data?.discovery,reviewDevice,receivingTasks,api,pet])
   const rooms = useSWR<Room[]>(pet&&!room&&!reviewDevice&&panel!=='groups'?null:['bot-rooms', request], () =>
     api('/rooms' + (reviewDevice ? '?review_device=' + encodeURIComponent(reviewDevice) : '')), {
     refreshInterval: room && !teamView ? 10000 : reviewDevice ? 20000 : 0,
@@ -642,8 +649,8 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     window.addEventListener('wtt-computers',online)
     return ()=>{stopped=true;clearTimeout(timer);window.removeEventListener('online',online);window.removeEventListener('wtt-computers',online)}
   },[token,localUI,api,pet])
-  const inbox=JSON.stringify(bots.filter(b=>reviewDevice&&b.inbox===reviewDevice&&b.status==='waiting'&&b.latest)
-    .map(b=>[b.id,b.latest]))
+  const inbox=JSON.stringify([...bots.filter(b=>reviewDevice&&b.inbox===reviewDevice&&b.status==='waiting'&&b.latest)
+    .map(b=>[b.id,b.latest]),...roster.data?.offers||[]])
   const refreshBots=roster.mutate
   useEffect(()=>{
     const bridge=getDesktopBridge()
@@ -671,10 +678,14 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     window.addEventListener('online',accept)
     return ()=>{disposed=true;off?.();clearInterval(retry);window.removeEventListener('online',accept)}
   },[inbox,receivingTasks,refreshBots,standalone,token])
-  const computer=useComputer(id,api,localUI,tr,reviewDevice)
+  const fixed=bots.find(item=>item.id===id)?.binding
+  const onHost=!!fixed?.device&&fixed.device===reviewDevice&&localUI
+  const computer=useComputer(id,api,localUI&&!fixed,tr,reviewDevice)
   const detected=computer.local
   const available=computer.available
-  const config=localUI&&id?<ExecutionSettings tr={tr} c={computer} change={()=>{setMode('auto');setNotify('')}}/>:null
+  const config=id&&<button className={s.line} type="button" onClick={()=>editHome('bind')}>
+    <Laptop size={16}/>{fixed?executionLabel(fixed,tr):tr('固定执行电脑','Link a computer')}<ChevronRight size={14}/>
+  </button>
   const quote=quotes[id]
   function quotePrompt(run:Run){
     setQuotes(old=>({...old,[id]:{id:run.id,side:'prompt',text:Array.from(run.prompt).slice(0,240).join('')}}))
@@ -791,26 +802,26 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     }
   },[b?.id,selected,room,mainChatKey,fail,pet])
   const canBrowse = !!(b && roster.data?.paid && getBotBridge()?.liveBrowser)
-  const appTurn=APP_MENTION.test(draft.trimStart())
-  const configured=localUI&&mode==='auto'&&!appTurn
+  const appTurn=!fixed&&APP_MENTION.test(draft.trimStart())
+  const configured=!fixed&&localUI&&mode==='auto'&&!appTurn
   const dispatch=useDispatch('team',id,members,token||'',tr,mode==='team'&&!room)
   const steer=useSteer(api)
   const other=configured?computer.other:undefined
-  const ssh=configured&&!other&&computer.place==='remote'
-  const sandbox=configured&&computer.place==='cloud'
-  const cli=configured&&computer.agent!=='bot'?computer.agent:undefined
+  const ssh=fixed?onHost&&fixed.target==='ssh':configured&&!other&&computer.place==='remote'
+  const sandbox=fixed?fixed.target==='cloud':configured&&computer.place==='cloud'
+  const cli=fixed?(onHost&&fixed.adapter!=='bot'?fixed.adapter:undefined):configured&&computer.agent!=='bot'?computer.agent:undefined
   const nativeCli=!!cli&&!!getBotBridge()?.nativeCli
   const [legacyModel,setCliModel]=useState('')
   useEffect(()=>setCliModel(''),[id,cli,computer.place,computer.remote?.id])
-  const cliModel=computer.catalogued?computer.model?.id||'':legacyModel
-  const cliEffort=computer.effort
+  const cliModel=fixed?fixed.model:computer.catalogued?computer.model?.id||'':legacyModel
+  const cliEffort=fixed?fixed.effort||'':computer.effort
   const executor=computer.other?computer.other.host+' · '+(isAdapter(computer.other.adapter)?adapters[computer.other.adapter]:'WTT Bot'):
     computer.missing?computer.names[computer.place]+' · '+tr('请重新选择','Select again'):destination(computer,tr)
   function selectMode(next:string){
     setMode(next)
     setNotify('')
   }
-  const execution = sandbox?'sandbox':ssh||cli?'direct':goal ? 'auto' : draft.trimStart().startsWith('/sandbox ') ? 'sandbox'
+  const execution = fixed&&!goal&&mode!=='team'?(sandbox?'sandbox':'direct'):sandbox?'sandbox':ssh||cli?'direct':goal ? 'auto' : draft.trimStart().startsWith('/sandbox ') ? 'sandbox'
     : mode==='cloud'||draft.trimStart().startsWith('/cloud ') ? 'cloud' : isAdapter(mode)||mode==='agent'&&!b?.agent?'direct':mode
   const pickSource=!!(library && b?.knowledge && !goal && !['agent','cloud'].includes(execution))
   const sources=useSWR<{sources:{id:string;filename:string}[]}>(pickSource?['personal-kb',token]:null,
@@ -858,7 +869,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
   const canQueueHere=otherDesktop&&!controlling&&configured&&!other&&!ssh&&!cli&&!sandbox&&!goal&&!quote&&
     !refs.length&&!draft.trimStart().startsWith('/')&&!notify
   const peers=bots.filter(x=>x.id!==id&&!x.hidden&&!active(x.status)&&!['deferred','sleeping'].includes(x.status||''))
-  const nativeAuto=localUI&&computer.place==='auto'&&!!getBotBridge()?.primaryDispatch
+  const nativeAuto=!fixed&&localUI&&computer.place==='auto'&&!!getBotBridge()?.primaryDispatch
   const match=(nativeAuto||!localUI&&id===primary)&&!room&&!live&&!controlling&&mode==='auto'&&execution==='auto'&&
     !goal&&!appTurn&&!quote&&!refs.length&&!notify&&!!peers.length&&shouldMatch(draft)
   const pool=useDispatch('primary',id,peers.slice(0,19).map(x=>x.id),token||'',tr,match&&nativeAuto)
@@ -1539,9 +1550,9 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     if(other&&(notify||goal||draft.trimStart().startsWith('/')||controlling||!reviewDevice||
         (other.profile||other.adapter!=='bot')&&(refs.length||quote||draft.length>8000)))
       return warn(tr('请检查所选电脑和消息，SSH 或外部执行器仅接收独立文本任务。','Check your computer and task. SSH and CLI accept standalone text only.'))
-    if(ssh&&!computer.remote)return warn(tr('请先配置 SSH 连接','Configure SSH first'))
-    if(ssh&&computer.connection&&computer.connection!=='online')return warn(computer.connectionText!)
-    if(cli&&(!computer.ready||!available.includes(cli)))return warn(tr('请重新检测执行器','Check the selected agent again'))
+    if(!fixed&&ssh&&!computer.remote)return warn(tr('请先配置 SSH 连接','Configure SSH first'))
+    if(!fixed&&ssh&&computer.connection&&computer.connection!=='online')return warn(computer.connectionText!)
+    if(!fixed&&cli&&(!computer.ready||!available.includes(cli)))return warn(tr('请重新检测执行器','Check the selected agent again'))
     if((ssh||sandbox||cli)&&(/^[\/@]/.test(draft.trimStart())||controlling||quote))
       return warn(tr('请在所选电脑上发送独立任务，不带命令前缀或引用。','Send a standalone task without a prefix or quote.'))
     if(nativeCli&&refs.length)return warn(tr('请单独发送纯文本任务。','Send a plain text task without attachments.'))
@@ -1551,7 +1562,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
       return warn(tr('超过 25 万字，请分段发送。原文已保留。','Over 250,000 characters. Split this message. Your draft is intact.'))
     if(longText && (refs.length || !['direct','auto'].includes(execution) || draft.trimStart().startsWith('/') || controlling))
       return warn(tr('长文请在单个 Bot 对话中单独发送','Send long text alone in a private Bot chat'))
-    const privatePrompt=sensitiveDraft&&personalComposer&&!queueHere&&!controlling&&!appTurn&&!goal&&!other&&!ssh&&!cli&&!sandbox&&
+    const privatePrompt=(!fixed||onHost)&&sensitiveDraft&&personalComposer&&!queueHere&&!controlling&&!appTurn&&!goal&&!other&&!ssh&&!cli&&!sandbox&&
       !quote&&!refs.length&&!notify&&!pool.on&&!draft.trimStart().startsWith('/')&&['direct','auto'].includes(execution)
       ?getBotBridge()?.privateSshDraft?.(draft):undefined
     if(reading||(!privatePrompt&&includesSshPassword()))return
@@ -1604,7 +1615,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     let accepted=false
     await act(async () => {
       const bridge=getBotBridge()
-      const local=!appTurn&&(!quote || (quote.side==='prompt'?bridge?.selectBot:bridge?.openBotWindow))&&!goal&&['auto','direct'].includes(execution)
+      const local=(!fixed||onHost)&&!appTurn&&(!quote || (quote.side==='prompt'?bridge?.selectBot:bridge?.openBotWindow))&&!goal&&['auto','direct'].includes(execution)
       let desktop=local?await bridge?.botDevice?.():null
       // A transient failure during startup must not silently move a native turn to the server.
       if(local && bridge?.localDsh && !desktop && !draft.trimStart().startsWith('/')){
@@ -1635,7 +1646,8 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
       }
       const body={
         ...(cli?{local_adapter:cli}:{}),
-        ...(ssh?{remote_id:computer.remote!.id}:{}),
+        ...(fixed?{binding_version:fixed.version}:{}),
+        ...(ssh?{remote_id:fixed?.profile||computer.remote!.id}:{}),
         ...(desktop?{desktop,platform:getBotBridge()?.platform,ssh_commands:getBotBridge()?.sshCommands}:{}),
         prompt,
         reply_to:quote?.id,
@@ -1659,6 +1671,11 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
         submittingNative.current=id
         try{runId=await bridge.sendBotFull(id,token,{...body,mode:'direct'})}
         finally{submittingNative.current=''}
+      }else if(fixed&&!onHost&&!goal&&execution!=='team'){
+        const pictures=pendingPictures?await readyPictures():localFiles
+        const result=await api<Run>(root+'/send','POST',{...body,attachment:pictures[0],files:pictures.slice(1),
+          ...(reviewDevice?{desktop:reviewDevice,platform:bridge?.platform}:{})})
+        runId=result.id
       }else if(other){
         if(!desktop||desktop!==reviewDevice)throw Error(tr('发起设备已改变','Sending device changed'))
         const pictures=pendingPictures?await readyPictures():localFiles
@@ -2018,6 +2035,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
               />
               <span>
                 <b>{identity.name}</b>
+                {fixed&&!live&&<small>{executionLabel(fixed,tr)}</small>}
                 {live&&<small aria-live="polite">{browserState[last!.id]?.activity || activityLabel(last!)}</small>}
               </span>
             </button>
@@ -2027,7 +2045,8 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
           {b && <ActionMenu label={tr('分享','Share')} trigger={<Share2 size={17}/>}>
             {close => <>
             <button disabled={!!autoRun||!!owner} onClick={()=>{close();visitTeam('publish')}}><Users size={15}/>{tr('共享现有 Bot','Share existing Bot')}</button>
-            <button type="button" onClick={()=>{close(); open('template')}}><CopyPlus size={15}/>{headings.template}</button>
+            <button type="button" onClick={()=>{close();editHome('copy')}}><CopyPlus size={15}/>{tr('在其他电脑创建副本','Copy to another computer')}</button>
+            <button type="button" onClick={()=>{close(); open('template')}}><CopyPlus size={15}/>{tr('Bot 模板','Bot template')}</button>
             <button type="button" onClick={() => {close();void copyPrivateLink()}}>
               <Copy size={15}/>{tr('复制私有链接','Copy private link')}
             </button></>}
@@ -2486,7 +2505,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                 {icon(tr('移除引用','Remove quote'),<X/>,clearQuote)}
               </div>}
               {voice.bar}
-              {cli&&computer.catalogued&&!voice.active&&!goal&&<AgentModelControls c={computer} tr={tr} inline/>}
+              {!fixed&&cli&&computer.catalogued&&!voice.active&&!goal&&<AgentModelControls c={computer} tr={tr} inline/>}
               <div className={s.composeLine} hidden={voice.call}>
               <div className={s.input}>
                 <input
@@ -2606,7 +2625,16 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                     </select>
                   </label>}
                 {notify&&<button type="button" className={s.mode} aria-label={tr('取消通知','Clear notification')} onClick={()=>setNotify('')}><Bell size={14}/>{notify==='wechat'?tr('微信','WeChat'):tr('飞书','Feishu')}<X size={12}/></button>}
-                {!goal && localUI && <>
+                {!goal&&fixed&&<>
+                  {(ssh||cli)&&<select hidden disabled value={cli||'auto'} data-local-adapter={cli}
+                    data-model={cliModel} data-effort={cliEffort} data-remote-id={ssh?fixed.profile||'':undefined}>
+                    <option value={cli||'auto'}>{fixed.adapter}</option></select>}
+                  <button type="button" className={s.mode} disabled={!!live} onClick={()=>editHome('bind')}>
+                    <Sparkles size={15}/><span>{fixed.adapter==='bot'?(fixed.model==='pro'?'DeepSeek V4 Pro':'DeepSeek Flash'):fixed.model}
+                    {fixed.effort?' · '+fixed.effort:''}</span><ChevronDown size={13}/>
+                  </button>
+                </>}
+                {!goal && !fixed && localUI && <>
                   {/* The native preload checks the selected adapter and SSH destination on every trusted send. */}
                   {(ssh||cli)&&<select hidden aria-hidden="true" value={cli||'auto'} disabled
                     data-local-adapter={cli} data-model={cli?cliModel:undefined} data-effort={cli?cliEffort:undefined}
@@ -2626,7 +2654,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                       pick={()=>{close();composer.current?.focus()}}/>}
                   </ActionMenu>}
                 </>}
-                {!goal && !localUI && (
+                {!goal && !fixed && !localUI && (
                   <label className={s.mode}>
                     {['sandbox','cloud'].includes(execution)?<Cloud size={15}/>:execution === 'agent' ? <Laptop size={15}/> : <Sparkles size={15}/>}
                     <span>{execution==='sandbox'?labels.sandbox:execution==='team'?tr('多 Bot 协作','Bot team'):execution==='cloud'?labels.cloud_browser:execution === 'direct' ? 'DeepSeek' : execution === 'auto' ? tr('自动', 'Auto') : agent ? executionLabel(agent,tr) : tr('已关联电脑','Linked computer')}</span>
@@ -2679,7 +2707,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                 {(!steering || !!draftText.trim()) && (
                   <button
                     className={s.send}
-                    disabled={voice.active || !hasMessage || busy || awaitingHistory || !b || reading || pool.missing || (!steering&&((!!cli&&(!computer.ready||computer.missing)) || (execution==='team'&&(!members.length||dispatch.missing)) || (goal && (!group || !!attachment))))}
+                    disabled={voice.active || !hasMessage || busy || awaitingHistory || !b || reading || pool.missing || (!steering&&((!fixed&&!!cli&&(!computer.ready||computer.missing)) || (execution==='team'&&(!members.length||dispatch.missing)) || (goal && (!group || !!attachment))))}
                     data-bot-send aria-label={steering?tr('补充当前任务','Update current task'):tr('发送', 'Send')}
                     title={steering?reviewingResult?tr('结果返回后由 Bot 处理','Bot will apply this to the result'):tr('补充当前任务','Update current task'):undefined}
                     onClick={() => void send()}
@@ -2738,8 +2766,14 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
         {!expanded && <ResizeRail label={tr('调整详情面板大小','Resize details panel')} width={detailWidth} side="right" max={520} onWidth={setDetailWidth}/>}
       </aside>})}
       {panel==='new' && <NewBotDialog tr={tr} close={()=>open(null)}>
-        <ProfileForm tr={tr} api={api} directory={directory.data} localAdapters={standalone?available:undefined} initial={fresh} fail={fail}
-          cancel={()=>open(null)} finish={async next=>{await updateRoster();choose(next)}}/>
+        <BindingForm api={api} tr={tr} current={reviewDevice} initial={fresh} close={()=>open(null)}
+          finish={async (next,text)=>{await updateRoster();if(text)drafts.current.set(next,text);choose(next)}}/>
+      </NewBotDialog>}
+      {editingHome&&b&&<NewBotDialog tr={tr} close={()=>editHome(undefined)}
+        title={editingHome==='copy'?tr('创建副本','Create a copy'):fixed?executionLabel(fixed,tr):tr('固定执行电脑','Link a computer')}>
+        <BindingForm key={id} api={api} tr={tr} current={reviewDevice} home={editingHome==='bind'?fixed:undefined}
+          initial={editingHome==='copy'?{...fresh,name:b.name.slice(0,50)+tr(' 副本',' copy'),role:b.role,avatar:b.avatar}:b}
+          close={()=>editHome(undefined)} finish={async next=>{editHome(undefined);await updateRoster();if(next!==id)choose(next);else await updateTimeline()}}/>
       </NewBotDialog>}
       {panel && panel!=='live' && panel!=='new' && (
         <aside className={s.panel} data-market={panel==='apps'||undefined} data-large={expanded} data-live={panel==='interactive'||undefined} aria-label={headings[panel]}>
@@ -2762,8 +2796,9 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
               visit={original} settings={()=>open('settings')}/>}
             {panel === 'activity' && b && <>
               <div className={s.detailProfile}><Face index={b.avatar} status={last?.status} size={42}/>
-                <div><strong>{b.name}</strong><small>{'DeepSeek · ' + (b.model === 'pro' ? 'Pro' : 'Flash')}</small></div>
+                <div><strong>{b.name}</strong><small>{fixed?executionLabel(fixed,tr):'DeepSeek · ' + (b.model === 'pro' ? 'Pro' : 'Flash')}</small></div>
               </div>
+              {config}
               <div className={s.detailSection}>
                 <button type="button" className={s.line} onClick={()=>open('memories')}>
                   <Brain size={16}/><span>{headings.memories}</span><ChevronRight size={15}/>
@@ -2853,6 +2888,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
             </button>}
             {panel === 'settings' && b && (
               <ProfileForm
+                fixed={!!fixed}
                 key={panel + id}
                 tr={tr}
                 api={api}

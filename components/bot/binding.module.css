@@ -1,0 +1,25 @@
+.home{display:grid;gap:16px;min-width:0;color:var(--ink)}
+.home input,.home textarea,.home select,.home button{font:inherit;color:inherit;background:transparent;min-width:0;border:0}
+.home input{padding:6px 8px;font-size:16px}
+.home button{display:inline-flex;align-items:center;gap:7px;min-height:32px;cursor:pointer;padding:5px 9px;border-radius:8px}
+.home button:hover,.home select:hover{background:var(--hover)}
+.home button:disabled,.home select:disabled{cursor:default;opacity:.62}
+.home textarea{padding:14px;width:100%;resize:vertical;font-size:15px;line-height:1.55;display:block;border-top:1px solid var(--line)}
+.home svg{width:16px;height:16px;flex:none}
+.composer{background:var(--bg);border-radius:18px;border:1px solid var(--line);box-shadow:0 3px 9px #00000008;min-width:0;overflow:hidden}
+.home .location{display:flex;color:var(--quiet);margin:6px;max-width:calc(100% - 12px)}
+.home button span{min-width:0;text-align:left;overflow-wrap:anywhere}
+.menu{display:grid;gap:2px;max-height:215px;overflow:auto;border-block:1px solid var(--line);padding:6px;background:var(--side)}
+.menu button span{flex:1}
+.menu small{display:block;color:var(--muted)}
+.menu i{width:7px;height:7px;border-radius:50%;background:var(--ok)}
+.row,.actions{display:flex;align-items:center;flex-wrap:wrap;gap:4px;font-size:14px}
+.row{padding:8px}
+.row select{max-width:100%;border-radius:8px;padding:6px;cursor:pointer;background-color:var(--bg)}
+.row button{margin-left:auto}
+.actions{justify-content:flex-end;gap:10px}
+.actions button[type=submit]{color:var(--bg);background:var(--ink);border-radius:20px;padding:9px 16px}
+.home small[role=alert]{color:var(--error)}
+.spin{animation:turn .9s linear infinite}
+@keyframes turn{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.spin{animation:none}}

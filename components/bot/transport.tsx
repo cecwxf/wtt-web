@@ -27,7 +27,7 @@ function keyedSubmission(path:string,options:RequestInit){
 
 export async function requestBotJson(request:BotRequest,path:string,options:RequestInit,offline:string){
   const submission=keyedSubmission(path,options)
-  const chatRead=options.method==='GET'&&(['','/directory','/skills','/teams','/rooms','/devices/computers'].includes(path)||
+  const chatRead=options.method==='GET'&&(path.startsWith('?receiver=')||['','/directory','/skills','/teams','/rooms','/devices/computers'].includes(path)||
     path.endsWith('?limit=8')||/^\/[^/?]+\?before=/.test(path)||/^\/[^/]+\/runs\/[^/]+$/.test(path))
   const retries=chatRead?2:submission?1:0
   const heartbeat=options.method==='POST'&&path==='/devices/register'

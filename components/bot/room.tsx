@@ -116,7 +116,8 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access, upda
   const unfinished=current?.replies.filter(pending)||[]
   const selected=unfinished.filter(r=>!picked.length||picked.includes(r.bot))
   const personalOnly=!goal&&recipients.every(id=>personal.some(b=>b.id===id))
-  const dispatch=useDispatch('room',room,recipients,token,tr,personalOnly&&!current&&!coordinate)
+  const fixed=personal.some(b=>b.binding&&recipients.includes(b.id))
+  const dispatch=useDispatch('room',room,recipients,token,tr,personalOnly&&!current&&!coordinate&&!fixed)
   const invalid=!targets.length&&!everyone&&!goal&&directed.invalid
   const continuing=!current&&!anchor&&continuesTask(draft)
   const ambiguous=!picked.length&&last&&continuesTask(draft)&&!anchor&&

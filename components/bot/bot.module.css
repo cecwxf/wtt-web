@@ -1593,7 +1593,7 @@ label.mode:focus-within { outline: 2px solid var(--accent); }
 .character g { transform-origin:60px 42px; }
 .faceDemo { align-self:center; display:grid; place-items:center; }
 .app .newDialog {
-  width:min(440px,calc(100vw - 24px)); max-height:92dvh; padding:20px;
+  width:min(590px,calc(100vw - 24px)); max-height:92dvh; padding:20px;
   color:var(--ink); background:var(--side); border:1px solid var(--line);
   border-radius:20px; margin:auto; box-shadow:var(--shadow); overscroll-behavior:contain;
 }
