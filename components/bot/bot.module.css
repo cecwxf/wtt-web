@@ -511,8 +511,8 @@
 .app .search:focus-visible { outline: none; }
 .roster nav button[aria-current='true']:hover { background: var(--select); }
 .botRow { position:relative; }
-.botRow .computeFace { display:grid; justify-items:center; flex:0 0 40px; gap:2px; }
-.computeFace em { max-width:44px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
+.botRow .computeFace { display:grid; justify-items:center; flex:0 0 50px; gap:2px; }
+.computeFace em { max-width:50px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
   font-size:10px; line-height:13px; font-style:normal; color:var(--quiet); }
 .roster nav .moreBot {
   position:absolute; right:6px; top:12px; min-height:28px; width:28px; padding:0;

@@ -43,10 +43,12 @@ export function ModelChoices({api,tr,current,value,apply}:Pick<Props,'api'|'tr'|
   const [model,select]=useState(value.model)
   const [effort,think]=useState(value.effort||'')
   const chosen=models.find(m=>m.id===model)
-  if(discovery.isLoading||discovery.data?.pending)return <LoaderCircle className={s.spin}/>
-  if(!models.length)return <button type="button" onClick={()=>void discovery.mutate()}>{tr('重新检测模型','Retry discovery')}</button>
-  return <>
-    <label>{tr('模型','Model')}<select value={model} onChange={e=>{
+  if(discovery.isLoading||discovery.data?.pending)return <div className={s.modelStatus} role="status">
+    <LoaderCircle size={15} className={s.spin}/>{tr('正在获取模型','Loading models')}
+  </div>
+  if(!models.length)return <button className={s.modelStatus} type="button" onClick={()=>void discovery.mutate()}>{tr('重新检测模型','Retry discovery')}</button>
+  return <div className={s.modelMenu}>
+    <label>{tr('模型','Model')}<select title={chosen?.label||model} value={model} onChange={e=>{
       select(e.target.value);think(models.find(m=>m.id===e.target.value)?.preferred||'')
     }}>
       {!chosen&&<option value={model} disabled>{model}</option>}
@@ -58,10 +60,10 @@ export function ModelChoices({api,tr,current,value,apply}:Pick<Props,'api'|'tr'|
         {chosen.efforts.map(e=><option key={e}>{e}</option>)}
       </select>
     </label>}
-    <button type="button" disabled={!chosen} onClick={()=>apply({...value,model,effort:effort||null})}>
+    <button type="button" className={s.modelStatus} disabled={!chosen} onClick={()=>apply({...value,model,effort:effort||null})}>
       <Check size={15}/>{tr('确定','Apply')}
     </button>
-  </>
+  </div>
 }
 
 export function BindingForm({api,tr,current,initial,home,close,finish,copy}:Props){
