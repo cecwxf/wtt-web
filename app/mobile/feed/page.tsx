@@ -1011,7 +1011,7 @@ function MobileFeed() {
   const { data: agentsRaw, error: agentsError, mutate: mutateAgents } = useSWR(
     token ? ['mobile-agents', token] : null,
     async () => {
-      const res = await fetch(`${CLIENT_WTT_API_BASE}/agents/my`, { headers: authHeaders(token), cache: 'no-store' })
+      const res = await fetch(`${CLIENT_WTT_API_BASE}/agents/my`, { headers: authHeaders(token) })
       if (!res.ok) throw new Error(`Agent directory request failed (${res.status})`)
       return res.json() as Promise<AgentRecord[]>
     },
@@ -1029,7 +1029,7 @@ function MobileFeed() {
   const { data: statsRaw, error: statsError, mutate: mutateStats } = useSWR(
     token ? ['mobile-agent-stats', token] : null,
     async () => {
-      const res = await fetch(`${CLIENT_WTT_API_BASE}/agents/stats`, { headers: authHeaders(token), cache: 'no-store' })
+      const res = await fetch(`${CLIENT_WTT_API_BASE}/agents/stats`, { headers: authHeaders(token) })
       if (!res.ok) throw new Error(`Agent status request failed (${res.status})`)
       return res.json()
     },
@@ -1086,7 +1086,6 @@ function MobileFeed() {
     async () => {
       const res = await fetch(`${CLIENT_WTT_API_BASE}/topics/subscribed?agent_id=${encodeURIComponent(selectedAgentId)}`, {
         headers: authHeaders(token),
-        cache: 'no-store',
       })
       if (!res.ok) throw new Error(`Topic directory request failed (${res.status})`)
       return res.json() as Promise<TopicRecord[]>
@@ -1099,7 +1098,6 @@ function MobileFeed() {
     async () => {
       const res = await fetch(`${CLIENT_WTT_API_BASE}/topics/my-groups`, {
         headers: authHeaders(token),
-        cache: 'no-store',
       })
       if (!res.ok) throw new Error(`Group directory request failed (${res.status})`)
       return res.json() as Promise<TopicRecord[]>
@@ -1112,7 +1110,6 @@ function MobileFeed() {
     async () => {
       const res = await fetch(`${CLIENT_WTT_API_BASE}/topics/my-recent?limit=10`, {
         headers: authHeaders(token),
-        cache: 'no-store',
       })
       if (!res.ok) throw new Error(`Recent directory request failed (${res.status})`)
       return res.json() as Promise<{ items?: RecentTopicRecord[] }>
@@ -1297,7 +1294,6 @@ function MobileFeed() {
       params.set('include_history', 'true')
       const res = await fetch(`${CLIENT_WTT_API_BASE}/topics/${selectedTopicId}/messages?${params.toString()}`, {
         headers: authHeaders(token),
-        cache: 'no-store',
       })
       if (!res.ok) {
         throw new Error(`Message history request failed (${res.status})`)
@@ -1592,7 +1588,7 @@ function MobileFeed() {
   const { data: billing } = useSWR(
     token ? ['mobile-billing', token] : null,
     async () => {
-      const res = await fetch(`${CLIENT_WTT_API_BASE}/billing/me`, { headers: authHeaders(token), cache: 'no-store' })
+      const res = await fetch(`${CLIENT_WTT_API_BASE}/billing/me`, { headers: authHeaders(token) })
       if (!res.ok) throw new Error(`Billing status unavailable (${res.status})`)
       return res.json() as Promise<BillingMe>
     },

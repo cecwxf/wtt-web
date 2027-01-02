@@ -858,7 +858,7 @@ function FeedPageInner({ desktopMode, workspaceBasePath }: { desktopMode: boolea
         headers: {
           Authorization: `Bearer ${token}`,
         },
-        signal: controller.signal, cache: 'no-store',
+        signal: controller.signal,
       })
 
       if (!response.ok) return
@@ -1579,7 +1579,6 @@ function FeedPageInner({ desktopMode, workspaceBasePath }: { desktopMode: boolea
         headers: {
           Authorization: `Bearer ${session?.accessToken}`,
         },
-        cache: 'no-store',
       })
       if (!response.ok) return { items: [] }
       return response.json()
@@ -2028,7 +2027,6 @@ function FeedPageInner({ desktopMode, workspaceBasePath }: { desktopMode: boolea
     async () => {
       const response = await fetch(`${CLIENT_WTT_API_BASE}/billing/me`, {
         headers: { Authorization: `Bearer ${session?.accessToken}` },
-        cache: 'no-store',
       })
       if (!response.ok) throw new Error(`Billing status unavailable (${response.status})`)
       return response.json() as Promise<BillingMe>
@@ -2170,7 +2168,6 @@ function FeedPageInner({ desktopMode, workspaceBasePath }: { desktopMode: boolea
     try {
       const billingRes = await fetch(`${CLIENT_WTT_API_BASE}/billing/me`, {
         headers: { Authorization: `Bearer ${token}` },
-        cache: 'no-store',
       })
       if (billingRes.ok) {
         const billing = await billingRes.json().catch(() => ({}))
@@ -2301,7 +2298,6 @@ function FeedPageInner({ desktopMode, workspaceBasePath }: { desktopMode: boolea
           }),
           fetch(`${CLIENT_WTT_API_BASE}/agents/stats`, {
             headers: { Authorization: `Bearer ${token}` },
-            cache: 'no-store',
           }),
         ])
         const state = await stateResp.json().catch(() => ({}))
