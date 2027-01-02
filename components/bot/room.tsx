@@ -13,6 +13,7 @@ import {DraftAttachment,Originals,useUploads,type Reference} from './attachments
 import type {Run} from './model'
 import {getBotBridge} from '@/lib/desktop'
 import {destination,DispatchBar,useDispatch} from './dispatch'
+import {executionLabel} from './adapters'
 import {Updates,useSteer,type Update} from './steering'
 import {sendsMessage,type Preferences} from './preferences'
 import { active, clock, stages, type Api, type Summary, type Tr } from './model'
@@ -21,7 +22,7 @@ import s from './bot.module.css'
 export type Room = { id: string; name: string; members: string[]; updated: string; reviews?: number }
 type Reply = {
   reply_run?:string;reply_turn?:string;root_turn?:string
-  location?:{host?:string;automatic?:boolean;place?:string};action?:{kind?:string;call?:string}
+  location?:{host?:string;automatic?:boolean;place?:string;fixed?:boolean};action?:{kind?:string;call?:string}
   workers?:string[];phase?:string
   tasks?:{member:number;task:string;status:string;after:number[]}[]
   bot: string; name: string; avatar: number; run: string; status: string; answer: string; place?:string;agent?:string;deliveries?:Run['attachments'];shared?:boolean;team?:string;goal_calls?:Run['action']['goal_calls'] }
@@ -222,7 +223,7 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access, upda
           <Face index={r.avatar} status={r.status} size={32} />
           <div className={s.body}>
             <b>{r.name}</b>{(r.place||r.location?.place)&&<small> · {r.location?.automatic&&r.place&&r.place!=='auto'&&tr('自动 · ','Auto · ')}
-              {r.location?.host ? r.location.host+' · WTT Bot' : destination({...r,place:r.place||r.location?.place},tr)}</small>}
+              {r.location?.host ? executionLabel({host:r.location.host,adapter:r.agent||'bot'},tr) : destination({...r,place:r.place||r.location?.place},tr)}</small>}
             {!current&&['done','failed','cancelled'].includes(r.status)&&members.some(m=>m.id===r.bot)&&<>
               <button type="button" className={s.icon} disabled={sending} title={tr('回复','Reply')} onClick={()=>replyTo(t,r)}><ReplyIcon size={14}/></button>
               <button type="button" className={s.icon} disabled={sending} title={tr('交接给其他 Bot','Hand off')} onClick={()=>replyTo(t,r,true)}><Forward size={14}/></button>
@@ -233,7 +234,8 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access, upda
                 try{await api('/'+r.bot+'/runs/'+r.run+'/approve','POST');await mutate()}
                 catch(e){fail(String(e))}finally{lock(false)}
               }}>{tr('确认启动 /goal','Start /goal')}</button></div>}
-            {r.status !== 'done' && <small> · {r.status === 'removed' ? tr('已移除','Removed') : labels[r.status] || r.status}</small>}
+            {r.status !== 'done' && <small> · {r.status === 'removed' ? tr('已移除','Removed') :
+              r.status==='approval'&&r.location?.fixed?tr('等待目标电脑执行','Waiting for computer'):labels[r.status] || r.status}</small>}
             {r.status==='approval' && r.action?.kind==='desktop_tool' && r.action.call &&
               (getBotBridge()?.reviewBotTool
                 ? <div><button type="button" disabled={!!reviewing} onClick={()=>void reviewOnComputer(r)}>{tr('查看电脑操作','Review computer action')}</button></div>
