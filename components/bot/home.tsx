@@ -649,24 +649,48 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     window.addEventListener('wtt-computers',online)
     return ()=>{stopped=true;clearTimeout(timer);window.removeEventListener('online',online);window.removeEventListener('wtt-computers',online)}
   },[token,localUI,api,pet])
+  // Group tasks do not appear in the private timeline. After returning a tool
+  // result, watch just that run briefly, not the whole account on a faster timer.
+  const [follow,setFollow]=useState<{bot:string;run:string;device:string}>()
+  const [ready,setReady]=useState<typeof follow>()
+  useEffect(()=>{
+    if(!follow||!receivingTasks||follow.device!==reviewDevice||!token||!standalone)return
+    let stopped=false
+    let timer:ReturnType<typeof setTimeout>
+    const delays=[450,750,1000,1400,2000,3000]
+    async function check(ticket:NonNullable<typeof follow>,index:number){
+      if(stopped||!navigator.onLine)return
+      const result=await api<{next:string}>('/'+ticket.bot+'/runs/'+ticket.run+'/continuation?device='+ticket.device).catch(()=>null)
+      if(stopped)return
+      if(result?.next==='pickup')setReady(ticket)
+      else if(result?.next==='wait'&&index+1<delays.length)
+        timer=setTimeout(()=>void check(ticket,index+1),delays[index+1])
+    }
+    timer=setTimeout(()=>void check(follow,0),delays[0])
+    return ()=>{stopped=true;clearTimeout(timer)}
+  },[follow,receivingTasks,reviewDevice,api,token,standalone])
+  const offers=roster.data?.offers||[]
   const inbox=JSON.stringify([...bots.filter(b=>reviewDevice&&b.inbox===reviewDevice&&b.status==='waiting'&&b.latest)
-    .map(b=>[b.id,b.latest]),...roster.data?.offers||[]])
+    .map(b=>[b.id,b.latest,false]),...offers.map(([bot,run])=>[bot,run,true]),
+    ...(ready&&ready.device===reviewDevice&&!offers.some(([,run])=>run===ready.run)?[[ready.bot,ready.run,true]]:[])])
   const refreshBots=roster.mutate
   useEffect(()=>{
     const bridge=getDesktopBridge()
     if(inbox==='[]'||!receivingTasks||!bridge?.receiveBotTask||!token||!standalone)return
-    const tickets:[string,string][]=JSON.parse(inbox)
+    const tickets:[string,string,boolean][]=JSON.parse(inbox)
     let disposed=false,busy=false
     const accept=async()=>{
       if(disposed||busy||!navigator.onLine)return
       busy=true
       try{
         // The native runtime owns one slot. A stale ticket must not block other Bots.
-        for(const [bot,run] of tickets){
+        for(const [bot,run,fixed] of tickets){
           if(disposed)return
           const claimed=await bridge.receiveBotTask!(bot,token,run).catch(()=>undefined)
+          setReady(current=>current?.run===run?undefined:current)
           if(claimed){
-            if(!disposed)await refreshBots().catch(()=>{})
+            if(fixed)setFollow({bot,run,device:reviewDevice})
+            await refreshBots().catch(()=>{})
             break
           }
         }
@@ -677,7 +701,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
     const retry=setInterval(accept,4000)
     window.addEventListener('online',accept)
     return ()=>{disposed=true;off?.();clearInterval(retry);window.removeEventListener('online',accept)}
-  },[inbox,receivingTasks,refreshBots,standalone,token])
+  },[inbox,receivingTasks,refreshBots,reviewDevice,standalone,token])
   const fixed=bots.find(item=>item.id===id)?.binding
   const onHost=!!fixed?.device&&fixed.device===reviewDevice&&localUI
   const computer=useComputer(id,api,localUI&&!fixed,tr,reviewDevice)

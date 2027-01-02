@@ -1521,6 +1521,37 @@ test('Auto shares only the selected personal roster, Local remains default', asy
   expect(body.destinations).toEqual([{bot:other,place:'cloud',agent:'bot'}])
 })
 
+test('fixed group calls continue without waiting for a full roster poll',async({page})=>{
+  await prepare(page,false)
+  await page.addInitScript(()=>Object.assign(window,{wttDesktop:{
+    isDesktop:true,platform:'linux',localDsh:true,botDevice:async()=>'receiver',
+    botAdapters:async()=>[],reviewBotTool:async()=>({ok:true}),
+    botReceiver:async()=>({mode:'allow',runtime:{receive:true}}),
+    receiveBotTask:async(_bot:string,_token:string,run:string)=>{
+      const state=document.body.dataset
+      state.pickups=(state.pickups||'')+run+';'
+      return run
+    }
+  }}))
+  let first=true
+  let checks=0
+  await page.route('**/bot/devices/register',r=>r.fulfill({json:{ok:true}}))
+  await page.route('**/bot?receiver=receiver',r=>r.fulfill({json:{paid:true,bots:[
+    {id:bot,name:'Atlas',avatar:0,model:'flash',updated:stamp}
+  ],offers:[]}}))
+  await page.route('**/bot',r=>{
+    if(r.request().resourceType()==='document')return r.fallback()
+    const offers=first?[[bot,'roomrun']]:[]
+    first=false
+    return r.fulfill({json:{paid:true,bots:[{id:bot,name:'Atlas',avatar:0,model:'flash',updated:stamp}],offers}})
+  })
+  await page.route('**/bot/'+bot+'/runs/roomrun/continuation?device=receiver',r=>
+    r.fulfill({json:{next:['wait','pickup','stop'][checks++]}}))
+  await page.goto('/bot')
+  await expect(page.locator('body')).toHaveAttribute('data-pickups','roomrun;roomrun;',{timeout:6500})
+  await expect.poll(()=>checks).toBe(3)
+})
+
 test('account computers skip stale tickets and show the actual executing host',async({page})=>{
   await prepare(page,false)
   await page.addInitScript(()=>Object.assign(window,{wttDesktop:{
