@@ -1521,6 +1521,31 @@ test('Auto shares only the selected personal roster, Local remains default', asy
   expect(body.destinations).toEqual([{bot:other,place:'cloud',agent:'bot'}])
 })
 
+test('template import waits for the recipient to pick their own computer and model',async({page})=>{
+  await prepare(page,false)
+  const tid='62180507-270e-4055-a19b-a33993d0628a'
+  const device='d190d908-3f08-476d-a6a1-9c5db9746c09'
+  const template={name:'Reading',role:'Review a paper',skills:['Check citations'],routines:[],avatar:0,model:'flash'}
+  await page.route('**/bot/templates/'+tid,r=>r.fulfill({json:template}))
+  await page.route('**/bot/devices/computers',r=>r.fulfill({json:[
+    {device,host:'Office',platform:'linux',online:true,receive:true,adapters:[]}
+  ]}))
+  const copies:unknown[]=[]
+  await page.route('**/bot/copies',r=>{
+    copies.push(r.request().postDataJSON())
+    return r.fulfill({json:{id:bot}})
+  })
+  await page.goto('/bot?bot_template='+tid)
+  await page.getByRole('checkbox',{name:'Check citations'}).check()
+  await page.getByRole('button',{name:'Add to my Bots'}).click()
+  expect(copies).toEqual([])
+  await expect(page.getByRole('button',{name:'Office',exact:true})).toBeVisible()
+  await page.getByRole('combobox',{name:'Model'}).selectOption('pro')
+  await page.getByRole('button',{name:'Create Bot',exact:true}).click()
+  await expect.poll(()=>copies.length).toBe(1)
+  expect(copies[0]).toMatchObject({...template,binding:{device,adapter:'bot',model:'pro',target:'device',version:0}})
+})
+
 test('fixed group calls continue without waiting for a full roster poll',async({page})=>{
   await prepare(page,false)
   await page.addInitScript(()=>Object.assign(window,{wttDesktop:{
