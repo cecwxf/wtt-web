@@ -2,7 +2,7 @@ import {useEffect,useRef,useState} from 'react'
 import {AppWindow, Link2, Download, FileText, FileAudio, Film, ImageIcon, LoaderCircle, Paperclip, X} from 'lucide-react'
 import useSWR from 'swr'
 import dynamic from 'next/dynamic'
-import {useBotRequest} from './transport'
+import {useBotRequest,type BotRequest} from './transport'
 import type {Api,Run,Tr,WindowReference} from './model'
 import s from './bot.module.css'
 import Markdown from './markdown'
@@ -262,9 +262,68 @@ export function UploadLibrary({api,tr,root,token,fail,add}:{api:Api;tr:Tr;root:s
   </section>
 }
 
+// The desktop credential never goes to the edge. A ticket authorizes just one window.
+async function readOriginal(request:BotRequest,path:string,size:number,signal:AbortSignal,
+  consume:(bytes:Uint8Array<ArrayBuffer>,offset:number)=>Promise<void>,errorText:string){
+  let written=0,failures=0,direct=size>256*1024
+  while(written<size){
+    const ctrl=new AbortController()
+    const abort=()=>ctrl.abort()
+    if(signal.aborted)throw new DOMException('Cancelled','AbortError')
+    signal.addEventListener('abort',abort,{once:true})
+    let timer=setTimeout(abort,30000)
+    let writing=false
+    try{
+      let end=size,response:Response|undefined
+      if(direct){
+        const ticket=await request(path+'/window?offset='+written,{method:'POST',signal:ctrl.signal})
+        if(ticket.status===404||ticket.status===405)direct=false
+        else if(!ticket.ok)throw Error(errorText)
+        else{
+          const w=await ticket.json()
+          if(!w)direct=false
+          else{
+            if(!Number.isSafeInteger(w.end)||w.end<=written||w.end>size||
+                new URL(w.url).origin!=='https://bot-relay.ai-puppet.com')throw Error(errorText)
+            end=w.end
+            response=await fetch(w.url,{signal:ctrl.signal,credentials:'omit',redirect:'error',
+              referrerPolicy:'no-referrer',headers:{'X-Expires':String(w.expires),'X-End':String(end),'X-Signature':w.signature}})
+          }
+        }
+      }
+      if(!response){
+        response=await request(path,{signal:ctrl.signal,headers:written?{Range:'bytes='+written+'-'}:{}})
+        if(written&&(response.status!==206||!response.headers.get('Content-Range')?.startsWith('bytes '+written+'-')))throw Error(errorText)
+      }
+      if(!response.ok||!response.body)throw Error(errorText)
+      const reader=response.body.getReader()
+      while(written<end){
+        clearTimeout(timer)
+        timer=setTimeout(abort,30000)
+        const part=await reader.read()
+        if(part.done||written+part.value.byteLength>end)throw Error(errorText)
+        writing=true
+        await consume(part.value,written)
+        writing=false
+        written+=part.value.byteLength
+      }
+      failures=0
+    }catch(e){
+      if(writing)throw e
+      if(signal.aborted||++failures>2)throw Error(errorText)
+      if(failures===2)direct=false
+    }finally{
+      clearTimeout(timer)
+      signal.removeEventListener('abort',abort)
+      ctrl.abort()
+    }
+  }
+}
+
 export function Originals({files,root,tr,fail}:{files:Upload[];root:string;tr:Tr;fail:(e:unknown)=>void}){
   const request=useBotRequest()
   const [pending,set]=useState('')
+  const [percent,progress]=useState(0)
   const [preview,show]=useState<Preview>()
   const controller=useRef<AbortController|null>(null)
   useEffect(()=>()=>controller.current?.abort(),[])
@@ -274,35 +333,29 @@ export function Originals({files,root,tr,fail}:{files:Upload[];root:string;tr:Tr
   async function load(item:Upload,view=false){
     if(!item.upload_id||pending)return
     set(item.upload_id)
+    progress(0)
     const ctrl=controller.current=new AbortController()
     try{
       const picker=(window as Window & {showSaveFilePicker?:(options:{suggestedName:string})=>Promise<FileSystemFileHandle>}).showSaveFilePicker
       const large=(item.size||0)>64*MB
       // Ask during the user gesture. Don't hold the complete file in the renderer.
       const target=large&&picker?await picker.call(window,{suggestedName:item.name}):undefined
-      const res=await request(endpoint(root,item.upload_id),{signal:ctrl.signal})
-      if(!res.ok)throw Error(tr('原件已过期或下载失败','Original expired or download failed'))
-      if(target&&res.body){
-        const dst=await target.createWritable()
-        const reader=res.body.getReader()
-        let written=0
-        try{
-          for(;;){
-            const part=await reader.read()
-            if(part.done)break
-            await dst.write(part.value)
-            written+=part.value.byteLength
-          }
-          if(written!==item.size)throw Error(tr('下载不完整','Incomplete download'))
-          await dst.close()
-        }catch(error){
-          await dst.abort().catch(()=>{})
-          throw error
-        }
-        return
+      const size=item.size||0
+      if(!size)throw Error(tr('原件不可用','Original unavailable'))
+      const dst=await target?.createWritable()
+      const parts:BlobPart[]=[]
+      try{
+        await readOriginal(request,endpoint(root,item.upload_id),size,ctrl.signal,async(bytes,offset)=>{
+          if(dst)await dst.write(bytes)
+          else parts.push(bytes)
+          progress(Math.floor((offset+bytes.byteLength)*100/size))
+        },tr('原件已过期或下载失败','Original expired or download failed'))
+        if(dst){await dst.close();return}
+      }catch(error){
+        await dst?.abort().catch(()=>{})
+        throw error
       }
-      const blob=await res.blob()
-      if(blob.size!==item.size)throw Error(tr('下载不完整','Incomplete download'))
+      const blob=new Blob(parts)
       const mime=previewType(item.name)
       if(view&&mime){
         const isText=mime.startsWith('text/')
@@ -326,7 +379,7 @@ export function Originals({files,root,tr,fail}:{files:Upload[];root:string;tr:Tr
     return <div key={f.upload_id||f.name}>
       <button type="button" disabled={!f.upload_id||!!pending||expired} onClick={()=>void load(f,canPreview)}
         title={(canPreview?tr('预览 ','Preview '):tr('下载 ','Download '))+f.name}><Thumb item={{...f,content:''}}/><span>{f.name}</span></button>
-      <small>{expired?tr('已过期','Expired'):f.size?sizeText(f.size):''}</small>
+      <small>{expired?tr('已过期','Expired'):pending&&pending===f.upload_id?percent+'%':f.size?sizeText(f.size):''}</small>
       {f.upload_id&&!expired&&<button type="button" disabled={!!pending} aria-label={tr('下载 ','Download ')+f.name}
         onClick={()=>void load(f)}>{pending===f.upload_id?<LoaderCircle size={15}/>:<Download size={15}/>}</button>}
     </div>
