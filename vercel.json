@@ -5,6 +5,9 @@
   "framework": "nextjs",
   "outputDirectory": ".next",
   "regions": ["hkg1"],
+  "functions": {
+    "app/api/wtt/**/route.ts": { "regions": ["sfo1"] }
+  },
   "env": {
     "WTT_API_URL": "http://170.106.109.4:8000",
     "NEXT_PUBLIC_WTT_API_URL": "https://www.waxbyte.com",
