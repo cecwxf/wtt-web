@@ -200,19 +200,36 @@ export class LiveSpeech {
           resolve()
         }catch{failed()}
       }
-      ws.onopen=async()=>{
+      // Gather local ICE candidates while the signaling socket connects.
+      // The ticket must still be the first frame and each offer goes out once.
+      let authenticated=false,offerReady=false
+      const sendOffer=()=>{
+        if(authenticated&&offerReady)ws.send(JSON.stringify({sdp:pc.localDescription?.sdp}))
+      }
+      const offer=async()=>{
         try{
-          ws.send(ticket)
           await pc.setLocalDescription(await pc.createOffer())
+          if(!current())return
           if(pc.iceGatheringState!=='complete')await new Promise<void>(done=>{
             const timer=window.setTimeout(done,650)
             pc.onicegatheringstatechange=()=>{
               if(pc.iceGatheringState==='complete'){clearTimeout(timer);done()}
             }
           })
-          if(current())ws.send(JSON.stringify({sdp:pc.localDescription?.sdp}))
+          if(!current())return
+          offerReady=true
+          sendOffer()
         }catch{failed()}
       }
+      ws.onopen=()=>{
+        if(!current())return
+        try{
+          ws.send(ticket)
+          authenticated=true
+          sendOffer()
+        }catch{failed()}
+      }
+      void offer()
       ws.onclose=channel.onclose=failed
       pc.onconnectionstatechange=()=>{if(pc.connectionState==='failed')failed()}
       ws.onmessage=async e=>{

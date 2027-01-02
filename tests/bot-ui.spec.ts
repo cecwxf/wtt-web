@@ -2427,6 +2427,38 @@ for(const scale of [1,1.5,2]){
   })
 }
 
+test('microphone settings distinguish no input, hot plug and denied permission without recording',async({page})=>{
+  await page.setViewportSize({width:1100,height:740})
+  await prepare(page,false)
+  await page.addInitScript(()=>{
+    const permission=Object.assign(new EventTarget(),{state:'granted'})
+    const query=navigator.permissions.query.bind(navigator.permissions)
+    navigator.permissions.query=p=>p.name===('microphone' as PermissionName)?
+      Promise.resolve(permission as unknown as PermissionStatus):query(p)
+    navigator.mediaDevices.getUserMedia=async()=>{document.body.dataset.recorded='yes';throw Error('unexpected capture')}
+    navigator.mediaDevices.enumerateDevices=async()=>document.body.dataset.plugged?
+      [{kind:'audioinput',deviceId:'test',label:'Test USB'} as MediaDeviceInfo]:[]
+    window.addEventListener('test-revoke',()=>{
+      permission.state='denied'
+      permission.dispatchEvent(new Event('change'))
+    })
+  })
+  await page.goto('/bot')
+  await page.getByRole('button',{name:'Settings',exact:true}).click()
+  const mic=page.getByRole('combobox',{name:'Microphone'})
+  await expect(mic).toContainText('No input detected')
+  await expect(mic).toBeDisabled()
+  await page.evaluate(()=>{
+    document.body.dataset.plugged='yes'
+    navigator.mediaDevices.dispatchEvent(new Event('devicechange'))
+  })
+  await expect(mic).toBeEnabled()
+  await expect(mic).toContainText('Test USB')
+  await page.evaluate(()=>window.dispatchEvent(new Event('test-revoke')))
+  await expect(mic).toContainText('Microphone access blocked')
+  await expect(page.locator('body')).not.toHaveAttribute('data-recorded','yes')
+})
+
 test('voice reports a missing microphone and can be retried', async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 768 })
   await prepare(page, false)

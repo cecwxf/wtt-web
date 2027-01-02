@@ -1119,6 +1119,7 @@ function General({tr,prefs:p,update,token}:Props){
   const [recording,record]=useState(false)
   const [version,setVersion]=useState('')
   const [mics,setMics]=useState<MediaDeviceInfo[]>([])
+  const [micState,setMicState]=useState<'checking'|'none'|'blocked'|'hidden'|'ready'|'error'>('checking')
   const [error,warn]=useState('')
   const [copied,copy]=useState(false)
   const bridge=getBotBridge()
@@ -1126,8 +1127,26 @@ function General({tr,prefs:p,update,token}:Props){
   useEffect(()=>{
     let live=true
     const media=navigator.mediaDevices
-    const microphones=()=>void media?.enumerateDevices?.().then(items=>{
-      if(live)setMics(items.filter(m=>m.kind==='audioinput'&&m.deviceId&&m.deviceId!=='default'))
+    let scan=0
+    let permission:PermissionStatus|undefined
+    const microphones=async()=>{
+      const id=++scan
+      try{
+        const inputs=(await media.enumerateDevices()).filter(m=>m.kind==='audioinput')
+        if(!live||id!==scan)return
+        setMics(inputs.filter(m=>m.deviceId&&m.deviceId!=='default'))
+        setMicState(permission?.state==='denied'?'blocked':!inputs.length?'none':
+          inputs.some(m=>m.label)?'ready':'hidden')
+      }catch{
+        if(live&&id===scan){setMics([]);setMicState('error')}
+      }
+    }
+    // Query only: opening Settings must never start audio capture.
+    void navigator.permissions?.query({name:'microphone' as PermissionName}).then(status=>{
+      if(!live)return
+      permission=status
+      status.addEventListener('change',microphones)
+      void microphones()
     }).catch(()=>{})
     const refresh=()=>{
       microphones()
@@ -1138,7 +1157,7 @@ function General({tr,prefs:p,update,token}:Props){
     media?.addEventListener?.('devicechange',microphones)
     window.addEventListener('focus',refresh)
     window.addEventListener('wtt-update-state',refresh)
-    return ()=>{live=false;media?.removeEventListener?.('devicechange',microphones);window.removeEventListener('focus',refresh);window.removeEventListener('wtt-update-state',refresh)}
+    return ()=>{live=false;permission?.removeEventListener('change',microphones);media?.removeEventListener?.('devicechange',microphones);window.removeEventListener('focus',refresh);window.removeEventListener('wtt-update-state',refresh)}
   },[bridge])
   async function native(key:string,value:boolean|string){
     warn('')
@@ -1171,7 +1190,10 @@ function General({tr,prefs:p,update,token}:Props){
     }catch{notify(tr('更新失败，请重试','Update failed. Try again.'))}
     finally{check(false)}
   }
-  const choices:[string,string][]=[['',tr('系统默认','System default')]]
+  const micStatus=micState==='none'?tr('未检测到输入设备','No input detected'):
+    micState==='blocked'?tr('麦克风权限已关闭','Microphone access blocked'):
+    micState==='error'?tr('无法读取设备列表','Devices unavailable'):undefined
+  const choices:[string,string][]=[['',micStatus||tr('系统默认','System default')]]
   mics.forEach((m,i)=>choices.push([m.deviceId,m.label||tr('麦克风 ','Microphone ')+(i+1)]))
   if(p.microphone&&!mics.some(m=>m.deviceId===p.microphone))choices.push([p.microphone,tr('设备不可用','Unavailable')])
   return <>
@@ -1190,7 +1212,9 @@ function General({tr,prefs:p,update,token}:Props){
       <Toggle label={tr('输入时检查拼写','Check spelling while typing')} value={p.spell} change={spell=>update({spell})}/>
       <Toggle label={tr('发送消息快捷键','Send message shortcut')} value={p.modifiedEnter} change={modifiedEnter=>update({modifiedEnter})}>
         <kbd>{mac?'⌘':'Ctrl'}</kbd><kbd>↵</kbd></Toggle>
-      <Choice label={tr('麦克风','Microphone')} value={p.microphone} change={microphone=>update({microphone})} items={choices}/>
+      <Choice label={tr('麦克风','Microphone')} value={p.microphone} change={microphone=>update({microphone})} items={choices}
+        disabled={!!micStatus&&!p.microphone}
+        detail={micState==='hidden'?tr('授权后可查看设备名称','Device names hidden until allowed'):p.microphone?micStatus:undefined}/>
     </Group>
     {device?.point!==undefined&&<Group name={tr('划选屏幕提问','Point and Chat')}>
       {device.companion!==undefined&&!window.wttBotWindow?.companion&&
