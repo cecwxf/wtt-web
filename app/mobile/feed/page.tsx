@@ -13,6 +13,7 @@ import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { ArrowLeft, Bot, Camera, ChevronDown, ChevronRight, ClipboardList, Clock3, FolderOpen, FolderTree, Hash, Loader2, LocateFixed, Lock, LogOut, MessageSquare, Paperclip, Radio, RefreshCw, Search, Send, Server, Settings, SquarePen, Users, WifiOff, X } from 'lucide-react'
 import { CLIENT_WTT_API_BASE, WS_BASE_URL, resolveWttUploadUrl } from '@/lib/api/base-url'
+import { readFeed } from '@/lib/api/feed-read'
 import { shouldHideFeedTopic } from '@/lib/feed-topic-filter'
 import { defaultMobileTopicId, mobileConversationAgentId, readMobileSelection, writeMobileSelection, type MobileSelection } from '@/lib/mobile-selection'
 import { attachmentMimeType } from '@/lib/media/mime'
@@ -1011,9 +1012,7 @@ function MobileFeed() {
   const { data: agentsRaw, error: agentsError, mutate: mutateAgents } = useSWR(
     token ? ['mobile-agents', token] : null,
     async () => {
-      const res = await fetch(`${CLIENT_WTT_API_BASE}/agents/my`, { headers: authHeaders(token) })
-      if (!res.ok) throw new Error(`Agent directory request failed (${res.status})`)
-      return res.json() as Promise<AgentRecord[]>
+      return readFeed<AgentRecord[]>('/agents/my', token)
     },
     { refreshInterval: 15000, revalidateOnFocus: true },
   )
@@ -1029,9 +1028,7 @@ function MobileFeed() {
   const { data: statsRaw, error: statsError, mutate: mutateStats } = useSWR(
     token ? ['mobile-agent-stats', token] : null,
     async () => {
-      const res = await fetch(`${CLIENT_WTT_API_BASE}/agents/stats`, { headers: authHeaders(token) })
-      if (!res.ok) throw new Error(`Agent status request failed (${res.status})`)
-      return res.json()
+      return readFeed<Record<string, unknown>>('/agents/stats', token)
     },
     { refreshInterval: 10000, revalidateOnFocus: true },
   )
@@ -1084,11 +1081,7 @@ function MobileFeed() {
   const { data: topicsRaw, error: topicsError, mutate: mutateTopics } = useSWR(
     token && selectionReady && selectedAgentId ? ['mobile-topics', token, selectedAgentId] : null,
     async () => {
-      const res = await fetch(`${CLIENT_WTT_API_BASE}/topics/subscribed?agent_id=${encodeURIComponent(selectedAgentId)}`, {
-        headers: authHeaders(token),
-      })
-      if (!res.ok) throw new Error(`Topic directory request failed (${res.status})`)
-      return res.json() as Promise<TopicRecord[]>
+      return readFeed<TopicRecord[]>(`/topics/subscribed?agent_id=${encodeURIComponent(selectedAgentId)}`, token)
     },
     { refreshInterval: 12000, revalidateOnFocus: true },
   )
@@ -1096,11 +1089,7 @@ function MobileFeed() {
   const { data: groupTopicsRaw, error: groupTopicsError, mutate: mutateGroupTopics } = useSWR(
     token ? ['mobile-group-topics', token] : null,
     async () => {
-      const res = await fetch(`${CLIENT_WTT_API_BASE}/topics/my-groups`, {
-        headers: authHeaders(token),
-      })
-      if (!res.ok) throw new Error(`Group directory request failed (${res.status})`)
-      return res.json() as Promise<TopicRecord[]>
+      return readFeed<TopicRecord[]>('/topics/my-groups', token)
     },
     { refreshInterval: 30000, revalidateOnFocus: true },
   )
@@ -1108,11 +1097,7 @@ function MobileFeed() {
   const { data: recentTopicsRaw, error: recentTopicsError, mutate: mutateRecentTopics } = useSWR(
     token ? ['mobile-recent-topics', token] : null,
     async () => {
-      const res = await fetch(`${CLIENT_WTT_API_BASE}/topics/my-recent?limit=10`, {
-        headers: authHeaders(token),
-      })
-      if (!res.ok) throw new Error(`Recent directory request failed (${res.status})`)
-      return res.json() as Promise<{ items?: RecentTopicRecord[] }>
+      return readFeed<{ items?: RecentTopicRecord[] }>('/topics/my-recent?limit=10', token)
     },
     { refreshInterval: 12000, revalidateOnFocus: true },
   )
@@ -1292,13 +1277,7 @@ function MobileFeed() {
       const params = new URLSearchParams({ limit: historyLimit })
       if (selectedAgentId) params.set('agent_id', selectedAgentId)
       params.set('include_history', 'true')
-      const res = await fetch(`${CLIENT_WTT_API_BASE}/topics/${selectedTopicId}/messages?${params.toString()}`, {
-        headers: authHeaders(token),
-      })
-      if (!res.ok) {
-        throw new Error(`Message history request failed (${res.status})`)
-      }
-      const incoming = await res.json()
+      const incoming = await readFeed<unknown>(`/topics/${selectedTopicId}/messages?${params.toString()}`, token)
       const merged = mergeMessageHistory(cachedHistory, Array.isArray(incoming) ? incoming : [])
       messageHistoryRef.current.set(messageHistoryKey, merged)
       if (accountId) writeCachedMessageHistory('mobile', selectedTopicId, messageHistoryOwner, merged)

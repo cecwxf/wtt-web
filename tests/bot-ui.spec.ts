@@ -1575,7 +1575,7 @@ test('account computers preserve the native sender and pin a remote destination'
     {device:'target',host:'Studio PC',online:true,receive:true,adapters:['codex']},
     {device:'offline',host:'Laptop',online:false},
   ]}))
-  let submitted
+  let submitted: unknown
   await page.route('**/bot/*/dispatch-computer',r=>{
     submitted=r.request().postDataJSON().computer
     return r.fulfill({json:{id:'turn'}})

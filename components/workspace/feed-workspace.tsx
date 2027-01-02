@@ -8,6 +8,7 @@ import dynamic from 'next/dynamic'
 import { Users } from 'lucide-react'
 import useSWR from 'swr'
 import { CLIENT_WTT_API_BASE, WS_BASE_URL, resolveWttUploadUrl } from '@/lib/api/base-url'
+import { readFeed } from '@/lib/api/feed-read'
 import { wttApi } from '@/lib/api/wtt-client'
 import { useWebSocket, type WsMessage } from '@/lib/useWebSocket'
 import { WttShellV2 } from '@/components/ui/wtt-shell-v2'
@@ -854,16 +855,7 @@ function FeedPageInner({ desktopMode, workspaceBasePath }: { desktopMode: boolea
     directoryRequestRef.current = controller
     const current = () => !controller.signal.aborted && directoryOwnerRef.current === token
     try {
-      const response = await fetch(`${CLIENT_WTT_API_BASE}/agents/my`, {
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-        signal: controller.signal,
-      })
-
-      if (!response.ok) return
-
-      const data = await response.json()
+      const data = await readFeed<unknown>('/agents/my', token, controller.signal)
       if (!current()) return
       const list = normalizeAndFilterAgents(data)
       setAgents(list)
@@ -1007,18 +999,7 @@ function FeedPageInner({ desktopMode, workspaceBasePath }: { desktopMode: boolea
   const { data: feedRaw, error, mutate } = useSWR(
     selectedAgentId && session?.accessToken && selectedTopicId ? ['topic-messages', selectedTopicId, selectedAgentId, session.accessToken] : null,
     async () => {
-      const response = await fetch(`${CLIENT_WTT_API_BASE}/topics/${selectedTopicId}/messages?limit=100&include_history=true&agent_id=${encodeURIComponent(selectedAgentId)}`, {
-        headers: {
-          Authorization: `Bearer ${session?.accessToken}`,
-        },
-      })
-
-      if (!response.ok) {
-        const payload = await response.json().catch(() => ({ detail: `HTTP ${response.status}` }))
-        throw new Error(responseErrorMessage(payload, `HTTP ${response.status}`))
-      }
-
-      return response.json()
+      return readFeed(`/topics/${selectedTopicId}/messages?limit=100&include_history=true&agent_id=${encodeURIComponent(selectedAgentId)}`, session?.accessToken)
     },
     {
       // WS-first: disable regular polling when websocket is healthy.
@@ -1530,18 +1511,7 @@ function FeedPageInner({ desktopMode, workspaceBasePath }: { desktopMode: boolea
   const { data: subscribedTopicsRaw, mutate: mutateTopics } = useSWR(
     selectedAgentId && session?.accessToken ? ['subscribed', selectedAgentId, session.accessToken] : null,
     async () => {
-      const response = await fetch(`${CLIENT_WTT_API_BASE}/topics/subscribed?agent_id=${selectedAgentId}`, {
-        headers: {
-          Authorization: `Bearer ${session?.accessToken}`,
-        },
-      })
-
-      if (!response.ok) {
-        const payload = await response.json().catch(() => ({ detail: `HTTP ${response.status}` }))
-        throw new Error(payload.detail ?? `HTTP ${response.status}`)
-      }
-
-      return response.json()
+      return readFeed(`/topics/subscribed?agent_id=${encodeURIComponent(selectedAgentId)}`, session?.accessToken)
     },
     {
       // WS updates topic activity; keep low-frequency polling as safety net.
@@ -1554,16 +1524,7 @@ function FeedPageInner({ desktopMode, workspaceBasePath }: { desktopMode: boolea
   const { data: groupTopicsRaw, mutate: mutateGroupTopics } = useSWR(
     session?.accessToken ? ['my-group-topics', session.accessToken] : null,
     async () => {
-      const response = await fetch(`${CLIENT_WTT_API_BASE}/topics/my-groups`, {
-        headers: {
-          Authorization: `Bearer ${session?.accessToken}`,
-        },
-      })
-      if (!response.ok) {
-        const detail = await response.text().catch(() => '')
-        throw new Error(detail || `Failed to load group topics (${response.status})`)
-      }
-      return response.json()
+      return readFeed('/topics/my-groups', session?.accessToken)
     },
     {
       refreshInterval: wsState === 'connected' ? 60000 : 30000,
@@ -1575,13 +1536,7 @@ function FeedPageInner({ desktopMode, workspaceBasePath }: { desktopMode: boolea
   const { data: recentTopicsRaw, mutate: mutateRecentTopics } = useSWR(
     session?.accessToken ? ['my-recent-topics', session.accessToken] : null,
     async () => {
-      const response = await fetch(`${CLIENT_WTT_API_BASE}/topics/my-recent?limit=10`, {
-        headers: {
-          Authorization: `Bearer ${session?.accessToken}`,
-        },
-      })
-      if (!response.ok) return { items: [] }
-      return response.json()
+      return readFeed('/topics/my-recent?limit=10', session?.accessToken)
     },
     {
       refreshInterval: wsState === 'connected' ? 15000 : 5000,
@@ -1838,12 +1793,13 @@ function FeedPageInner({ desktopMode, workspaceBasePath }: { desktopMode: boolea
       selectedTopicId &&
       selectedTopicId !== pendingComposerFocusTopicId &&
       Array.isArray(subscribedTopicsRaw) &&
+      Array.isArray(groupTopicsRaw) &&
       !topics.some(t => t.topic_id === selectedTopicId) &&
       !groupTopics.some(t => t.topic_id === selectedTopicId)
     ) {
       setSelectedTopicId(null)
     }
-  }, [groupTopics, topics, selectedTopicId, pendingComposerFocusTopicId, setSelectedTopicId, subscribedTopicsRaw])
+  }, [groupTopics, topics, selectedTopicId, pendingComposerFocusTopicId, setSelectedTopicId, subscribedTopicsRaw, groupTopicsRaw])
 
   const selectedTopicTaskHint = useMemo(() => {
     const direct = selectedTopic?.task_id || (selectedTopicId ? createdTaskIdsByTopic[selectedTopicId] : '')
@@ -1976,11 +1932,7 @@ function FeedPageInner({ desktopMode, workspaceBasePath }: { desktopMode: boolea
   const { data: agentStatsRaw, mutate: mutateAgentStats } = useSWR(
     session?.accessToken ? ['agent-stats', session.accessToken] : null,
     async () => {
-      const r = await fetch(`${CLIENT_WTT_API_BASE}/agents/stats`, {
-        headers: { Authorization: `Bearer ${session?.accessToken}` },
-      })
-      if (!r.ok) return null
-      return r.json()
+      return readFeed<Record<string, unknown>>('/agents/stats', session?.accessToken)
     },
     { refreshInterval: wsState === 'connected' ? 10000 : 5000, revalidateOnFocus: true, dedupingInterval: 3000 }
   )
@@ -2353,41 +2305,41 @@ function FeedPageInner({ desktopMode, workspaceBasePath }: { desktopMode: boolea
     setMembersOpen(false)
   }, [selectedTopicId])
 
-  // Auto-create P2P topic for each claimed agent (if not exists)
+  // The directory only describes the selected agent. Never initialize other
+  // agents from a missing or unrelated subscription list.
   const p2pInitRef = useRef(new Set<string>())
   useEffect(() => {
-    if (workspaceFirst || !selectedAgentId || !session?.accessToken || !topics) return
+    if (workspaceFirst || !selectedAgentId || !session?.accessToken || !Array.isArray(subscribedTopicsRaw)) return
+    if (!agents.some(agent => agent.agent_id === selectedAgentId)) return
     const humanSender = getHumanSender(session)
-    for (const agent of agents) {
-      const aid = agent.agent_id
-      if (p2pInitRef.current.has(aid)) continue
-      const existingMappedTopicId = p2pTopicByAgentId[aid]
-      const hasP2p = Boolean(existingMappedTopicId && topics.some(t => t.topic_id === existingMappedTopicId)) ||
-        topics.some(t => t.topic_type === 'p2p' && t.name.includes(aid) && t.name.includes(humanSender))
-      if (hasP2p) { p2pInitRef.current.add(aid); continue }
-      p2pInitRef.current.add(aid)
-      // Silently create P2P topic — no visible system message
-      fetch(`${CLIENT_WTT_API_BASE}/messages/p2p?sender_id=${encodeURIComponent(humanSender)}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.accessToken}` },
-        body: JSON.stringify({
-          target_agent_id: aid,
-          content: '[system:p2p_init]',
-          content_type: 'text',
-          semantic_type: 'system',
-          metadata: { cloud_no_auto_wake: true },
-        }),
-      }).then(async (response) => {
-        const payload = await response.json().catch(() => ({}))
-        const topicId = String((payload as { topic_id?: unknown }).topic_id || '').trim()
-        if (response.ok && topicId) {
-          setP2pTopicByAgentId((prev) => ({ ...prev, [aid]: topicId }))
-        }
-        await mutateTopics()
-      }).catch(() => {})
+    const key = JSON.stringify([session.userId || humanSender, selectedAgentId])
+    if (p2pInitRef.current.has(key)) return
+    const existing = topics.find(topic => topic.is_default_p2p)
+    if (existing) {
+      setP2pTopicByAgentId(prev => prev[selectedAgentId] === existing.topic_id ? prev : { ...prev, [selectedAgentId]: existing.topic_id })
+      return
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [agents, topics, selectedAgentId, session?.accessToken, p2pTopicByAgentId, workspaceFirst])
+    p2pInitRef.current.add(key)
+    fetch(`${CLIENT_WTT_API_BASE}/messages/p2p?sender_id=${encodeURIComponent(humanSender)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.accessToken}` },
+      body: JSON.stringify({
+        target_agent_id: selectedAgentId,
+        content: '[system:p2p_init]',
+        content_type: 'text',
+        semantic_type: 'system',
+        metadata: { cloud_no_auto_wake: true },
+      }),
+    }).then(async response => {
+      const payload = await response.json()
+      if (!response.ok || !payload.topic_id || directoryOwnerRef.current !== session.accessToken) {
+        p2pInitRef.current.delete(key)
+        return
+      }
+      setP2pTopicByAgentId(prev => ({ ...prev, [selectedAgentId]: payload.topic_id }))
+      if (directorySelectionRef.current === selectedAgentId) await mutateTopics()
+    }).catch(() => p2pInitRef.current.delete(key))
+  }, [agents, topics, selectedAgentId, session, workspaceFirst, subscribedTopicsRaw, mutateTopics])
 
   useEffect(() => {
     if (workspaceFirst || !selectedAgentId || selectedTopicId) return
@@ -2408,7 +2360,7 @@ function FeedPageInner({ desktopMode, workspaceBasePath }: { desktopMode: boolea
   }, [searchParams])
 
   useEffect(() => {
-    const topicFromUrl = searchParams.get('topicId') || searchParams.get('topic')
+    const topicFromUrl = searchParams.get('topicId') || searchParams.get('topic') || searchParams.get('topic_id')
     if (!topicFromUrl) return
     if ([...topics, ...groupTopics].some((t) => t.topic_id === topicFromUrl)) {
       setSelectedTopicId(topicFromUrl)

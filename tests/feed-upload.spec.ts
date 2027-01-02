@@ -144,6 +144,22 @@ async function mockFeedApi(
   })
 }
 
+test('desktop honors mobile links and never initializes unrelated agents', async ({ page }) => {
+  await mockFeedApi(page)
+  const initialized: string[] = []
+  await page.route('**/api/wtt/agents/my', route => fulfillJson(route, [
+    { agent_id: 'agent-2', display_name: 'Other Agent' },
+    { agent_id: 'agent-1', display_name: 'Alice Agent' },
+  ]))
+  await page.route('**/api/wtt/messages/p2p**', route => {
+    initialized.push(route.request().postDataJSON().target_agent_id)
+    return fulfillJson(route, { topic_id: 'topic-p2p' })
+  })
+  await page.goto('/feed?agent_id=agent-1&topic_id=topic-p2p')
+  await expect(page.getByText('P2P with Alice')).toBeVisible()
+  await expect.poll(() => initialized).toEqual(['agent-1'])
+})
+
 test('desktop chat keeps history across an empty polling response', async ({ page }) => {
   const history = [{
     message_id: 'message-persisted',

@@ -79,6 +79,21 @@ test('restores the same account Agent and conversation after reload', async ({ p
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true)
 })
 
+test('a stalled Agent directory is canceled and loaded once more without a manual refresh', async ({ page }) => {
+  const state = await fixture(page)
+  let attempts = 0
+  await page.route('**/api/wtt/agents/my', async route => {
+    attempts++
+    if (attempts !== 1) return route.fallback()
+    await new Promise(resolve => setTimeout(resolve, 11000))
+    await route.fulfill({ json: [] }).catch(() => {})
+  })
+  await page.goto('/mobile/feed')
+  await expect(page.getByText('History topic-default', { exact: true })).toBeVisible({ timeout: 10500 })
+  expect(attempts).toBe(2)
+  expect(state.requests).toBe(1)
+})
+
 test('does not reset the active directory or history on a transient API error', async ({ page }) => {
   const state = await fixture(page)
   await page.goto('/mobile/feed')

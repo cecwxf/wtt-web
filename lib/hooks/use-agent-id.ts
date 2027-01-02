@@ -15,7 +15,7 @@ export function useAgentId(): [string, (id: string) => void] {
   const router = useRouter()
   const pathname = usePathname()
 
-  const paramValue = searchParams.get('agentId') || ''
+  const paramValue = searchParams.get('agentId') || searchParams.get('agent_id') || ''
 
   const [agentId, setAgentIdState] = useState<string>(() => {
     if (paramValue) return paramValue
@@ -41,6 +41,7 @@ export function useAgentId(): [string, (id: string) => void] {
       }
       // Update URL param without full navigation
       const params = new URLSearchParams(searchParams.toString())
+      params.delete('agent_id')
       if (id) {
         params.set('agentId', id)
       } else {
