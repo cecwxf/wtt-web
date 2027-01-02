@@ -2040,7 +2040,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
               </span>
             </button>
           )}
-          {id&&getBotBridge()?.resident&&<ResidentStatus key={id} bot={id} tr={tr} show={()=>open('computer')}/>}
+          {id&&(!fixed||onHost&&fixed.target==='device')&&getBotBridge()?.resident&&<ResidentStatus key={id} bot={id} tr={tr} show={()=>open('computer')}/>}
           {b && !!running && icon(headings.live,<PanelsTopLeft/>,openingComputer,panel==='live',true)}
           {b && <ActionMenu label={tr('分享','Share')} trigger={<Share2 size={17}/>}>
             {close => <>
@@ -2616,7 +2616,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                   </ActionMenu>
                 </span>
                 {(!localUI||pickSource)&&b?.knowledge&&!goal&&!['agent','cloud'].includes(execution)&&icon(tr('个人知识库','Knowledge base'),<FileText/>,()=>setLibrary(!library),pickSource)}
-                      {getBotBridge()?.sendBotFull && b && (autoRun||['direct','auto'].includes(execution)||(execution==='team'&&dispatch.on)) &&
+                      {(!fixed||onHost)&&getBotBridge()?.sendBotFull && b && (autoRun||['direct','auto'].includes(execution)||(execution==='team'&&dispatch.on)) &&
                   <label className={s.mode} data-access={ask?'ask':'allow'} title={ask?tr('本机权限：每次询问','Local permissions: ask each time'):tr('本机权限：允许','Local permissions: allow')}>
                     <ShieldCheck size={15}/><ChevronDown size={12}/>
                     <select aria-label={tr('本机权限','Local permissions')} value={ask?'ask':'allow'} onChange={e=>changeAccess(e.target.value==='ask')}>

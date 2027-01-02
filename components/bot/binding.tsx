@@ -54,7 +54,7 @@ export function BindingForm({api,tr,current,initial,home,close,finish}:Props){
     ['models',api,host.device,place.profile||'',current]:null,async()=>{
     if(native)return {catalog:await report(api,host!.device,place?.profile||'')}
     return api<{pending?:boolean;catalog?:CliCatalog}>('/devices/models','POST',{device:host!.device,profile:place?.profile})
-  },{refreshInterval:r=>r?.pending?2500:240000,shouldRetryOnError:false,revalidateOnFocus:false})
+  },{refreshInterval:r=>r?.pending?2500:120000,shouldRetryOnError:false,revalidateOnFocus:false})
   const catalog=discovery.data?.catalog
   const agents=adapterKeys.filter(a=>place?.profile?!!catalog?.[a]:host?.adapters?.includes(a))
   const models=adapter==='bot'?builtin:catalog?.[adapter]?.models||[]
@@ -91,7 +91,8 @@ export function BindingForm({api,tr,current,initial,home,close,finish}:Props){
       }
       if(prompt.trim()){
         request.current||=crypto.randomUUID()
-        await api('/'+created.current+'/send','POST',{request_id:request.current,prompt:prompt.trim(),binding_version:1,mode:'direct'})
+        const source=current&&!native&&place.device?{desktop:current,platform:getBotBridge()?.platform}:{}
+        await api('/'+created.current+'/send','POST',{...source,request_id:request.current,prompt:prompt.trim(),binding_version:1,mode:'direct'})
       }
       await finish(created.current)
     }catch(e){
