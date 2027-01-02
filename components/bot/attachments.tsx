@@ -56,13 +56,8 @@ export type Reference = {name:string; content:string; source?:string; partial?:b
   context?:WindowReference;icon?:string;localPicture?:File
   kind?:string; readable?:boolean; visual?:boolean; preview?:File}
 const MB=1024**2
-const sizeText=(n:number)=>n>=MB?(n/MB).toFixed(1)+' MB':Math.ceil(n/1024)+' KB'
+const sizeText=(n:number)=>n>=1024*MB?(n/(1024*MB)).toFixed(2)+' GB':n>=MB?(n/MB).toFixed(1)+' MB':Math.ceil(n/1024)+' KB'
 const endpoint=(root:string,id:string)=>'/bot'+root+'/uploads/'+id
-function mediaKind(name:string){
-  if(/\.(png|jpe?g|jfif|gif|webp|bmp|tiff?|heic|heif|avif|svg|ico)$/i.test(name))return 'image'
-  if(/\.(mp4|mov|avi|webm|mkv|m4v|flv|mpe?g|wmv|3gp|ogv)$/i.test(name))return 'video'
-  return 'file'
-}
 
 export function useUploads(root:string,api:Api,tr:Tr,refs:Reference[],
   setRefs:(items:Reference[])=>void,warn:(text:string)=>void,enabled:boolean){
@@ -89,14 +84,9 @@ export function useUploads(root:string,api:Api,tr:Tr,refs:Reference[],
         if(ctrl.signal.aborted)break
         if(next.length>=20){errors.push(tr('每条消息最多 20 个附件','Maximum 20 files per message'));break}
         let name=file.name.trim()||'file'
-        const kind=mediaKind(name)
-        const limit=kind==='image'?25:kind==='video'?1024:250
-        if(!file.size||file.size>limit*MB||name.length>160){
-          errors.push(name+': '+(!file.size?tr('空文件','Empty file'):name.length>160?tr('文件名过长','Filename too long'):tr('上限 ','Limit ')+limit+' MB'))
+        if(!file.size||name.length>160){
+          errors.push(name+': '+(!file.size?tr('空文件','Empty file'):tr('文件名过长','Filename too long')))
           continue
-        }
-        if(kind==='image'&&next.reduce((n,f)=>n+(f.kind==='image'?f.size||0:0),file.size)>200*MB){
-          errors.push(name+tr('：图片合计超过 200 MB',': images exceed 200 MB'));continue
         }
         const dot=name.lastIndexOf('.'),base=dot>0?name.slice(0,dot):name,ext=dot>0?name.slice(dot):''
         for(let i=2;next.some(x=>x.name===name);i++)name=base.slice(0,154-ext.length)+' ('+i+')'+ext
@@ -105,6 +95,7 @@ export function useUploads(root:string,api:Api,tr:Tr,refs:Reference[],
           setProgress({name,percent:0})
           const info=await api<{id:string;chunk:number;kind:string}>(root+'/uploads','POST',{name,size:file.size})
           pending=root+'/uploads/'+info.id
+          if(!Number.isSafeInteger(info.chunk)||info.chunk<=0)throw Error(tr('上传配置无效','Invalid upload configuration'))
           for(let offset=0;offset<file.size;offset+=info.chunk){
             const body=file.slice(offset,offset+info.chunk)
             for(let attempt=0;;attempt++){
@@ -285,8 +276,31 @@ export function Originals({files,root,tr,fail}:{files:Upload[];root:string;tr:Tr
     set(item.upload_id)
     const ctrl=controller.current=new AbortController()
     try{
+      const picker=(window as Window & {showSaveFilePicker?:(options:{suggestedName:string})=>Promise<FileSystemFileHandle>}).showSaveFilePicker
+      const large=(item.size||0)>64*MB
+      // Ask during the user gesture. Don't hold the complete file in the renderer.
+      const target=large&&picker?await picker.call(window,{suggestedName:item.name}):undefined
       const res=await request(endpoint(root,item.upload_id),{signal:ctrl.signal})
       if(!res.ok)throw Error(tr('原件已过期或下载失败','Original expired or download failed'))
+      if(target&&res.body){
+        const dst=await target.createWritable()
+        const reader=res.body.getReader()
+        let written=0
+        try{
+          for(;;){
+            const part=await reader.read()
+            if(part.done)break
+            await dst.write(part.value)
+            written+=part.value.byteLength
+          }
+          if(written!==item.size)throw Error(tr('下载不完整','Incomplete download'))
+          await dst.close()
+        }catch(error){
+          await dst.abort().catch(()=>{})
+          throw error
+        }
+        return
+      }
       const blob=await res.blob()
       if(blob.size!==item.size)throw Error(tr('下载不完整','Incomplete download'))
       const mime=previewType(item.name)
@@ -303,12 +317,12 @@ export function Originals({files,root,tr,fail}:{files:Upload[];root:string;tr:Tr
         a.click()
         setTimeout(()=>URL.revokeObjectURL(a.href),60000)
       }
-    }catch(e){if(!ctrl.signal.aborted)fail(e)}finally{set('')}
+    }catch(e){if(!ctrl.signal.aborted&&!(e instanceof DOMException&&e.name==='AbortError'))fail(e)}finally{ctrl.abort();set('')}
   }
   return <div className={s.originals}>{files.map(f=>{
     if(f.window)return <WindowCard key={f.name} item={f.window} tr={tr}/>
     const expired=!!f.expires&&Date.parse(f.expires)<Date.now()
-    const canPreview=!!previewType(f.name)
+    const canPreview=!!previewType(f.name)&&(f.size||0)<=64*MB
     return <div key={f.upload_id||f.name}>
       <button type="button" disabled={!f.upload_id||!!pending||expired} onClick={()=>void load(f,canPreview)}
         title={(canPreview?tr('预览 ','Preview '):tr('下载 ','Download '))+f.name}><Thumb item={{...f,content:''}}/><span>{f.name}</span></button>
