@@ -95,7 +95,7 @@ import type {Section,Shared} from './settings'
 import { Groups } from './groups'
 import { RoomChat, type Room } from './room'
 import {destination,DispatchBar,useDispatch,shouldMatch} from './dispatch'
-import {Updates,useSteer} from './steering'
+import {TurnClosed,Updates,useSteer} from './steering'
 import { NewBotDialog, ProfileForm, RoutineForm, WebhookDetails } from './forms'
 import {BindingForm,ModelChoices,report} from './binding'
 import type {Binding} from './model'
@@ -539,7 +539,9 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
           : tr('未收到确认，请先查看任务状态，避免重复提交。','No confirmation received. Check the task before resending.'))
       if(!res.ok && path.endsWith('/steer')){
         if(res.status===422)throw Error(tr('请缩短补充内容，草稿已保留。','Shorten the update. Draft kept.'))
-        throw Error(tr('当前任务已结束或暂时无法补充，草稿已保留。','Task finished or cannot take an update right now. Draft kept.'))
+        const reason=tr('当前任务已结束或暂时无法补充，草稿已保留。','Task finished or cannot take an update right now. Draft kept.')
+        if(res.status===409&&json.detail==='Turn no longer accepts updates')throw new TurnClosed(reason)
+        throw Error(reason)
       }
       if(!res.ok && json.detail==='Preview changed; refresh before trying again')
         throw Error(tr('预览版本已变化，请核对最新页面后再操作。','Preview changed. Review the latest page before trying again.'))

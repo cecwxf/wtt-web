@@ -2,6 +2,8 @@ import {useRef} from 'react'
 import type {Api,Tr} from './model'
 import s from './bot.module.css'
 
+export class TurnClosed extends Error {}
+
 export type Update={id:string;text:string;at?:string;state?:string;forwarded?:number}
 export function Updates({items,tr,to}:{items?:Update[];tr:Tr;to?:string}){
   return items?.map(item=><div key={item.id} className={s.question} data-bot-update>

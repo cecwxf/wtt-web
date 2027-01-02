@@ -2497,6 +2497,57 @@ test('duplex voice keeps listening during playback and records casual turns with
   expect(dispatches).toBe(0)
 })
 
+for(const outcome of ['finished','unconfirmed'] as const)
+test('voice follow-up while a task finishes: '+outcome,async({page})=>{
+  await prepare(page,false)
+  await page.addInitScript(()=>{
+    navigator.mediaDevices.getUserMedia=async()=>new AudioContext().createMediaStreamDestination().stream
+  })
+  const sent:{prompt:string;voice_call:string;request_id:string}[]=[]
+  const results:{delegation:string;text:string}[]=[]
+  let updateId='',finished=false
+  await page.route('**/bot/*/speech/session',r=>r.fulfill({json:{ticket:'live',rate:24000,duplex:true}}))
+  let follow=()=>{}
+  await page.routeWebSocket('**/bot/*/speech/stream',ws=>{
+    follow=()=>ws.send(JSON.stringify({type:'final',delegation:'second',text:'And the total?'}))
+    ws.onMessage(data=>{
+      if(data==='live'){
+        ws.send(JSON.stringify({type:'ready'}))
+        ws.send(JSON.stringify({type:'final',delegation:'first',text:'Count these'}))
+      }else if(typeof data==='string')results.push(JSON.parse(data))
+    })
+  })
+  await page.route('**/bot/*/send',r=>{
+    sent.push(r.request().postDataJSON())
+    return r.fulfill({json:{id:'run-'+sent.length}})
+  })
+  await page.route('**/bot/*/runs/run-1/steer',r=>{
+    updateId=r.request().postDataJSON().request_id
+    finished=true
+    return r.fulfill(outcome==='finished'?{status:409,json:{detail:'Turn no longer accepts updates'}}:{status:504,json:{}})
+  })
+  let checked=false
+  await page.route('**/bot/*/runs/run-*',r=>{
+    const id=r.request().url().split('/').pop()
+    checked=true
+    return r.fulfill({json:{id,status:finished?'done':'thinking',answer:id==='run-2'?'Total is 5':'Five',steps:[],action:{}}})
+  })
+  await page.goto('/desktop?bot=1')
+  await page.getByRole('button',{name:'Start voice chat',exact:true}).click()
+  await expect.poll(()=>checked).toBeTruthy()
+  follow()
+  await expect.poll(()=>updateId).not.toBe('')
+  if(outcome==='finished'){
+    await expect.poll(()=>sent.length).toBe(2)
+    expect(sent[1]).toMatchObject({voice_call:sent[0].voice_call,request_id:updateId,prompt:'And the total?'})
+    await expect.poll(()=>results.some(r=>r.delegation==='second'&&r.text==='Total is 5')).toBeTruthy()
+    await page.getByRole('button',{name:'Hang up'}).click()
+  }else{
+    await expect(page.locator('[data-bot-input]')).toHaveValue('And the total?')
+    expect(sent).toHaveLength(1)
+  }
+})
+
 test('voice input streams PCM, shows partial words and only inserts the final dictation',async({page},info)=>{
   await prepare(page,false)
   await page.addInitScript(()=>{

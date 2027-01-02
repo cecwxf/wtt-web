@@ -6,6 +6,7 @@ import { ArrowRightLeft, AudioLines, Check, Captions, ChevronDown, Mic, MicOff, 
 import { cleanSpeechText, getSpeechRuntime, type SpeechRuntimeEvent } from '@/lib/speech/runtime'
 import { type Tr, type Run, type Api, type Binding, active } from './model'
 import { LiveSpeech } from './live-speech'
+import { TurnClosed } from './steering'
 import { withoutChatPassword } from './private-login'
 import { OnlineSpeech, microphoneError } from './online-speech'
 import { canSpeakOnline, spokenAudio } from './speech-output'
@@ -51,6 +52,7 @@ export function useBotVoice(props:Props) {
   const [level,volume]=useState(0)
   const [spoken,subtitle]=useState('')
   const [pending,setPending]=useState(false)
+  const [steering,setSteering]=useState(false)
   const queue=useRef(Promise.resolve())
   const activeRun=useRef('')
   const delegation=useRef('')
@@ -78,7 +80,7 @@ export function useBotVoice(props:Props) {
     stream.current=undefined
     queue.current=Promise.resolve()
     activeRun.current=delegation.current=''
-    caption('');subtitle('');volume(0);setPending(false)
+    caption('');subtitle('');volume(0);setPending(false);setSteering(false)
     window.clearTimeout(state.timer)
     move('idle')
     calling(state.call=false)
@@ -281,12 +283,28 @@ export function useBotVoice(props:Props) {
       const bridge=getBotBridge(), request_id=crypto.randomUUID()
       if(activeRun.current){
         const run=activeRun.current
-        await account.api('/'+owner+'/runs/'+run+'/steer','POST',{request_id,prompt:text})
-        if(state.generation!==generation)return
-        void bridge?.wakeBotJob?.(run).catch(()=>{})
-        if(delegated)delegation.current=delegated
-        void latest.current.refresh()
-        return
+        const path='/'+owner+'/runs/'+run
+        setSteering(true)
+        try{
+          await account.api(path+'/steer','POST',{request_id,prompt:text})
+          if(state.generation!==generation)return
+          void bridge?.wakeBotJob?.(run).catch(()=>{})
+          if(delegated)delegation.current=delegated
+          void latest.current.refresh()
+          return
+        }catch(error){
+          // Only an explicit rejection plus a confirmed finished turn permits
+          // a new submission. A lost acknowledgement is not a rejection.
+          if(!(error instanceof TurnClosed)||state.generation!==generation)throw error
+          const previous=await account.api<Run>(path)
+          if(state.generation!==generation)return
+          if(previous.id!==run||previous.status!=='done'||previous.updates?.some(u=>u.id===request_id))throw error
+          if(delegation.current&&previous.answer)stream.current?.result(delegation.current,cleanSpeechText(previous.answer)||previous.answer)
+          delegation.current=activeRun.current=''
+          track('')
+        }finally{
+          if(state.generation===generation)setSteering(false)
+        }
       }
       let files=selection.current
       if(files&&(latest.current.bot!==owner||files.length!==latest.current.selection?.length||
@@ -433,7 +451,7 @@ export function useBotVoice(props:Props) {
   },[needsReply,runId])
   const reply=background?.id===runId?background:visible
   useEffect(()=>{
-    if(!reply||reply.id!==activeRun.current||processing(reply))return
+    if(steering||!reply||reply.id!==activeRun.current||processing(reply))return
     activeRun.current=''
     stream.current?.setBusy(false)
     setPending(false)
@@ -455,7 +473,7 @@ export function useBotVoice(props:Props) {
     state.spoken=false
     void say(answer).catch(fail)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[reply])
+  },[reply,steering])
   const activeVoice=phase!=='idle'&&!detached
   const dictating=activeVoice&&!call
   const button=(label:string,icon:React.ReactNode,click:()=>void,selected=false)=>
