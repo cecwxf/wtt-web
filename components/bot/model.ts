@@ -369,6 +369,7 @@ export const stages = (tr: Tr): Record<string, string> => ({
   provider: tr('模型服务未能完成回复', 'Model unavailable'),
   model_refusal: tr('模型未继续回答', 'Model declined the request'),
   timeout: tr('等待超时', 'Timed out'),
+  invalid_tool_arguments:tr('工具参数校验未通过，最后一次操作未执行','Tool arguments invalid. Last action not executed.'),
   dispatch: tr('派发未确认', 'Dispatch not confirmed'),
   execution_failed:tr('执行失败','Execution failed'),
   incomplete_inspection:tr('检查结果不完整','Incomplete inspection'),

@@ -8,7 +8,7 @@ import Markdown from './markdown'
 import Face from './face'
 import {Groups,type Guest} from './groups'
 import {audienceName} from './model'
-import {Originals} from './attachments'
+import {DraftAttachment,Originals,useUploads,type Reference} from './attachments'
 import type {Run} from './model'
 import {getBotBridge} from '@/lib/desktop'
 import {destination,DispatchBar,useDispatch} from './dispatch'
@@ -23,7 +23,7 @@ type Reply = {
   workers?:string[];phase?:string
   tasks?:{member:number;task:string;status:string;after:number[]}[]
   bot: string; name: string; avatar: number; run: string; status: string; answer: string; place?:string;agent?:string;deliveries?:Run['attachments'];shared?:boolean;team?:string;goal_calls?:Run['action']['goal_calls'] }
-type Turn = { id: string; prompt: string; created: string; replies: (Reply & {updates?:Update[]})[] }
+type Turn = { id: string; prompt: string; created: string; attachments?:Run['attachments']; replies: (Reply & {updates?:Update[]})[] }
 type History = Room & { turns: Turn[]; more: boolean }
 const pending = (r: Reply) => active(r.status) || r.status === 'deferred'
 const running = (data?: History) => data?.turns.at(-1)?.replies.some(pending)
@@ -115,8 +115,11 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access, upda
   const dispatch=useDispatch('room',room,recipients,token,tr,personalOnly&&!current&&!coordinate)
   const invalid=!targets.length&&!everyone&&!goal&&directed.invalid
   const context=draft.includes(divider)
-  const message=draft
-  const canSend = !invalid&&(!goal||!context)&&message.length<=(dispatch.on?8000:12000)&&data && members.length && !sending && draft.trim() &&
+  const [refs,setRefs]=useState<Reference[]>([])
+  const uploads=useUploads('/'+room,api,tr,refs,setRefs,fail,!current&&!goal&&!sending)
+  const files=refs.map(f=>({name:f.name,upload_id:f.upload_id!}))
+  const message=!draft.trim()&&files.length?tr('请概括所附内容。','Summarize the attached content.'):draft
+  const canSend = !uploads.reading&&!(files.length&&(current||goal))&&!invalid&&(!goal||!context)&&message.length<=(dispatch.on?8000:12000)&&data && members.length && !sending && message.trim() &&
     (current?selected.length&&!goal&&!context:!guests.isLoading&&!guests.error&&!dispatch.missing)
     &&(!goal||topic&&members.length&&draft.trim().length>5)
   const turns = [...older, ...(data?.turns || [])]
@@ -142,7 +145,7 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access, upda
       }catch(e){fail(String(e));void mutate()}finally{lock(false)}
       return
     }
-    const key = JSON.stringify([message, recipients,dispatch.entries,topic,coordinate])
+    const key = JSON.stringify([message, recipients,dispatch.entries,topic,coordinate,files])
     if (request.current.key !== key) request.current = { key, id: crypto.randomUUID() }
     lock(true)
     fail('')
@@ -153,10 +156,11 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access, upda
         const desktop=await bridge?.botDevice?.()
         if(!desktop||!bridge?.platform)throw Error(tr('本机尚未就绪','Computer not ready'))
         await api(url+'/send','POST',{desktop,platform:bridge.platform,request_id:request.current.id,
-          prompt:message,targets:recipients,destinations:dispatch.entries})
-      }else if(dispatch.on&&personalOnly&&!coordinate)await dispatch.send(message,request.current.id)
-      else await api(url + '/send', 'POST', { coordinate, prompt: message, targets: recipients, request_id: request.current.id,goal_topic:goal?topic:'' })
+          prompt:message,targets:recipients,destinations:dispatch.entries,files})
+      }else if(dispatch.on&&personalOnly&&!coordinate)await dispatch.send(message,request.current.id,files)
+      else await api(url + '/send', 'POST', { coordinate, prompt: message, targets: recipients, request_id: request.current.id,goal_topic:goal?topic:'',files })
       request.current.key = ''
+      setRefs([])
       latest()
       write('')
       select([]);broadcast(false)
@@ -194,6 +198,7 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access, upda
       {turns.map(t => <article key={t.id}>
         <time>{clock(t.created,tr)}</time>
         <div className={s.question}>{t.prompt}</div>
+        {!!t.attachments?.length&&<Originals files={t.attachments} root={'/'+room} tr={tr} fail={e=>fail(String(e))}/>}
         {Array.from(new Map(t.replies.flatMap(r=>(r.updates||[]).map(u=>[u.id,u] as const))).values())
           .sort((a,b)=>(a.at||'').localeCompare(b.at||'')).map(u=><Updates key={u.id} items={[u]} tr={tr}
             to={t.replies.filter(r=>r.updates?.some(x=>x.id===u.id)).map(r=>r.name).join(', ')}/>)}
@@ -265,6 +270,11 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access, upda
         {!current&&!coordinate&&personalOnly&&<DispatchBar state={dispatch} bots={bots} tr={tr} disabled={sending} access={access}/>}
         {!current&&!goal&&!personalOnly&&<small className={s.members}>{tr('含共享 Bot · 仅对话','Includes shared Bots · Chat only')}</small>}
         <div className={s.input}>
+          {uploads.bar}
+          {!!refs.length&&<div data-bot-attachments className={s.refList}>{refs.map(item=>
+            <DraftAttachment key={item.upload_id} item={item} tr={tr} disabled={sending||uploads.reading}
+              fail={e=>fail(String(e))} remove={()=>uploads.remove(item)}/>)}</div>}
+          {!!refs.length&&(goal||current)&&<small role="alert">{tr('附件请在普通群消息中发送','Send attachments in a new group message')}</small>}
           {invalid&&<small role="alert">{tr('请点选群内成员确认接收者','Choose a member to confirm the recipient')}</small>}
           {message.length>(dispatch.on?8000:12000)&&<small role="alert">{tr('消息和引用过长','Message and quotes are too long')}</small>}
           <textarea ref={input} data-bot-input value={draft} spellCheck={prefs.spell} maxLength={12000} disabled={sending} rows={1} aria-label={tr('群消息','Group message')}
@@ -279,18 +289,13 @@ export function RoomChat({ room, bots, tr, token, api, back, prefs, access, upda
         </div>
         <div className={s.toolbar}>
           <div className={s.composerTools}>{!current&&!goal&&
-            <button type="button" className={s.icon} title={tr('附加文本文件','Attach text file')} aria-label={tr('附加文本文件','Attach text file')}
-              disabled={sending} onClick={()=>upload.current?.click()}><Paperclip size={16}/></button>}
+            <button type="button" className={s.icon} title={tr('添加附件','Attach files')} aria-label={tr('添加附件','Attach files')}
+              disabled={sending||uploads.reading} onClick={()=>upload.current?.click()}><Paperclip size={16}/></button>}
             {!current&&!goal&&
-              <input ref={upload} hidden type="file" accept=".txt,.csv,.md,.json" onChange={async e=>{
-                const f=e.target.files?.[0];e.target.value=''
-                if(!f)return
-                try{
-                  if(f.size>24000||!/[.](md|txt|json|csv)$/i.test(f.name))throw Error()
-                  const text=await f.text()
-                  if(text.includes('\0')||text.length>7000)throw Error()
-                  appendQuote(f.name+': '+text);fail('')
-                }catch{fail(tr('请选择不超过 7000 字的文本文件','Choose a text file up to 7,000 characters'))}
+              <input ref={upload} hidden type="file" multiple onChange={e=>{
+                const selected=Array.from(e.currentTarget.files||[])
+                e.currentTarget.value=''
+                void uploads.add(selected)
               }}/>}</div>
           <div className={s.composerControls}><button data-bot-send className={s.send} disabled={!canSend} aria-label={current?tr('补充当前任务','Update current task'):tr('发送','Send')} onClick={send}><ArrowUp size={18}/></button></div>
         </div>
