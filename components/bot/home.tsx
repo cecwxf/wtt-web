@@ -2877,7 +2877,7 @@ function Home({ token, tr:inherited, standalone }: { token: string; tr: Tr; stan
                   choose(job.bot_id);open('interactive')
                 }else visitJob(job.bot_id,job.id,!!job.file)
               }}/>}
-            {panel==='template' && <TemplatePanel key={incoming || id} tr={tr} api={api} source={info} incoming={incoming}
+            {panel==='template' && <TemplatePanel key={incoming || id} tr={tr} api={api} source={info} incoming={incoming} device={reviewDevice}
               refresh={refresh} finish={async next=>{await updateRoster();choose(next)}}/>}
             {panel==='apps' && <Marketplace initial={reconnect?{detail:reconnect,title:appName(reconnect),filter:''}:appPicker} api={api} tr={tr} token={token} draft={sensitiveDraft?'':draftText} pick={attachApp} close={()=>open(null)}
               insert={prompt=>{open(null);setMode('direct');write(prompt);requestAnimationFrame(()=>composer.current?.focus())}}

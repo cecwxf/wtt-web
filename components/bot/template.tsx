@@ -5,12 +5,13 @@ import useSWR from 'swr'
 import { Copy, Link2Off, Share2 } from 'lucide-react'
 import { type Api, type Profile, type Schedule, type Timeline, type Tr } from './model'
 import Face from './face'
+import { BindingForm } from './binding'
 import s from './bot.module.css'
 
 type Template = Pick<Profile,'name'|'role'|'avatar'|'model'> & { routines: Schedule[]; skills: string[] }
 
-export function TemplatePanel({ api, tr, source, incoming, finish, refresh }: {
-  api: Api; tr: Tr; source?: Timeline; incoming: string
+export function TemplatePanel({ api, tr, source, incoming, finish, refresh, device }: {
+  api: Api; tr: Tr; source?: Timeline; incoming: string; device:string
   finish: (id:string) => Promise<void>; refresh: () => Promise<unknown>
 }) {
   const [published, publish] = useState(source?.template_id)
@@ -28,7 +29,7 @@ export function TemplatePanel({ api, tr, source, incoming, finish, refresh }: {
       .map(({time, zone, prompt, repeat})=>({time,zone,prompt,repeat})),
     skills: (skills.data || []).map(r=>r.prompt),
   }
-  return <Editor key={tid || 'new'} initial={original} tr={tr} incoming={!!incoming} published={published}
+  return <Editor key={tid || 'new'} initial={original} tr={tr} incoming={!!incoming} published={published} device={device}
     api={api} bot={source?.profile.id} finish={finish} current={current} edit={()=>preview(false)}
     changed={async next=>{
       publish(next)
@@ -38,8 +39,8 @@ export function TemplatePanel({ api, tr, source, incoming, finish, refresh }: {
     }}/>
 }
 
-function Editor({initial, tr, incoming, published, api, bot, finish, current, edit, changed}:{
-  initial:Template; tr:Tr; incoming:boolean; published?:string; api:Api; bot?:string
+function Editor({initial, tr, incoming, published, api, bot, finish, current, edit, changed, device}:{
+  initial:Template; tr:Tr; incoming:boolean; published?:string; api:Api; bot?:string; device:string
   finish:(id:string)=>Promise<void>; current:boolean; edit:()=>void; changed:(next?:string)=>Promise<void>
 }) {
   const [name, rename] = useState(initial.name)
@@ -47,6 +48,7 @@ function Editor({initial, tr, incoming, published, api, bot, finish, current, ed
   const [selected, select] = useState<string[]>([])
   const [status, notice] = useState('')
   const [busy, lock] = useState(false)
+  const [copy, configure] = useState<Template>()
   const url = location.origin + (location.pathname==='/bot'?'/bot?':'/desktop?bot=1&') + 'bot_template=' + published
   const readonly = current && !incoming
   const selectedItem = (key:string) => readonly || selected.includes(key)
@@ -71,8 +73,7 @@ function Editor({initial, tr, incoming, published, api, bot, finish, current, ed
         notice(tr('链接已复制','Link copied'))
       } else if(action==='create'){
         if(!incoming && name===initial.name) data.name = name.slice(0,53)+tr(' 副本',' copy')
-        const result = await api<{id:string}>('/copies','POST',data)
-        await finish(result.id)
+        configure(data)
       } else if(action==='publish'){
         if(!confirm(tr('有链接的 WTT 用户可查看名称、Bot 指令及勾选内容。请确认没有密钥或私人信息。','Anyone signed into WTT with the link can see the name, Bot instructions and selected items. Check for secrets or personal data.'))) return
         const result = await api<{id:string}>('/'+bot+'/template','PUT',data)
@@ -84,6 +85,8 @@ function Editor({initial, tr, incoming, published, api, bot, finish, current, ed
     } catch(e){ notice(e instanceof Error ? e.message : tr('操作失败','Action failed')) }
     finally { lock(false) }
   }
+  if(copy)return <BindingForm api={api} tr={tr} current={device} initial={copy}
+    copy={{skills:copy.skills,routines:copy.routines}} close={()=>configure(undefined)} finish={finish}/>
   return <fieldset className={s.form} disabled={busy}>
     <div className={s.detailProfile}><Face index={initial.avatar} size={38}/><strong>DeepSeek · {initial.model}</strong></div>
     <label>{tr('名字','Name')}<input maxLength={60} value={name} readOnly={readonly} onChange={e=>rename(e.target.value)}/></label>

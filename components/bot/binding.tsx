@@ -3,11 +3,12 @@ import {Check,ChevronDown,Cloud,Monitor,Terminal,LoaderCircle,ArrowUp,Settings2}
 import useSWR from 'swr'
 import {getBotBridge,type BotComputer,type CliCatalog} from '@/lib/desktop'
 import {adapters,adapterKeys} from './adapters'
-import type {Api,Binding,Profile,Tr} from './model'
+import type {Api,Binding,Profile,Schedule,Tr} from './model'
 import s from './binding.module.css'
 
 const builtin=[{id:'flash',label:'DeepSeek Flash',efforts:[] as string[]},{id:'pro',label:'DeepSeek V4 Pro',efforts:[] as string[]}]
-type Props={api:Api;tr:Tr;current:string;initial:Profile;home?:Binding;close:()=>void;finish:(id:string,draft?:string)=>Promise<void>}
+type Props={api:Api;tr:Tr;current:string;initial:Pick<Profile,'name'|'role'|'model'|'avatar'>&Partial<Profile>
+  copy?:{skills:string[];routines:Schedule[]};home?:Binding;close:()=>void;finish:(id:string,draft?:string)=>Promise<void>}
 type Place={key:string;host:string;device?:string;profile?:string;disabled?:boolean;online:boolean}
 const running=new Map<string,Promise<CliCatalog>>()
 export function report(api:Api,device:string,profile:string){
@@ -26,7 +27,7 @@ export function report(api:Api,device:string,profile:string){
   return req
 }
 
-export function BindingForm({api,tr,current,initial,home,close,finish}:Props){
+export function BindingForm({api,tr,current,initial,home,close,finish,copy}:Props){
   const [name,rename]=useState(initial.name)
   const [prompt,write]=useState('')
   const [role,instruct]=useState(initial.role)
@@ -82,7 +83,7 @@ export function BindingForm({api,tr,current,initial,home,close,finish}:Props){
         return
       }
       if(!created.current){
-        const saved=await api<{id:string}>('','POST',{...initial,id:undefined,role,binding,name:name.trim()||prompt.trim().slice(0,32)||place.host})
+        const saved=await api<{id:string}>(copy?'/copies':'','POST',{...initial,...copy,id:undefined,role,binding,name:name.trim()||prompt.trim().slice(0,32)||place.host})
         created.current=saved.id
       }
       if(prompt.trim()&&native&&!host?.receive){
@@ -100,7 +101,7 @@ export function BindingForm({api,tr,current,initial,home,close,finish}:Props){
     }finally{setBusy(false)}
   }
   return <form className={s.home} onSubmit={e=>{e.preventDefault();void save()}}>
-    {!initial.id&&<input placeholder={tr('Bot 名称（可选）','Bot name (optional)')} value={name} disabled={!!created.current} onChange={e=>rename(e.target.value)} maxLength={60}/>}
+    {copy?<strong>{name}</strong>:!initial.id&&<input placeholder={tr('Bot 名称（可选）','Bot name (optional)')} value={name} disabled={!!created.current} onChange={e=>rename(e.target.value)} maxLength={60}/>}
     <div className={s.composer}>
       <button type="button" className={s.location} disabled={!!home||!!created.current} aria-expanded={show} onClick={()=>menu(!show)}>
         {place?.device||home?.device?<Monitor/>:<Cloud/>}
@@ -114,7 +115,7 @@ export function BindingForm({api,tr,current,initial,home,close,finish}:Props){
           {key===p.key?<Check/>:p.device&&p.online?<i/>:null}
         </button>)}
       </div>}
-      {!initial.id&&<textarea rows={3} value={prompt} placeholder={tr('想让 Bot 做什么？','Ask anything')} onChange={e=>write(e.target.value)}
+      {!initial.id&&!copy&&<textarea rows={3} value={prompt} placeholder={tr('想让 Bot 做什么？','Ask anything')} onChange={e=>write(e.target.value)}
         onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();void save()}}}/>}
       <div className={s.row}>
         <select aria-label="Agent" value={adapter} disabled={!!home||!!created.current} onChange={e=>selectAgent(e.target.value as Binding['adapter'])}>
@@ -132,7 +133,7 @@ export function BindingForm({api,tr,current,initial,home,close,finish}:Props){
           <option value="">{tr('默认','Default')}</option>{selected.efforts.map(e=><option key={e}>{e}</option>)}
         </select>}
         {loading&&<LoaderCircle className={s.spin}/>}
-        {!initial.id&&<button type="button" title={tr('Bot 指令','Instructions')} onClick={()=>toggle(!advanced)}><Settings2/></button>}
+        {!initial.id&&!copy&&<button type="button" title={tr('Bot 指令','Instructions')} onClick={()=>toggle(!advanced)}><Settings2/></button>}
       </div>
       {advanced&&<textarea value={role} disabled={!!created.current} maxLength={2000} placeholder={tr('Bot 指令','Bot instructions')} onChange={e=>instruct(e.target.value)}/>}
     </div>
